@@ -9,10 +9,11 @@ export default async function group(el, id) {
   const { one, many } = groupWords();
   setTitle(g.name, html`${g.chat_id ? html`<a class="btn" href="#/chat/${g.chat_id}">${icon('chat')} ${one} chat</a>` : ''}
     ${g.can_staff ? html`<button class="btn" data-edit>${icon('edit')} Edit ${lowerLabel(one)}</button>` : ''}`);
+  const types = state.settings.group_types || [];
   const inGroup = new Set(g.roster.map((m) => m.person_id));
 
   mount(el, html`
-    <div class="muted" style="margin:-6px 0 14px">${g.campus_id ? campusName(g.campus_id) : 'All campuses'} · ${g.roster.length} ${g.roster.length === 1 ? 'person' : 'people'}${g.archived ? ' · Archived' : ''}${g.description ? html` · ${g.description}` : ''}</div>
+    <div class="muted" style="margin:-6px 0 14px">${g.campus_id ? campusName(g.campus_id) : 'All campuses'} · ${g.roster.length} ${g.roster.length === 1 ? 'person' : 'people'}${g.archived ? ' · Archived' : ''}${g.group_type ? html` · <span class="pill">${g.group_type}</span>` : ''}${g.description ? html` · ${g.description}` : ''}</div>
     <div class="card">
       <h2>People</h2>
       ${g.can_manage ? html`<div class="add-member" data-add-member><span class="add-member-icon">${icon('plus')}</span>
@@ -82,6 +83,7 @@ export default async function group(el, id) {
     const ok = await dialog({
       title: `Edit ${lowerLabel(one)}`,
       body: html`<div class="form"><label class="field wide">Name<input type="text" name="name" value="${g.name}" required maxlength="80"></label>
+        ${types.length || g.group_type ? html`<label class="field wide">Type<select name="group_type">${options([...(g.group_type && !types.includes(g.group_type) ? [g.group_type] : []), ...types].map((t) => ({ value: t, label: t })), g.group_type, { blank: 'No type' })}</select></label>` : ''}
         <label class="field wide">Campus<select name="campus_id">${options(visibleCampuses().map((c) => ({ value: c.id, label: c.name })), g.campus_id, state.me.campusIds && !state.me.lifeGroups ? {} : { blank: 'All campuses (church-wide)' })}</select></label>
         <label class="field wide">About<textarea name="description">${g.description}</textarea></label>
         <label class="check wide"><input type="checkbox" name="archived" ${g.archived ? 'checked' : ''}> Archive this ${lowerLabel(one)} (hides it and its chat; people stay on the roster)</label></div>`,
