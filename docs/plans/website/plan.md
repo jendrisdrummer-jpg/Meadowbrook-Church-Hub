@@ -340,6 +340,13 @@ folders later), domains are in settings, no host names in code. Certificates and
 
 `security-specialist` reviews W2, W8, W9 and W11 before they merge, and the whole at W13.
 
+**W3 rule (decided with the W2 review):** the editor's canvas is an `<iframe sandbox="allow-scripts">` **without**
+`allow-same-origin`, on a page with `script-src 'self'` (no inline script) and `sandbox allow-scripts`. It talks to the
+editor only by `postMessage`; the editor checks `event.source` (the frame) and `event.origin` (`null`), accepts a fixed set
+of message types and ignores the rest, and trusts nothing in them. The server's `cleanDoc` stays the only write gate. The
+rich-text walker (W4) rebuilds the model from an allow-list of tags and never uses `innerHTML` read from the DOM. The
+review's forward rules for W5, W6, W8 and W11 should be added here when its text is available to the builder.
+
 **Standing rules from the W1 security review (apply to every later step):** public rendering uses an allow-list of
 public data only (named guest-safe columns, never `SELECT *`); a strict sanitiser, with rich text only through the
 run model and every string escaped; links limited to `https:` or site-relative paths (plus `mailto:`, `tel:` and
@@ -567,6 +574,7 @@ These answer or refine the table above. Where one changes the plan, the change i
    site. Modelled on `app_editor`: admins grant it, church-wide (a campus-limited admin can't give or take it),
    audited, and admins who cover every campus always have it. **29 Nov: campus-limited admins need the switch** too (the owner's decision on the review's M1); only an unrestricted admin can grant it. Whoever has it can also publish. **Built in W1** (migration, `requireSiteEditor`,
    Settings → Accounts switch, Website page and menu item). Domains and the preview key stay admin-only, no campus limit (W8).
+   **29 Nov: anyone with the switch edits every page**, campus pages and shared pages alike: there is no per-campus limit for editors.
 3. **Fonts (D4): self-hosted free (SIL OFL) fonts only for now.** The font source may change later, so everything that
    names a font family or its files goes through one module (`FONTS` in `public/js/site/registry.js`, plus the one
    function that builds `@font-face` and preloads). No font host appears anywhere else in code, CSS or the CSP. [W6]
@@ -625,6 +633,33 @@ of them by telling the next step):
   version in `site_publishes` so it can be rolled back (W8).
 - **The service worker cache for kids' check-in** now lists `/js/escape.js` (it is imported by `lib.js`) and its
   cache name moved to v6, so offline check-in keeps starting.
+
+### W3 as built (29 November 2026): choices made where the plan was silent
+
+Built: the page editor (`#/website/<id>`), `public/js/website/*`, `public/js/site/ops.js`, `richtext.js`, `edit.js`, the
+canvas CSS `public/site/edit.css`, and `?edit=1` on the draft preview. The pieces the owner can try: pick a section or block,
+change it in the panel, add and remove sections and blocks, move them with buttons or the keyboard, undo and redo, switch
+between Laptop and Phone, and see it save by itself. Choices:
+
+- **Canvas.** The frame is sandboxed without same-origin (see the W3 rule). Because a sandboxed frame can't load modules or
+  read the Hub, the editor draws the page itself with the shared renderer and sends the frame its HTML; the frame only
+  outlines the selection and reports clicks and keys. Laptop view is a 1100 px page scaled to fit; Phone is a 390 px frame.
+- **Sections to add.** Seven ready-made ones (`SECTION_TEMPLATES`), listed with a sentence each. Thumbnails drawn in the
+  site's theme (design.md 5.3) wait for the theme step (W6), when there are real variants to show. Their wording is plain,
+  with `[brackets]` where the church must write its own.
+- **Text in the panel.** The Text block is a text box with a tiny markup (bullets, numbers, small headings, bold, italic,
+  links). The on-page rich-text toolbar is W4.
+- **Links** are checked when the person finishes typing (so half an address isn't wiped); an address the site can't use is
+  refused with a message, and `cleanDoc` filters again on save.
+- **Adding blocks and sections** is by buttons in the panel and a bar button (the "+" points between sections and drag are W4).
+  New sections go after the selected one.
+- **Keyboard.** Alt+↑/↓ move, Ctrl+D duplicate, Delete remove, Esc selects the parent, Tab and Shift+Tab step through the
+  page in the canvas (past the last item it moves focus to the panel), Ctrl+Z / Ctrl+Shift+Z undo and redo, and results are
+  spoken through a polite live region. Shortcuts are ignored while typing in a field.
+- **Removing** has no confirm dialog (an Undo toast instead, as design.md 5.2 says).
+- **Phones.** Below 900 px the Website page offers the list and Preview but not the editor (design Q2: read-only in v1).
+- **Left list** (the page's sections and blocks) is shown on wide screens and can be toggled; the Hub's own sidebar takes room.
+- **Not in W3:** publishing and Preview-as-visitors with share links (W8), pictures (W5), site-wide styles (W6).
 
 ## Steps
 

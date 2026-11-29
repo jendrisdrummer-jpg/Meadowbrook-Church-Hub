@@ -3,7 +3,7 @@
 // Pure: a document in, HTML out, every string escaped by the shared `html` tag. Only values that passed the
 // validator in registry.js are expected, but links and enums are checked again here (belt and braces).
 import { html, raw } from '../escape.js';
-import { SCHEMES, SECTION_VARIANTS, SPACES, WIDTHS, COLUMN_RATIOS, cleanLink, isExternal } from './registry.js';
+import { SCHEMES, SECTION_VARIANTS, SPACES, WIDTHS, COLUMN_RATIOS, BLOCKS, cleanLink, isExternal } from './registry.js';
 
 const pick = (v, list, fallback) => (list.includes(v) ? v : fallback);
 
@@ -20,7 +20,8 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
     if (!l) return '';
     return l.startsWith('/') ? base + l : l;
   };
-  const attrs = (id, kind) => (edit ? raw(` data-${kind}="${String(id).replace(/[^a-z0-9]/g, '')}"`) : '');
+  // In edit mode: the id the editor selects by, and the name shown on the outline (a fixed word, never page text).
+  const attrs = (id, kind, label = '') => (edit ? raw(` data-${kind}="${String(id).replace(/[^a-z0-9]/g, '')}" data-label="${String(label).replace(/[^A-Za-z0-9 ]/g, '')}"`) : '');
   const field = (name) => (edit ? raw(` data-field="${name}"`) : '');
 
   const runHtml = (r) => {
@@ -56,10 +57,10 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
         const lvl = levelFor(ctx.first);
         ctx.first = false;
         const size = pick(st.size, ['s', 'm', 'l', 'xl'], 'm');
-        return html`<div class="${cls(`sz-${size}`)}"${attrs(b.id, 'bid')}>${p.eyebrow ? html`<p class="eyebrow"${field('eyebrow')}>${p.eyebrow}</p>` : ''}${raw(`<h${lvl}`)}${field('text')}>${p.text}${raw(`</h${lvl}>`)}</div>`;
+        return html`<div class="${cls(`sz-${size}`)}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}>${p.eyebrow ? html`<p class="eyebrow"${field('eyebrow')}>${p.eyebrow}</p>` : ''}${raw(`<h${lvl}`)}${field('text')}>${p.text}${raw(`</h${lvl}>`)}</div>`;
       }
       case 'text': {
-        return html`<div class="${cls(`tx-${pick(st.size, ['normal', 'lead', 'small'], 'normal')}`)}"${attrs(b.id, 'bid')}${field('body')}>${rich(p.body)}</div>`;
+        return html`<div class="${cls(`tx-${pick(st.size, ['normal', 'lead', 'small'], 'normal')}`)}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}${field('body')}>${rich(p.body)}</div>`;
       }
       case 'image': {
         const shape = pick(st.shape, ['auto', 'square', '4-3', '16-9', '3-4', 'circle'], 'auto');
@@ -71,21 +72,21 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
           ? html`<img src="/uploads/site/${name}-800.webp" srcset="/uploads/site/${name}-800.webp 800w, /uploads/site/${name}-1920.webp 1920w" sizes="(min-width: 800px) 50vw, 100vw" alt="${alt}" loading="lazy">`
           : html`<div class="img-ph" role="img" aria-label="A picture will go here"></div>`;
         const body = link ? html`<a href="${link}">${img}</a>` : img;
-        return html`<figure class="${cls(`shape-${shape}`)}"${attrs(b.id, 'bid')}>${body}${p.caption ? html`<figcaption${field('caption')}>${p.caption}</figcaption>` : ''}</figure>`;
+        return html`<figure class="${cls(`shape-${shape}`)}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}>${body}${p.caption ? html`<figcaption${field('caption')}>${p.caption}</figcaption>` : ''}</figure>`;
       }
       case 'button': {
         const h = p.link ? href(p.link) : '';
         const kind = pick(st.kind, ['main', 'secondary', 'text'], 'main');
-        if (!h) return html`<p class="${cls()}"${attrs(b.id, 'bid')}><span class="btn btn-${kind} btn-off"${field('label')}>${p.label}</span></p>`;
-        return html`<p class="${cls()}"${attrs(b.id, 'bid')}><a class="btn btn-${kind}" href="${h}"${isExternal(h) ? raw(' target="_blank" rel="noopener"') : ''}><span${field('label')}>${p.label}</span>${isExternal(h) ? html`<span class="sr-only"> (opens in a new tab)</span>` : ''}</a></p>`;
+        if (!h) return html`<p class="${cls()}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}><span class="btn btn-${kind} btn-off"${field('label')}>${p.label}</span></p>`;
+        return html`<p class="${cls()}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}><a class="btn btn-${kind}" href="${h}"${isExternal(h) ? raw(' target="_blank" rel="noopener"') : ''}><span${field('label')}>${p.label}</span>${isExternal(h) ? html`<span class="sr-only"> (opens in a new tab)</span>` : ''}</a></p>`;
       }
       case 'divider': {
-        return html`<div class="${cls(`look-${pick(st.look, ['line', 'space'], 'line')}`, `sz-${pick(st.size, ['s', 'm', 'l'], 'm')}`)}"${attrs(b.id, 'bid')}${raw(st.look === 'space' ? ' aria-hidden="true"' : '')}>${st.look === 'space' ? '' : raw('<hr>')}</div>`;
+        return html`<div class="${cls(`look-${pick(st.look, ['line', 'space'], 'line')}`, `sz-${pick(st.size, ['s', 'm', 'l'], 'm')}`)}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}${raw(st.look === 'space' ? ' aria-hidden="true"' : '')}>${st.look === 'space' ? '' : raw('<hr>')}</div>`;
       }
       case 'columns': {
         const ratio = pick(p.ratio, Object.keys(COLUMN_RATIOS), '1-1');
         const cols = Array.isArray(p.cols) ? p.cols : [];
-        return html`<div class="${cls(`cols-${ratio}`, `va-${pick(st.valign, ['top', 'center'], 'top')}`)}"${attrs(b.id, 'bid')}>${cols.map((c) => {
+        return html`<div class="${cls(`cols-${ratio}`, `va-${pick(st.valign, ['top', 'center'], 'top')}`)}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}>${cols.map((c) => {
           return html`<div class="col">${(Array.isArray(c) ? c : []).map((x) => block(x, ctx))}</div>`;
         })}</div>`;
       }
@@ -94,14 +95,14 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
     }
   }
 
-  const body = sections.map((s) => {
+  const body = sections.map((s, n) => {
     const variant = pick(s.variant, Object.keys(SECTION_VARIANTS), 'stack');
     const scheme = pick(s.scheme, Object.keys(SCHEMES), 'light');
     const space = pick(s.space, SPACES, 'm');
     const width = pick(s.width, WIDTHS, 'normal');
     const anchor = typeof s.anchor === 'string' && /^[a-z0-9-]{1,40}$/.test(s.anchor) ? s.anchor : '';
     const ctx = { first: true };
-    return html`<section class="sec scheme-${scheme} v-${variant} sp-${space} w-${width}"${anchor ? raw(` id="${anchor}"`) : ''}${attrs(s.id, 'sid')}><div class="sec-in">${(Array.isArray(s.blocks) ? s.blocks : []).map((b) => block(b, ctx))}</div></section>`;
+    return html`<section class="sec scheme-${scheme} v-${variant} sp-${space} w-${width}"${anchor ? raw(` id="${anchor}"`) : ''}${attrs(s.id, 'sid', `Section ${n + 1}`)}><div class="sec-in">${(Array.isArray(s.blocks) ? s.blocks : []).map((b) => block(b, ctx))}</div></section>`;
   });
   // css: reserved for per-section values (background pictures) that arrive later, kept out of style="" attributes.
   return { html: html`${body}`.toString(), css: '' };

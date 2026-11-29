@@ -4,7 +4,7 @@
 //   saved | waiting (a change is queued) | saving | retrying (offline or a server hiccup) | conflict (someone else
 //   saved first: nothing more is sent) | rejected (the server refused it, e.g. too big: nothing more is sent)
 // Everything outside (timers, storage, the network) is passed in, so the rules are tested without a browser.
-export function createSaver({ pageId, rev, send, storage = null, delay = 1500, retries = [2000, 5000, 15000], timers = { set: setTimeout, clear: clearTimeout }, onState = () => {}, onSaved = () => {} }) {
+export function createSaver({ pageId, rev, send, storage = null, delay = 1500, retries = [2000, 5000, 15000], timers = { set: (f, ms) => setTimeout(f, ms), clear: (t) => clearTimeout(t) }, onState = () => {}, onSaved = () => {} }) {
   const key = `mb-site-draft:${pageId}`;
   let state = 'saved';
   let latest = null;

@@ -100,7 +100,7 @@ const ROUTES = [
   [/^\/media(?:\/(published|skipped|hidden|setup|podcast))?$/, 'media'],
   [/^\/media\/(\d+)$/, 'media-item'],
   [/^\/app-builder$/, 'appbuilder'],
-  [/^\/website$/, 'website'],
+  [/^\/website(?:\/(\d+))?$/, 'website'],
   [/^\/settings(?:\/(\w+))?$/, 'settings'],
   [/^\/feedback$/, 'feedback'],
   [/^\/help$/, 'help'],

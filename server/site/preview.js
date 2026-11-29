@@ -9,16 +9,18 @@ import { renderPage } from '../../public/js/site/render.js';
 import { isSlug } from '../../public/js/site/registry.js';
 
 // Stylesheet only from this site, pictures from this site, nothing else; and only the Hub may frame it.
-// The editor's canvas (?edit=1) also runs this site's own editor script, and nothing else.
-const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
-const CSP_EDIT = CSP.replace("default-src 'none';", "default-src 'none'; script-src 'self';");
+const BASE = "style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+const CSP = `default-src 'none'; ${BASE}; sandbox allow-popups allow-popups-to-escape-sandbox`;
+// The editor's canvas (?edit=1) also runs this site's own editor script (no inline script), in a sandbox that
+// allows scripts but not same-origin: it can only talk to the editor through postMessage.
+const CSP_EDIT = `default-src 'none'; script-src 'self'; ${BASE}; sandbox allow-scripts`;
 
 function document(title, body, ribbon, edit = false) {
   if (edit) {
     return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${title}</title><link rel="stylesheet" href="/site/site.css"><link rel="stylesheet" href="/site/edit.css"></head>
-<body class="editing"><main id="main">${raw(body)}</main><script type="module" src="/js/site/edit.js"></script></body></html>`.toString();
+<body class="editing"><main id="main">${raw(body)}</main><script src="/js/site/edit.js"></script></body></html>`.toString();
   }
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

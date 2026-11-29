@@ -217,6 +217,65 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/website (pages and preview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-preview-home.png` });
         }
+        // The page editor (W3): pick, change, add, undo, move by keyboard, switch to phone, and check it saved.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website`);
+          await page.waitForSelector('table.list tbody tr');
+          const homeEdit = await page.getAttribute('table.list tbody tr:first-child a[href^="#/website/"]', 'href');
+          await page.goto(`${base}/${homeEdit}`);
+          if (size === 'phone') {
+            await page.waitForSelector('text=Please use a laptop or tablet to edit');
+            await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-editor-note.png'), fullPage: true });
+          } else {
+            await page.waitForSelector('.site-ed');
+            const fr = page.frameLocator('[data-frame]');
+            await fr.locator('[data-sid]').first().waitFor();
+            const h1 = fr.locator('h1').first();
+            const first = (await h1.textContent()).trim();
+            await fr.locator('[data-sid]').nth(1).click({ position: { x: 4, y: 4 } });
+            await page.waitForSelector('[data-panel] h2:has-text("Section 2")');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section.png') });
+            await fr.locator('.b-heading').first().click();
+            await page.waitForSelector('[data-panel] input[data-f="prop:text"]');
+            await page.fill('[data-panel] input[data-f="prop:text"]', 'A warm welcome');
+            await page.waitForTimeout(300);
+            if ((await h1.textContent()).trim() !== 'A warm welcome') problems.push('typing in the panel did not change the page');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-heading.png') });
+            await page.click('[data-act="undo"]');
+            await page.waitForTimeout(200);
+            if ((await h1.textContent()).trim() !== first) problems.push('undo did not bring the heading back');
+            await page.click('[data-act="redo"]');
+            // Add a section from the picker, then remove it with the keyboard and bring it back with undo.
+            const before = await fr.locator('[data-sid]').count();
+            await page.click('.se-bar [data-act="add-section"]');
+            await page.waitForSelector('dialog[open] [data-tpl="invitation"]');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-add-section.png') });
+            await page.click('dialog[open] [data-tpl="invitation"]');
+            await page.waitForTimeout(400);
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('adding a section did not add it to the page');
+            await page.keyboard.press('Alt+ArrowDown');
+            await page.waitForTimeout(300);
+            const live = (await page.textContent('[data-live]')) || '';
+            if (!/moved to position/.test(live)) problems.push(`moving with the keyboard said “${live}”`);
+            await page.keyboard.press('Delete');
+            await page.waitForTimeout(300);
+            if ((await fr.locator('[data-sid]').count()) !== before) problems.push('Delete did not remove the selected section');
+            await page.keyboard.press('Control+z');
+            await page.waitForTimeout(300);
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('Ctrl+Z did not bring the section back');
+            await page.click('[data-device="phone"]');
+            await page.waitForTimeout(500);
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-phone.png') });
+            await page.waitForFunction(() => document.querySelector('[data-save]').textContent === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the page did not say Saved'));
+            await page.reload();
+            await page.waitForSelector('.site-ed');
+            await fr.locator('h1').first().waitFor();
+            if ((await fr.locator('h1').first().textContent()).trim() !== 'A warm welcome') problems.push('the change was not saved to the draft');
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('the added section was not saved');
+          }
+          results.push({ area: 'hub', page: '/website/<id> (editor)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'hub-admin-phone-website-editor-note.png' : 'hub-admin-desktop-website-editor-heading.png' });
+        }
         // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
         if (who === 'groupsteam' && only !== 'app') {
           problems = [];

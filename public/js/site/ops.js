@@ -2,7 +2,7 @@
 // out (the old one is never touched, so undo is just keeping the old one). No DOM, no clock, no randomness:
 // new ids are the next free ones, so tests and the browser agree. The server still runs cleanDoc on every
 // save; these keep the editor's own copy tidy and say plainly why something can't be done (OpError).
-import { LIMITS, BLOCKS, SECTION_TEMPLATES, SECTION_VARIANTS, SCHEMES, SPACES, WIDTHS, COLUMN_RATIOS, newBlock, freshId, countBlocks } from './registry.js';
+import { has, LIMITS, BLOCKS, SECTION_TEMPLATES, SECTION_VARIANTS, SCHEMES, SPACES, WIDTHS, COLUMN_RATIOS, newBlock, freshId, countBlocks } from './registry.js';
 
 export class OpError extends Error {}
 
@@ -82,8 +82,8 @@ const limitsCheck = (doc, extraBlocks = 0, extraSections = 0) => {
 
 // A new section from a ready-made one, at `index` (0 to the number of sections).
 export function addSection(doc, index, templateId) {
+  if (!has(SECTION_TEMPLATES, templateId)) throw new OpError('Please choose one of the sections.');
   const t = SECTION_TEMPLATES[templateId];
-  if (!t) throw new OpError('Please choose one of the sections.');
   const next = clone(doc);
   const section = clone(t.section);
   section.blocks = section.blocks.map((b) => hydrate(b));
@@ -139,7 +139,7 @@ export function setSection(doc, id, name, value) {
   const at = locate(doc, id);
   if (!at || at.kind !== 'section') throw new OpError('That section isn’t on the page any more.');
   if (name === 'anchor') value = String(value).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
-  else if (!SECTION_CHOICES[name]?.includes(value)) throw new OpError('That choice isn’t available.');
+  else if (!has(SECTION_CHOICES, name) || !SECTION_CHOICES[name].includes(value)) throw new OpError('That choice isn’t available.');
   const next = clone(doc);
   next.sections[at.si][name] = value;
   return { doc: next };
@@ -149,7 +149,7 @@ export function setSection(doc, id, name, value) {
 
 // Adds a block of `type` to a section (at the end, or at `index`), or to one column of a columns block.
 export function addBlock(doc, containerId, type, { col = null, index = null } = {}) {
-  if (!BLOCKS[type]) throw new OpError('Please choose one of the blocks.');
+  if (!has(BLOCKS, type)) throw new OpError('Please choose one of the blocks.');
   const at = locate(doc, containerId);
   if (!at) throw new OpError('That place isn’t on the page any more.');
   const isColumns = at.kind === 'block';
@@ -224,7 +224,8 @@ export function moveBlockTo(doc, id, containerId, col = null) {
 export function setProp(doc, id, name, value) {
   const at = locate(doc, id);
   if (!at || at.kind !== 'block') throw new OpError('That block isn’t on the page any more.');
-  const kind = BLOCKS[at.block.type].props[name];
+  const defs = BLOCKS[at.block.type].props;
+  const kind = has(defs, name) ? defs[name] : null;
   if (!kind || kind.k === 'cols') throw new OpError('That can’t be changed here.');
   const next = clone(doc);
   const b = locate(next, id).block;
@@ -242,7 +243,8 @@ export function setProp(doc, id, name, value) {
 export function setStyle(doc, id, name, value) {
   const at = locate(doc, id);
   if (!at || at.kind !== 'block') throw new OpError('That block isn’t on the page any more.');
-  const kind = BLOCKS[at.block.type].styles[name];
+  const defs = BLOCKS[at.block.type].styles;
+  const kind = has(defs, name) ? defs[name] : null;
   if (!kind || !kind.values.includes(value)) throw new OpError('That choice isn’t available.');
   const next = clone(doc);
   locate(next, id).block.style[name] = value;
