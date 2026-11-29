@@ -59,11 +59,11 @@ export default function websiteRoutes(db) {
     return out;
   };
 
-  function insertPage({ title, slug, campus, template, user }) {
+  function insertPage({ title, slug, campus, template, user, sort = 900 }) {
     const campusName = campus ? campus.short_name || campus.name : '';
     const doc = buildTemplate(template, { church: church(), campus: campusName });
-    const id = Number(db.prepare('INSERT INTO site_pages (slug, title, campus_id, draft, draft_at, draft_by) VALUES (?, ?, ?, ?, datetime(\'now\'), ?)')
-      .run(slug, title, campus ? campus.id : null, draftJson(doc), user ?? null).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO site_pages (slug, title, campus_id, draft, draft_at, draft_by, nav) VALUES (?, ?, ?, ?, datetime(\'now\'), ?, ?)')
+      .run(slug, title, campus ? campus.id : null, draftJson(doc), user ?? null, JSON.stringify({ show: false, label: '', sort })).lastInsertRowid);
     return id;
   }
 
@@ -79,7 +79,7 @@ export default function websiteRoutes(db) {
 
   r.get('/site/pages', requireSiteEditor, (_req, res) => {
     const rows = db.prepare(`SELECT p.*, c.short_name campus_short, c.name campus_name FROM site_pages p LEFT JOIN campuses c ON c.id = p.campus_id
-      ORDER BY p.deleted_at IS NOT NULL, p.slug != '', p.slug LIMIT ${MAX_ROWS}`).all();
+      ORDER BY p.deleted_at IS NOT NULL, p.slug != '', COALESCE(json_extract(p.nav, '$.sort'), 9999), p.slug LIMIT ${MAX_ROWS}`).all();
     res.json(rows.map((p) => ({ ...shape(p), campus: p.campus_id ? p.campus_short || p.campus_name : null })));
   });
 
@@ -105,8 +105,9 @@ export default function websiteRoutes(db) {
   // there are two or more). Pages that already exist, deleted ones included, are left alone.
   r.post('/site/starter', requireSiteEditor, (req, res) => {
     const campuses = db.prepare('SELECT id, name, short_name FROM campuses WHERE active = 1 ORDER BY sort, id LIMIT 12').all();
-    const plan = STARTER_SET.map((tid) => ({ template: tid, campus: null }));
-    if (campuses.length >= 2) campuses.forEach((c) => plan.push({ template: 'campus', campus: c }));
+    // Menu order: the main pages in sequence, with each campus’s page right after Times and locations.
+    const plan = STARTER_SET.map((tid, i) => ({ template: tid, campus: null, sort: (i + 1) * 10 }));
+    if (campuses.length >= 2) campuses.forEach((c, i) => plan.push({ template: 'campus', campus: c, sort: (STARTER_SET.indexOf('times-and-locations') + 1) * 10 + 1 + i }));
     const created = [];
     let skipped = 0;
     db.exec('BEGIN');
@@ -118,7 +119,7 @@ export default function websiteRoutes(db) {
         if (slugProblem(slug) || db.prepare('SELECT 1 FROM site_pages WHERE slug = ?').get(slug)) { skipped++; continue; }
         if (liveCount() >= LIMITS.pages || db.prepare('SELECT COUNT(*) n FROM site_pages').get().n >= MAX_ROWS) { skipped++; continue; }
         const title = templateTitle(item.template, { church: church(), campus: name });
-        created.push({ id: insertPage({ title, slug, campus: item.campus, template: item.template, user: req.user.id }), slug, title });
+        created.push({ id: insertPage({ title, slug, campus: item.campus, template: item.template, user: req.user.id, sort: item.sort }), slug, title });
       }
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
@@ -128,7 +129,9 @@ export default function websiteRoutes(db) {
 
   r.get('/site/pages/:id', requireSiteEditor, (req, res) => {
     const p = pageId(req);
-    res.json({ ...shape(p), draft: parse(p.draft, { v: 1, sections: [] }) });
+    // Who saved the draft last (a name from People, never an email), so the editor can say so when it asks about restoring.
+    const who = p.draft_by ? db.prepare("SELECT TRIM(COALESCE(pe.first_name, '') || ' ' || COALESCE(pe.last_name, '')) name FROM users u LEFT JOIN people pe ON pe.id = u.person_id WHERE u.id = ?").get(p.draft_by) : null;
+    res.json({ ...shape(p), draft: parse(p.draft, { v: 1, sections: [] }), draft_by_name: who?.name || '' });
   });
 
   r.patch('/site/pages/:id', requireSiteEditor, (req, res) => {

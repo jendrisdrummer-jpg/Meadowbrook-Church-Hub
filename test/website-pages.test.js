@@ -159,7 +159,7 @@ test('campus pages: need a real, active campus; the address comes from its name'
   const row = pageBySlug('locations/north');
   assert.equal(row.campus_id, 1);
   assert.equal(row.title, 'North');
-  assert.match(row.draft, /Welcome to North/);
+  assert.match(row.draft, /About the North campus/);
   const list = (await api('admin', 'GET', '/site/pages')).data;
   assert.equal(list.find((p) => p.slug === 'locations/north').campus, 'North');
   // A plain page can be tied to a campus too, and cleared again.
@@ -317,6 +317,8 @@ test('create the starter pages: all of them, once, with a page per campus when t
     const slugs = first.data.created.map((c) => c.slug).sort();
     assert.deepEqual(slugs, ['', 'about', 'contact', 'give', 'kids', 'locations/north', 'locations/south', 'ministries', 'plan-your-visit', 'times-and-locations', 'watch', 'what-we-believe']);
     assert.equal((await call('GET', '/site/status')).data.built, true);
+    // The list follows the menu order, Home first, each campus right after Times and locations; a page added later goes last.
+    assert.deepEqual((await call('GET', '/site/pages')).data.map((p) => p.slug), ['', 'plan-your-visit', 'times-and-locations', 'locations/north', 'locations/south', 'kids', 'ministries', 'about', 'watch', 'give', 'contact', 'what-we-believe']);
     const again = await call('POST', '/site/starter');
     assert.equal(again.status, 200);
     assert.equal(again.data.created.length, 0, 'nothing is made twice');
@@ -344,7 +346,7 @@ test('the preview: only for the website team, as a real page with the right head
   assert.match(home.text, /Preview, not public/);
   assert.match(home.text, /<link rel="stylesheet" href="\/site\/site\.css">/);
   assert.ok(!/<script/i.test(home.text), 'no scripts on the page');
-  assert.match(home.text, /<h1>You’re welcome here\.<\/h1>/);
+  assert.match(home.text, /<h1>Welcome to Test Church<\/h1>/);
   assert.match(home.text, /Test Church/);
   assert.match(home.text, /href="\/site-preview\/plan-your-visit"/, 'links stay inside the preview');
   for (const url of ['/site-preview', '/site-preview/']) assert.equal((await preview('admin', url)).status, 200, url);
@@ -364,7 +366,7 @@ test('the preview refuses everyone without the switch, and shows no page content
   for (const who of ['staff', 'leader', 'vol', 'appOnly', 'gone', 'north']) {
     const r = await preview(who, '/site-preview/');
     assert.ok([401, 403].includes(r.status), `${who} gave ${r.status}`);
-    assert.ok(!/welcome here|Test Church/i.test(r.text), `${who} saw page content`);
+    assert.ok(!/Welcome to Test|Test Church/i.test(r.text), `${who} saw page content`);
     assert.equal(r.headers.get('x-robots-tag'), 'noindex, nofollow');
   }
   assert.equal((await preview('staff', '/site-preview/')).status, 403);
@@ -457,7 +459,7 @@ test('the editor’s canvas (?edit=1): the same page with handles and one script
   assert.match(r.text, /<script src="\/js\/site\/edit\.js"><\/script>/);
   assert.equal((r.text.match(/<script/g) || []).length, 1, 'exactly one script, and it is ours');
   assert.ok(!/<script>|onclick=|javascript:/i.test(r.text));
-  assert.match(r.text, /data-sid="[a-z0-9]+" data-label="Section 1"/);
+  assert.match(r.text, /data-sid="[a-z0-9]+" data-label="Big welcome · Welcome to Test Church"/);
   assert.match(r.text, /href="\/site\/edit\.css"/);
   // The ordinary preview, with or without other query text, stays script-free.
   for (const url of ['/site-preview/', '/site-preview/?edit=0', '/site-preview/?edit=yes', '/site-preview/?edit']) {
@@ -471,7 +473,7 @@ test('the canvas is for the website team only, and a hostile page is as inert in
   for (const who of [null, 'staff', 'leader', 'vol', 'appOnly', 'gone', 'north']) {
     const r = await preview(who, '/site-preview/?edit=1');
     assert.ok([401, 403].includes(r.status), `${who} gave ${r.status}`);
-    assert.ok(!/<script|data-sid|welcome here/i.test(r.text), `${who} saw the canvas`);
+    assert.ok(!/<script|data-sid|Welcome to Test/i.test(r.text), `${who} saw the canvas`);
     assert.ok(!/script-src/.test(r.headers.get('content-security-policy')), who);
   }
   const id = pageBySlug('children').id;
@@ -494,4 +496,22 @@ test('the canvas script is a plain, small script that checks who is talking to i
   assert.match(js, /m\.type === 'html'/);
   assert.equal((js.match(/innerHTML/g) || []).length, 1, 'the one place markup is set: the page the editor draws');
   assert.match(js, /window\.parent/);
+});
+
+test('a page says who saved its draft last (a name, never an email), so the editor can ask before restoring', async () => {
+  const slug = 'who-saved';
+  const made = await api('admin', 'POST', '/site/pages', { title: 'Who saved', slug });
+  const id = made.data.id;
+  const first = (await api('volFlag', 'GET', `/site/pages/${id}`)).data;
+  assert.equal(first.draft_by_name, '', 'made by an account with no person record: unnamed');
+  const person = Number(db.prepare("INSERT INTO people (first_name, last_name) VALUES ('Sam', 'Saver')").run().lastInsertRowid);
+  db.prepare('UPDATE users SET person_id = ? WHERE id = ?').run(person, U.volFlag);
+  const rev = first.draft_rev;
+  await api('volFlag', 'PUT', `/site/pages/${id}/draft`, { rev, doc: { v: 1, sections: [] } });
+  const after = (await api('admin', 'GET', `/site/pages/${id}`)).data;
+  assert.equal(after.draft_by_name, 'Sam Saver');
+  assert.ok(after.draft_at);
+  assert.ok(!JSON.stringify(after).includes('volFlag@mb.org'), 'no email address in the reply');
+  db.prepare('UPDATE users SET person_id = NULL WHERE id = ?').run(U.volFlag);
+  assert.equal((await api('admin', 'GET', `/site/pages/${id}`)).data.draft_by_name, '', 'an account with no person record is just unnamed');
 });

@@ -9,8 +9,13 @@
   var selected = null;
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // The editor's origin isn't visible from a sandboxed frame; it is the only window that can embed this page.
-  function post(msg) { editor.postMessage(msg, '*'); }
+  // A sandboxed frame has no origin of its own to compare with (location.origin is "null"), so the editor's origin is
+  // taken from the page that embedded this one (document.referrer). If a browser hides it, fall back to "*": the
+  // only window that can embed this page is the Hub's (frame-ancestors 'self'), and nothing secret is sent.
+  var editorOrigin = (function () {
+    try { var o = new URL(document.referrer).origin; return o && o !== 'null' ? o : '*'; } catch (err) { return '*'; }
+  })();
+  function post(msg) { editor.postMessage(msg, editorOrigin); }
 
   function find(id) {
     var all = main.querySelectorAll('[data-sid], [data-bid]');
@@ -31,6 +36,10 @@
       if (by) window.scrollBy({ top: by, left: 0, behavior: reduced ? 'auto' : 'smooth' });
     }
   }
+  // How much the editor has shrunk this frame, so outlines and labels stay the same size on screen.
+  function setScale(s) {
+    if (typeof s === 'number' && s >= 0.1 && s <= 4) document.documentElement.style.setProperty('--se-scale', String(s));
+  }
   function paint(markup) {
     var y = window.scrollY;
     main.innerHTML = markup;
@@ -39,12 +48,15 @@
   }
 
   window.addEventListener('message', function (e) {
-    if (e.source !== editor) return;
+    if (e.source !== editor || (editorOrigin !== '*' && e.origin !== editorOrigin)) return;
     var m = e.data;
     if (!m || typeof m !== 'object') return;
     if (m.type === 'html' && typeof m.html === 'string' && m.html.length < 3000000) {
       selected = typeof m.selected === 'string' ? m.selected : null;
+      setScale(m.scale);
       paint(m.html);
+    } else if (m.type === 'scale') {
+      setScale(m.scale);
     } else if (m.type === 'select') {
       selected = typeof m.id === 'string' ? m.id : null;
       mark(true);

@@ -173,7 +173,7 @@ test('order and describe: reading order for Tab, and short names for announcemen
   assert.equal(ids[1], d.sections[0].blocks[0].id);
   assert.equal(ids.length, new Set(ids).size);
   assert.equal(ops.describe(d, d.sections[1].id), 'Section 2');
-  assert.match(ops.describe(d, d.sections[0].blocks[0].id), /^Heading “You’re welcome here\.”$/);
+  assert.match(ops.describe(d, d.sections[0].blocks[0].id), /^Heading “Welcome to X”$/);
   assert.equal(ops.describe(d, 'nope'), '');
   assert.equal(ops.parentId(d, 'nope'), null);
 });
@@ -365,4 +365,96 @@ test('editor source: the canvas frame is sandboxed without same-origin, and its 
     assert.ok(!/\.innerHTML|insertAdjacentHTML|outerHTML|document\.write|\beval\(|new Function/.test(src), `${file} never writes markup from the DOM`);
   }
   assert.match(editor, /Object\.hasOwn\(actions, b\.dataset\.act\)/);
+});
+
+// ---------------------------------------------------------------- review fixes: pictures, local drafts, hostile live input
+
+test('the editor’s cleanDoc keeps well-formed picture names and backgrounds; the server’s still drops unknown ones', async () => {
+  const { ASSET_NAME } = await import('../public/js/site/registry.js');
+  const doc = {
+    v: 1, sections: [{ id: 'sec001', variant: 'hero', scheme: 'dark', bg: { asset: 'abc', focal: [30, 70], overlay: { tone: 'black', opacity: 55 } }, blocks: [
+      { id: 'img001', type: 'image', props: { asset: 'abc', alt: 'A', decorative: false, caption: '', link: '' }, style: {} },
+      { id: 'img002', type: 'image', props: { asset: '../../etc/passwd', alt: 'B', decorative: false, caption: '', link: '' }, style: {} },
+      { id: 'img003', type: 'image', props: { asset: 'A_B.webp', alt: 'C', decorative: false, caption: '', link: '' }, style: {} },
+    ] }],
+  };
+  const mine = cleanDoc(doc, { keepAssetNames: true }).doc;
+  assert.equal(mine.sections[0].blocks[0].props.asset, 'abc', 'survives a load');
+  assert.deepEqual(mine.sections[0].bg, { asset: 'abc', focal: [30, 70], overlay: { tone: 'black', opacity: 55 } }, 'the hero background survives too');
+  assert.equal(mine.sections[0].blocks[1].props.asset, '', 'a malformed name never passes');
+  assert.equal(mine.sections[0].blocks[2].props.asset, '');
+  assert.deepEqual(cleanDoc(mine, { keepAssetNames: true }).doc, mine, 'restoring changes nothing more');
+  assert.equal(ASSET_NAME.test('abc-123'), true);
+  assert.equal(ASSET_NAME.test('x'.repeat(81)), false);
+  const server = cleanDoc(doc, { assets: [] }).doc;
+  assert.equal(server.sections[0].blocks[0].props.asset, '', 'the server decides what exists');
+  assert.equal('bg' in server.sections[0], false);
+  assert.equal(cleanDoc(doc, { assets: ['abc'] }).doc.sections[0].blocks[0].props.asset, 'abc');
+});
+
+test('local drafts are kept per account and page, and removed at sign-out', async () => {
+  const { clearSiteDrafts, DRAFT_PREFIX } = await import('../public/js/website/saver.js');
+  const data = new Map();
+  const storage = { get length() { return data.size; }, key: (i) => [...data.keys()][i] ?? null, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) };
+  const make = (userId, pageId) => createSaver({ pageId, userId, rev: 1, storage, send: async () => { throw Object.assign(new Error('offline'), {}); }, timers: { set: () => 0, clear() {} } });
+  const ann = make(11, 7);
+  ann.change({ secret: 'annes unsaved page' });
+  await ann.flush();
+  assert.ok(data.has(`${DRAFT_PREFIX}11:7`));
+  assert.deepEqual(ann.pending().doc, { secret: 'annes unsaved page' });
+  assert.equal(make(22, 7).pending(), null, 'another account on the same computer sees nothing');
+  assert.equal(make(11, 8).pending(), null, 'another page sees nothing');
+  data.set('other-app-key', 'keep me');
+  data.set(`${DRAFT_PREFIX}22:9`, '{}');
+  clearSiteDrafts(storage);
+  assert.deepEqual([...data.keys()], ['other-app-key'], 'every draft goes at sign-out, nothing else does');
+  assert.equal(ann.pending(), null);
+  clearSiteDrafts(null);
+  clearSiteDrafts({ get length() { throw new Error('blocked'); } });
+});
+
+test('live editing of hostile, uncleaned input still draws inert HTML', async () => {
+  const { renderPage } = await import('../public/js/site/render.js');
+  let d = ops.addSection(empty(), 0, 'blank').doc;
+  const sid = d.sections[0].id;
+  const add = (type) => { const r = ops.addBlock(d, sid, type); d = r.doc; return r.id; };
+  const h = add('heading'); const t = add('text'); const b = add('button'); const i = add('image');
+  d = ops.setProp(d, h, 'text', '<img src=x onerror=alert(1)>').doc;
+  d = ops.setProp(d, h, 'eyebrow', '"><script>alert(1)</script>').doc;
+  d = ops.setProp(d, t, 'body', textToRich('[x](javascript:alert(1)) **<script>** <svg onload=alert(1)>')).doc;
+  d = ops.setProp(d, b, 'label', '<b onmouseover=alert(1)>').doc;
+  d = ops.setProp(d, b, 'link', 'javascript:alert(1)').doc;
+  d = ops.setProp(d, i, 'alt', '" onerror="alert(1)').doc;
+  d = ops.setProp(d, i, 'link', ' JaVaScRiPt:alert(1)').doc;
+  d = ops.setProp(d, i, 'asset', '"><img src=x onerror=alert(1)>').doc;
+  for (const edit of [true, false]) {
+    const { html } = renderPage(d, {}, {}, { edit, base: '/site-preview' });
+    assert.ok(!/<img|<script|<svg|<b /i.test(html.replace(/<img src="\/uploads/g, '')), 'no element the input tried to make');
+    assert.ok(!/javascript:/i.test(html), 'no script link');
+    for (const tag of html.matchAll(/<([a-z0-9]+)((?:\s[^>]*)?)>/g)) {
+      for (const a of tag[2].replace(/="[^"]*"/g, '=""').matchAll(/\s([a-z-]+)(?==)/g)) assert.ok(!/^on/.test(a[1]), `${tag[0]} has an event attribute`);
+    }
+    assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/, 'shown as the plain words that were typed');
+  }
+});
+
+test('the canvas script posts to the editor’s own origin when the browser says it, and listens only to it', async () => {
+  const fs = await import('node:fs');
+  const js = fs.readFileSync(new URL('../public/js/site/edit.js', import.meta.url), 'utf8');
+  assert.match(js, /document\.referrer/);
+  assert.match(js, /editor\.postMessage\(msg, editorOrigin\)/);
+  assert.match(js, /e\.source !== editor \|\| \(editorOrigin !== '\*' && e\.origin !== editorOrigin\)/);
+  assert.ok(!/postMessage\([^)]*'\*'\)/.test(js), 'no hard-coded * target');
+});
+
+test('editor source: restoring over someone else’s newer draft asks first and leaves things alone by default', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../public/js/website/editor.js', import.meta.url), 'utf8');
+  assert.match(src, /left\.rev === page\.draft_rev/, 'the quiet banner is only for a copy made from the version on the page');
+  assert.match(src, /cancel: 'Keep what’s there'/);
+  assert.match(src, /page\.draft_by_name/);
+  assert.match(src, /querySelector\('\[data-close\]:not\(\.icon-btn\)'\)\?\.focus\(\)/, 'focus starts on “Keep what’s there”');
+  assert.match(src, /if \(replace === true\) actions\.restore\(\); else saver\.discardPending\(\);/);
+  assert.match(src, /keepAssetNames: true/);
+  assert.match(src, /userId: state\.me\?\.id/);
 });

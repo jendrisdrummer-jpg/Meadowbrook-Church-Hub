@@ -479,6 +479,7 @@ export function toastAction(msg, label, action, ms = 6000) {
   t.append(b);
   box.append(t);
   setTimeout(() => t.remove(), ms);
+  return t; // so a caller can close it early
 }
 
 // Button groups drawn as segmented controls or tab bars (.seg, .tabs) show the chosen one with a

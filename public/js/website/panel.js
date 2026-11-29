@@ -2,7 +2,7 @@
 // it holds) and FIELDS (what to call it), so a new block type needs no new panel code. Pure drawing: these
 // return html`` and never touch the page; editor.js wires the clicks and typing.
 import { html, icon, options, raw } from '../lib.js';
-import { BLOCKS, FIELDS, SECTION_FIELDS, SECTION_VARIANTS, SECTION_TEMPLATES, LIMITS, has } from '../site/registry.js';
+import { BLOCKS, FIELDS, SECTION_FIELDS, SECTION_VARIANTS, SECTION_TEMPLATES, SECTION_CATEGORIES, LIMITS, has, sectionName, firstHeadingId } from '../site/registry.js';
 import { richToText } from '../site/richtext.js';
 import { locate, describe } from '../site/ops.js';
 
@@ -11,33 +11,24 @@ const meta = (type, name) => (has(FIELDS, type) && has(FIELDS[type], name) ? FIE
 
 const choices = (values) => Object.entries(values).map(([value, label]) => ({ value, label }));
 
-// A short name for a section in the list: its first heading, or “Section N”.
-export function sectionTitle(sec, n) {
-  const find = (blocks) => {
-    for (const b of blocks) {
-      if (b.type === 'heading' && b.props.text) return b.props.text;
-      if (b.type === 'columns') for (const c of b.props.cols) { const h = find(c); if (h) return h; }
-    }
-    return '';
-  };
-  return find(sec.blocks) || `Section ${n + 1}`;
-}
-export function blockTitle(b) {
+// A block's line in the lists: its kind, with the words that tell two of the same kind apart. A section's first
+// heading is already in the section's own name, so it shows as just “Heading”.
+export function blockTitle(b, hideWords = false) {
   const words = b.type === 'heading' ? b.props.text : b.type === 'button' ? b.props.label : '';
-  return words ? `${BLOCKS[b.type].label}: ${String(words).slice(0, 36)}` : BLOCKS[b.type].label;
+  return words && !hideWords ? `${BLOCKS[b.type].label}: ${String(words).slice(0, 36)}` : BLOCKS[b.type].label;
 }
 
 // ---------------------------------------------------------------- the list on the left
 
 export function outline(doc, selected) {
   if (!doc.sections.length) return html`<p class="muted small se-note">This page is empty. Add a section to begin.</p>`;
-  const blockRows = (blocks, depth) => blocks.map((b) => html`<li>
-      <button type="button" class="se-row" data-act="select" data-id="${b.id}" style="--depth:${depth}" ${b.id === selected ? raw('aria-current="true"') : ''}>${blockTitle(b)}</button>
-      ${b.type === 'columns' ? html`<ul class="se-tree">${b.props.cols.map((c, i) => html`<li><span class="se-col" style="--depth:${depth + 1}">Column ${i + 1}</span><ul class="se-tree">${blockRows(c, depth + 2)}</ul></li>`)}</ul>` : ''}
+  const blockRows = (blocks, depth, firstHead) => blocks.map((b) => html`<li>
+      <button type="button" class="se-row" data-act="select" data-id="${b.id}" style="--depth:${depth}" ${b.id === selected ? raw('aria-current="true"') : ''}>${blockTitle(b, b.id === firstHead)}</button>
+      ${b.type === 'columns' ? html`<ul class="se-tree">${b.props.cols.map((c, i) => html`<li><span class="se-col" style="--depth:${depth + 1}">Column ${i + 1}</span><ul class="se-tree">${blockRows(c, depth + 2, firstHead)}</ul></li>`)}</ul>` : ''}
     </li>`);
   return html`<ul class="se-tree">${doc.sections.map((s, n) => html`<li>
-      <button type="button" class="se-row se-sec" data-act="select" data-id="${s.id}" style="--depth:0" ${s.id === selected ? raw('aria-current="true"') : ''}>${n + 1}. ${sectionTitle(s, n)}</button>
-      <ul class="se-tree">${blockRows(s.blocks, 1)}</ul>
+      <button type="button" class="se-row se-sec" data-act="select" data-id="${s.id}" style="--depth:0" ${s.id === selected ? raw('aria-current="true"') : ''}>${n + 1} · ${sectionName(s, n)}</button>
+      <ul class="se-tree">${blockRows(s.blocks, 1, firstHeadingId(s))}</ul>
     </li>`)}</ul>`;
 }
 
@@ -91,7 +82,8 @@ export function sectionPanel(doc, id) {
   const n = at.si;
   const blocks = (list) => list.map((b) => html`<li><button type="button" class="se-row" data-act="select" data-id="${b.id}">${blockTitle(b)}</button></li>`);
   return html`<div class="stack">
-    <h2 class="se-h">Section ${n + 1} of ${doc.sections.length}</h2>
+    <h2 class="se-h">${sectionName(s, n)}</h2>
+    <p class="muted small" style="margin:0">Section ${n + 1} of ${doc.sections.length}</p>
     ${actionBar('section', { up: n > 0, down: n < doc.sections.length - 1, section: true })}
     <fieldset class="se-group"><legend>Look</legend>
       ${['variant', 'scheme', 'space', 'width'].map((k) => field({ kind: { k: 'enum', values: Object.keys(SECTION_FIELDS[k].values) }, label: SECTION_FIELDS[k].label, values: SECTION_FIELDS[k].values, value: s[k], f: `sec:${k}` }))}
@@ -109,10 +101,11 @@ export function blockPanel(doc, id, pages) {
   const at = locate(doc, id);
   const b = at.block;
   const def = BLOCKS[b.type];
-  const where = at.parent ? `in a column of Columns, in Section ${at.si + 1}` : `in Section ${at.si + 1}`;
+  const sname = sectionName(at.section, at.si);
+  const where = at.parent ? `in a column, in “${sname}”` : `in “${sname}”`;
   const props = Object.entries(def.props).filter(([, k]) => k.k !== 'cols' && k.k !== 'asset');
   const styles = Object.entries(def.styles);
-  const others = doc.sections.map((s, i) => ({ value: s.id, label: `Section ${i + 1}` }));
+  const others = doc.sections.map((s, i) => ({ value: s.id, label: `${i + 1} · ${sectionName(s, i)}` }));
   return html`<div class="stack">
     <h2 class="se-h">${def.label}</h2>
     <p class="muted small" style="margin:0">${where}. ${def.hint}</p>
@@ -131,5 +124,22 @@ export function blockPanel(doc, id, pages) {
   </div>`;
 }
 
-// The picker for "Add a section".
-export const sectionChoices = () => html`<div class="se-tpls" role="list">${Object.entries(SECTION_TEMPLATES).map(([id, t]) => html`<button type="button" class="se-tpl" role="listitem" data-tpl="${id}"><b>${t.label}</b><span class="muted small">${t.hint}</span></button>`)}</div>`;
+// Small grey sketches of each layout (lines and boxes), so the picker shows shapes, not just words.
+const S = (inner) => raw(`<svg class="se-sketch" viewBox="0 0 120 72" width="120" height="72" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">${inner}</svg>`);
+const line = (x1, x2, y, w = 2.5) => `<path d="M${x1} ${y}H${x2}" stroke-width="${w}"/>`;
+const SKETCH = {
+  welcome: S(`<rect x="3" y="3" width="114" height="66" rx="5" fill="currentColor" fill-opacity=".14" stroke-width="1.5"/>${line(14, 78, 22, 5)}${line(14, 62, 34)}${line(14, 54, 41)}<rect x="14" y="51" width="28" height="10" rx="5" stroke-width="2"/>`),
+  'heading-text': S(`${line(12, 58, 16, 5)}${line(12, 108, 31)}${line(12, 100, 40)}${line(12, 104, 49)}${line(12, 76, 58)}`),
+  'text-picture': S(`${line(10, 50, 18, 5)}${line(10, 54, 31)}${line(10, 48, 39)}${line(10, 52, 47)}<rect x="66" y="10" width="46" height="52" rx="4" stroke-width="2"/><path d="m70 54 14-16 10 10 6-6 8 12" stroke-width="2"/>`),
+  'three-columns': S([8, 47, 86].map((x) => `${line(x, x + 24, 18, 4)}${line(x, x + 26, 32)}${line(x, x + 22, 40)}${line(x, x + 24, 48)}`).join('')),
+  invitation: S(`<rect x="3" y="8" width="114" height="56" rx="5" fill="currentColor" fill-opacity=".14" stroke-width="1.5"/>${line(32, 88, 24, 5)}${line(24, 96, 35)}<rect x="46" y="44" width="28" height="10" rx="5" stroke-width="2"/>`),
+  'next-step': S(`<rect x="3" y="8" width="114" height="56" rx="5" fill="currentColor" fill-opacity=".34" stroke-width="1.5"/>${line(36, 84, 26, 5)}${line(28, 92, 37)}<rect x="46" y="45" width="28" height="9" rx="4.5" stroke-width="2"/>`),
+  blank: S('<rect x="6" y="8" width="108" height="56" rx="5" stroke-width="2" stroke-dasharray="5 5"/>'),
+};
+
+// The picker for "Add a section": grouped, each with a sketch, a name and a sentence.
+export const sectionChoices = () => html`<div class="se-tplgroups">${SECTION_CATEGORIES.map((cat) => {
+  const items = Object.entries(SECTION_TEMPLATES).filter(([, t]) => t.category === cat);
+  return items.length ? html`<section aria-labelledby="se-cat-${cat.replace(/\W/g, '')}"><h3 class="se-cat" id="se-cat-${cat.replace(/\W/g, '')}">${cat}</h3>
+    <div class="se-tpls">${items.map(([id, t]) => html`<button type="button" class="se-tpl" data-tpl="${id}">${SKETCH[id] || ''}<span class="se-tpl-t"><b>${t.label}</b><span class="muted small">${t.hint}</span></span></button>`)}</div></section>` : '';
+})}</div>`;

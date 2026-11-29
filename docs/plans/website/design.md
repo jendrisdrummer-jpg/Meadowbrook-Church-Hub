@@ -788,16 +788,12 @@ brackets]** are placeholders that must be replaced before that page can be publi
 belief or doctrine.
 
 **Home**
-- Hero: **"You’re welcome here."** / "Whoever you are and wherever you’re coming from, there’s a place for
-  you at {church}." / [Plan your visit] · Find a campus → · *(live: Sundays {times} · {campus names})*
-- Welcome: **"A church family for real life"** / "We’re a community of ordinary people learning to follow
-  Jesus together. Come as you are, ask your questions and take your time. We’d love to meet you."
-- Plan your visit band: **"New here? We’ll save you a seat."** / "Let us know you’re coming and someone will
-  be looking out for you, to help with parking, kids and finding your way." / [Plan your visit]
-- Kids band: **"Kids love it here, and parents can relax"** / "Safe, fun classes for every age while you
-  enjoy the service." / [About kids]
-- Latest message: **"Watch the latest message"** / [Watch online]
-- CTA: **"See you Sunday"** / "{next service line}" / [Plan your visit]
+- Hero: **"Welcome to {church}"** / "[One or two sentences: who you are, where you meet and when.]" / [Plan your visit] · Find a campus → · *(live: Sundays {times} · {campus names})*
+- Who we are: **"Who we are"** / "[Two or three sentences about your church: how long you have met, who comes, and what a Sunday is like.]"
+- Plan your visit band: **"Visiting for the first time?"** / "Tell us you’re coming and someone will meet you, show you where to park and help with kids." / [Plan your visit]
+- Kids band: **"Kids on Sunday"** / "Classes run during the service. [Say which ages, and where to check in.]" / [About kids]
+- Latest message: **"Watch online"** / [Watch online]
+- CTA: **"This Sunday"** / "{next service line}" / [Plan your visit]
 
 **What we believe**
 - Hero: **"What we believe"** / "The things that shape who we are and how we live together."
@@ -830,8 +826,8 @@ belief or doctrine.
 
 **Campus page (per campus)**
 - Hero: **"{church} {campus}"** / "Sundays at {times}. We’d love to see you."
-- Welcome: **"Welcome to {campus}"** / "[A few warm lines about this campus: the people, the building, what
-  makes it home. Add your campus pastor’s photo and name.]"
+- Welcome: **"About the {campus} campus"** / "[A few plain lines about this campus: the building, the people, what
+  a Sunday is like. Add your campus pastor’s photo and name.]"
 - Map block heading: **"Find us"** / "{address}" / [Directions]
 
 **Kids**

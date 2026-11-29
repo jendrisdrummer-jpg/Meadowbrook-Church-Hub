@@ -234,7 +234,7 @@ async function main() {
             const h1 = fr.locator('h1').first();
             const first = (await h1.textContent()).trim();
             await fr.locator('[data-sid]').nth(1).click({ position: { x: 4, y: 4 } });
-            await page.waitForSelector('[data-panel] h2:has-text("Section 2")');
+            await page.waitForSelector('[data-panel] p:has-text("Section 2 of")');
             await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section.png') });
             await fr.locator('.b-heading').first().click();
             await page.waitForSelector('[data-panel] input[data-f="prop:text"]');

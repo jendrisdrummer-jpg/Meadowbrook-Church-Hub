@@ -24,10 +24,10 @@ export default async function website(el, editId) {
     <td data-label="Page"><b>${p.title}</b><br><span class="muted small">${addressOf(p)}${p.campus ? ` · ${p.campus}` : ''}</span></td>
     <td data-label="Last saved" class="small muted">${p.draft_at ? fmtUtcDate(p.draft_at) : ''}</td>
     <td style="text-align:right;white-space:nowrap">
-      <a class="btn small primary" href="#/website/${p.id}">${icon('edit')} Edit<span class="sr-only"> ${p.title}</span></a>
+      <a class="btn small se-edit-link" href="#/website/${p.id}">${icon('edit')} Edit<span class="sr-only"> ${p.title}</span></a>
       <a class="btn small" href="${previewUrl(p)}" target="_blank" rel="noopener">${icon('globe')} Open<span class="sr-only"> ${p.title} in a new tab</span></a>
       <button type="button" class="btn small ghost" data-edit="${p.id}">Details<span class="sr-only"> for ${p.title}</span></button>
-      ${p.slug === '' ? '' : html`<button type="button" class="btn small ghost danger" data-delete="${p.id}">Delete<span class="sr-only"> ${p.title}</span></button>`}
+      ${p.slug === '' ? html`<span class="btn small ghost se-slot" aria-hidden="true">Delete</span>` : html`<button type="button" class="btn small ghost danger" data-delete="${p.id}">Delete<span class="sr-only"> ${p.title}</span></button>`}
     </td></tr>`;
 
   mount(el, html`

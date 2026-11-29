@@ -4,8 +4,19 @@
 //   saved | waiting (a change is queued) | saving | retrying (offline or a server hiccup) | conflict (someone else
 //   saved first: nothing more is sent) | rejected (the server refused it, e.g. too big: nothing more is sent)
 // Everything outside (timers, storage, the network) is passed in, so the rules are tested without a browser.
-export function createSaver({ pageId, rev, send, storage = null, delay = 1500, retries = [2000, 5000, 15000], timers = { set: (f, ms) => setTimeout(f, ms), clear: (t) => clearTimeout(t) }, onState = () => {}, onSaved = () => {} }) {
-  const key = `mb-site-draft:${pageId}`;
+// Drafts kept in the browser are keyed by account and page, and all of them are removed at sign-out, so a shared
+// computer never shows one person's unsaved page to the next.
+export const DRAFT_PREFIX = 'mb-site-draft:';
+export function clearSiteDrafts(storage) {
+  try {
+    const keys = [];
+    for (let i = 0; i < (storage?.length ?? 0); i++) { const k = storage.key(i); if (typeof k === 'string' && k.startsWith(DRAFT_PREFIX)) keys.push(k); }
+    keys.forEach((k) => storage.removeItem(k));
+  } catch { /* storage may be blocked */ }
+}
+
+export function createSaver({ pageId, userId = 'x', rev, send, storage = null, delay = 1500, retries = [2000, 5000, 15000], timers = { set: (f, ms) => setTimeout(f, ms), clear: (t) => clearTimeout(t) }, onState = () => {}, onSaved = () => {} }) {
+  const key = `${DRAFT_PREFIX}${userId}:${pageId}`;
   let state = 'saved';
   let latest = null;
   let version = 0; // counts edits, so a save knows whether newer edits arrived while it was in flight

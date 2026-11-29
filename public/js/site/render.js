@@ -2,8 +2,8 @@
 // in the editor's frame, so the editor never shows something the public site draws differently.
 // Pure: a document in, HTML out, every string escaped by the shared `html` tag. Only values that passed the
 // validator in registry.js are expected, but links and enums are checked again here (belt and braces).
-import { html, raw } from '../escape.js';
-import { SCHEMES, SECTION_VARIANTS, SPACES, WIDTHS, COLUMN_RATIOS, BLOCKS, cleanLink, isExternal } from './registry.js';
+import { html, raw, esc } from '../escape.js';
+import { SCHEMES, SECTION_VARIANTS, SPACES, WIDTHS, COLUMN_RATIOS, BLOCKS, sectionName, cleanLink, isExternal } from './registry.js';
 
 const pick = (v, list, fallback) => (list.includes(v) ? v : fallback);
 
@@ -21,7 +21,7 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
     return l.startsWith('/') ? base + l : l;
   };
   // In edit mode: the id the editor selects by, and the name shown on the outline (a fixed word, never page text).
-  const attrs = (id, kind, label = '') => (edit ? raw(` data-${kind}="${String(id).replace(/[^a-z0-9]/g, '')}" data-label="${String(label).replace(/[^A-Za-z0-9 ]/g, '')}"`) : '');
+  const attrs = (id, kind, label = '') => (edit ? raw(` data-${kind}="${String(id).replace(/[^a-z0-9]/g, '')}" data-label="${esc(label)}"`) : '');
   const field = (name) => (edit ? raw(` data-field="${name}"`) : '');
 
   const runHtml = (r) => {
@@ -102,7 +102,7 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
     const width = pick(s.width, WIDTHS, 'normal');
     const anchor = typeof s.anchor === 'string' && /^[a-z0-9-]{1,40}$/.test(s.anchor) ? s.anchor : '';
     const ctx = { first: true };
-    return html`<section class="sec scheme-${scheme} v-${variant} sp-${space} w-${width}"${anchor ? raw(` id="${anchor}"`) : ''}${attrs(s.id, 'sid', `Section ${n + 1}`)}><div class="sec-in">${(Array.isArray(s.blocks) ? s.blocks : []).map((b) => block(b, ctx))}</div></section>`;
+    return html`<section class="sec scheme-${scheme} v-${variant} sp-${space} w-${width}"${anchor ? raw(` id="${anchor}"`) : ''}${attrs(s.id, 'sid', sectionName(s, n))}><div class="sec-in">${(Array.isArray(s.blocks) ? s.blocks : []).map((b) => block(b, ctx))}</div></section>`;
   });
   // css: reserved for per-section values (background pictures) that arrive later, kept out of style="" attributes.
   return { html: html`${body}`.toString(), css: '' };

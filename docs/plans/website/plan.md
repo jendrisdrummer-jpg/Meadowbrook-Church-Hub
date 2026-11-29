@@ -344,8 +344,15 @@ folders later), domains are in settings, no host names in code. Certificates and
 `allow-same-origin`, on a page with `script-src 'self'` (no inline script) and `sandbox allow-scripts`. It talks to the
 editor only by `postMessage`; the editor checks `event.source` (the frame) and `event.origin` (`null`), accepts a fixed set
 of message types and ignores the rest, and trusts nothing in them. The server's `cleanDoc` stays the only write gate. The
-rich-text walker (W4) rebuilds the model from an allow-list of tags and never uses `innerHTML` read from the DOM. The
-review's forward rules for W5, W6, W8 and W11 should be added here when its text is available to the builder.
+rich-text walker (W4) rebuilds the model from an allow-list of tags and never uses `innerHTML` read from the DOM.
+
+**Forward rules from the W2/W3 security reviews (apply to the step named):**
+- W3 canvas (standing): the canvas stays `sandbox="allow-scripts"` (attribute AND CSP header); never add allow-same-origin, allow-popups, allow-forms, allow-modals or allow-top-navigation. The editor accepts only event.source === the frame, origin 'null', types ready/select/key, and validates every field; the frame accepts only its parent. Exactly one innerHTML (edit.js), fed only by renderPage output. Any new message type, or any data flowing frame → editor (e.g. on-page typing), needs a security review; text from the frame is plain strings rebuilt into the run model, links through cleanLink, and paste never inserts HTML. `?edit=1`, edit.js and edit.css exist only on the Hub host, only for site editors, never via share links or site hosts. The renderer must stay safe on UNcleaned docs (live editing), so no raw() of any prop value, ever.
+- Local drafts: keyed by user and page, cleared on sign-out, run through cleanDoc on restore. The client-side cleanDoc must not drop asset names it can't verify (the server decides existence).
+- W5 uploads: WebP/JPEG by magic bytes only (no SVG, HTML, GIF or PNG); MP4 for background video by magic bytes (ftyp/H.264), ≤ 6 MB, ≤ 20 s, poster required; images ≤ 1.5 MB, width ≤ 1920 read from the header. Server-generated random names matching /^[a-z0-9-]{1,80}$/ (never the client's file name); strip EXIF/GPS. Stored under MB_UPLOADS/site/; served from /uploads/site/ by a dedicated mount that can reach only that folder (normalised path, no ../), with fixed Content-Type, nosniff and immutable cache. All other /uploads stay behind requireRole. 60 an hour per account, a site-wide disk quota, in-use pictures can't be deleted, audited `site.image`, requireSiteEditor plus an x-mb test. Look up only the asset names a page uses (no 5000-name cap). Section backgrounds and focal points go out only through the renderer's `css` channel from validated integers and asset names, never style="" attributes or free text in url().
+- W6 theme/CSS: no free CSS from editors. Every theme value is an enum or a validated token (colour /^#[0-9a-f]{6}$/i, numbers in fixed ranges). Generated CSS contains no url() except site asset or FONTS paths, no @import, and no "<" or "</style"; it is a 'self' stylesheet or an inline style allowed only by the sha256 hash of the final text. Fonts only through FONTS, self-hosted, font-src 'self'. Effects (mosaic, scribble) are 'self' script files only, never inline, and respect reduced motion with a pause control. Audited `site.theme`. media-src 'self' when video lands.
+- W8 publish/hosts/redirects: publish and restore run cleanDoc again with the current context, refuse pages with [bracket] placeholders, store a version in site_publishes, and are audited (`site.publish`, `site.restore`). Site hosts are an exact allow-list from site_domains; on a site host no cookie is read or set, and /api/*, /app/, /login, /auth/*, /uploads/<non-site>, /site-preview and /js/site/edit.js all 404 (tested). Redirects: from a site path to a site path or https: URL only, never from a query parameter, never a Location built from req.path (`/.//evil.com` → open redirect), loops and chains over 1 hop refused, audited `site.redirects`. Share links: random tokens of 128 bits or more, stored hashed, compared with timingSafeEqual, expiring, revocable, read-only (never ?edit=1). Staging: noindex meta, X-Robots-Tag and robots Disallow. 404 pages never echo the path unescaped. site_domains are for admins with no campus limit only (audited `site.domains`).
+- W11 headers/cache/SEO: the site CSP as above, frame-ancestors 'none', with HSTS, nosniff, Referrer-Policy and Permissions-Policy. Never cache a response that varies by user, sets a cookie, or is 401/403. Cache keys use the configured host only, and publish clears the cache. JSON-LD is built as an object and JSON.stringify'd, then "<", ">", "&", U+2028 and U+2029 are escaped as \uXXXX; it holds only public settings fields and never names people unless an editor typed them. Open Graph values are escaped attributes; og:image comes only from site assets on the configured https host. The sitemap lists published, non-deleted pages only. A site-wide rate limiter goes in front of everything.
 
 **Standing rules from the W1 security review (apply to every later step):** public rendering uses an allow-list of
 public data only (named guest-safe columns, never `SELECT *`); a strict sanitiser, with rich text only through the
@@ -660,6 +667,26 @@ between Laptop and Phone, and see it save by itself. Choices:
 - **Phones.** Below 700 px the Website page offers the list and Preview but not the editor (design Q2: read-only in v1).
 - **Left list** (the page's sections and blocks) is shown on wide screens and can be toggled; the Hub's own sidebar takes room.
 - **Not in W3:** publishing and Preview-as-visitors with share links (W8), pictures (W5), site-wide styles (W6).
+
+### Notes for W6 from the art director's review of the starter pages and canvas (record only; not built in W3)
+
+The theme and variants step should settle these before anything is shown as the church's site:
+- Cap running text at about 65 characters a line.
+- A main button beside a text link (not two equal pills stacked).
+- Varied section layouts, not the same width, padding and card shape all the way down.
+- A clearer heading scale (the jump between a section title and a card title is too small today).
+- Each answer close to its question (the Plan your visit questions run together).
+- Header and footer built before the site is shown to anyone.
+- The church's real photos in place of the empty picture boxes.
+- Don't repeat "Plan your visit" three or four times on Home; one main next step per screen.
+
+### W3 art-director fixes (29 November 2026)
+
+The Hub's sidebar steps aside on `#/website/<id>` (laptop widths) and the page sits straight on the background, never
+scaled below 0.6 (it scrolls sideways instead); outlines and name tags are sized for the scale (the editor sends it to the
+frame); a section is named by its kind and first heading everywhere; the picker has a sketch per layout under design 5.3's
+headings; the page list is in menu order with Home first; starter copy says what a page is rather than selling it
+(and nothing church-specific: `{church}` and `[brackets]` only).
 
 ## Steps
 

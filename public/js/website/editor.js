@@ -3,7 +3,7 @@
 // The page document is only ever changed by the pure functions in site/ops.js; undo is history.js; saving is
 // saver.js. The canvas frame is untrusted: its messages are checked, and the server's cleanDoc is the only gate.
 import { get, put, html, mount, icon, dialog, toast, toastAction, fail, $, $$ } from '../lib.js';
-import { setTitle, go } from '../app.js';
+import { setTitle, go, state } from '../app.js';
 import { renderPage } from '../site/render.js';
 import { cleanDoc, cleanLink } from '../site/registry.js';
 import { textToRich } from '../site/richtext.js';
@@ -13,9 +13,12 @@ import { createSaver } from './saver.js';
 import { outline, pagePanel, sectionPanel, blockPanel, pageOptions, sectionChoices } from './panel.js';
 
 const LAPTOP = 1100;
+const MIN_SCALE = 0.6; // below this the page would be too small to read: the canvas scrolls sideways instead
 const PHONE = 390;
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 const sameDoc = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// The editor can't know which pictures exist: it keeps well-formed names and the server decides.
+const tidy = (doc) => cleanDoc(doc, { keepAssetNames: true }).doc;
 const isEditing = (el) => el && (el.matches?.('input, textarea, select, [contenteditable]') || el.closest?.('dialog[open]'));
 const KEY_NAMES = new Set(['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'd', 'D', 'z', 'Z', 'y', 'Y']);
 
@@ -25,7 +28,7 @@ export default async function editor(el, pageId) {
     mount(el, html`<div class="card stack" style="max-width:560px;margin:24px auto;text-align:center">
       <h2 style="margin:0">Please use a laptop or tablet to edit</h2>
       <p class="muted" style="margin:0">Building pages needs more room than a phone has. You can still look at the page here.</p>
-      <div><a class="btn" href="#/website">All pages</a> <a class="btn primary" href="/site-preview/" target="_blank" rel="noopener">Look at the site</a></div></div>`);
+      <div><a class="btn primary" href="/site-preview/" target="_blank" rel="noopener">Look at the site</a></div></div>`);
     return;
   }
   let page;
@@ -37,7 +40,9 @@ export default async function editor(el, pageId) {
 
   const off = new AbortController();
   const alive = () => { if (!el.isConnected) { off.abort(); return false; } return true; };
-  const S = { doc: cleanDoc(page.draft).doc, selected: null, device: 'laptop', frameReady: false, announcedProblems: new Set() };
+  // The Hub's sidebar steps aside so the page has room; "All pages" is the way back (app.js clears this on the next route).
+  document.body.classList.add('site-editing');
+  const S = { scale: 1, undoToast: null, doc: tidy(page.draft), selected: null, device: 'laptop', frameReady: false, announcedProblems: new Set() };
   const hist = createHistory();
   const previewPath = (p) => `/site-preview${p.slug === '' ? '/' : `/${p.slug}`}`;
 
@@ -78,7 +83,7 @@ export default async function editor(el, pageId) {
 
   // ---------------------------------------------------------------- saving
   const saver = createSaver({
-    pageId: page.id, rev: page.draft_rev, storage,
+    pageId: page.id, userId: state.me?.id ?? 'x', rev: page.draft_rev, storage,
     send: (doc, rev) => put(`/site/pages/${page.id}/draft`, { doc, rev }),
     onState: (state, info) => drawSave(state, info),
     onSaved: ({ doc, problems, newer }) => {
@@ -105,16 +110,31 @@ export default async function editor(el, pageId) {
 
   // What an earlier visit left behind (a closed tab, a lost connection).
   const left = saver.pending();
-  if (left && !sameDoc(cleanDoc(left.doc).doc, S.doc)) {
-    const older = left.rev !== page.draft_rev;
-    mount($b('[data-banner]'), html`<div class="alert se-alert" data-restore><span>${older ? 'Changes from an earlier visit were never saved, and the page has changed since. Restoring them will replace what is there now.' : 'Changes from your last visit were never saved.'}</span>
-      <button type="button" class="btn small" data-act="restore">Restore them</button> <button type="button" class="btn small" data-act="discard">Throw them away</button></div>`);
+  if (left && !sameDoc(tidy(left.doc), S.doc)) {
+    if (left.rev === page.draft_rev) {
+      mount($b('[data-banner]'), html`<div class="alert se-alert" data-restore><span>Changes from your last visit were never saved.</span>
+        <button type="button" class="btn small" data-act="restore">Restore them</button> <button type="button" class="btn small" data-act="discard">Throw them away</button></div>`);
+    } else {
+      // The page was saved by someone since: say who and when, and make leaving it alone the easy choice.
+      const when = page.draft_at ? new Date(`${page.draft_at.replace(' ', 'T')}Z`).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+      const who = page.draft_by_name || 'Someone';
+      setTimeout(async () => {
+        if (!alive()) return;
+        const replace = await dialog({
+          title: 'Changes from an earlier visit', submit: 'Replace it with my earlier changes', cancel: 'Keep what’s there', danger: true,
+          body: html`<p>Some changes you made earlier were never saved. Since then, ${who} changed this page${when ? html` (${when})` : ''}.</p>
+            <p>If you restore your earlier changes, they replace ${who === 'Someone' ? 'what is on the page now' : `${who}’s version`}. If you keep what’s there, your earlier changes are thrown away.</p>`,
+          onOpen: (d) => d.querySelector('[data-close]:not(.icon-btn)')?.focus(),
+        });
+        if (replace === true) actions.restore(); else saver.discardPending();
+      }, 0);
+    }
   }
 
   // ---------------------------------------------------------------- the canvas
   const send = (msg) => { if (S.frameReady) frame.contentWindow?.postMessage(msg, '*'); };
   function drawFrame() {
-    send({ type: 'html', html: renderPage(S.doc, {}, {}, { edit: true, base: '/site-preview' }).html.toString(), selected: S.selected });
+    send({ type: 'html', html: renderPage(S.doc, {}, {}, { edit: true, base: '/site-preview' }).html.toString(), selected: S.selected, scale: S.scale });
   }
   frame.src = `${previewPath(page)}?edit=1`;
 
@@ -122,18 +142,23 @@ export default async function editor(el, pageId) {
     if (!alive()) return;
     const stage = $b('[data-stage]');
     const wrap = $b('[data-wrap]');
-    const w = stage.clientWidth - 24;
-    const h = stage.clientHeight - 24;
+    const w = stage.clientWidth;
+    const h = stage.clientHeight - 2;
     if (S.device === 'phone') {
-      wrap.style.cssText = `width:${PHONE}px;height:${Math.min(844, h)}px`;
-      frame.style.cssText = `width:${PHONE}px;height:${Math.min(844, h)}px;transform:none`;
+      const ph = Math.min(844, h);
+      S.scale = 1;
       wrap.classList.add('phone');
+      wrap.style.cssText = `width:${PHONE + 2}px;height:${ph}px`;
+      frame.style.cssText = `width:${PHONE}px;height:${ph - 2}px;transform:none`;
     } else {
-      const scale = Math.min(1, w / LAPTOP);
+      // A laptop-width page, scaled down to fit but never below a readable size (then the canvas scrolls sideways).
+      const scale = Math.max(MIN_SCALE, Math.min(1, (w - 2) / LAPTOP));
+      S.scale = scale;
       wrap.classList.remove('phone');
-      wrap.style.cssText = `width:${Math.round(LAPTOP * scale)}px;height:${Math.round(h)}px`;
-      frame.style.cssText = `width:${LAPTOP}px;height:${Math.round(h / scale)}px;transform:scale(${scale});transform-origin:0 0`;
+      wrap.style.cssText = `width:${Math.round(LAPTOP * scale) + 2}px;height:${Math.round(h)}px`;
+      frame.style.cssText = `width:${LAPTOP}px;height:${Math.round((h - 2) / scale)}px;transform:scale(${scale});transform-origin:0 0`;
     }
+    send({ type: 'scale', scale: S.scale });
   }
   new ResizeObserver(layoutStage).observe($b('[data-stage]'));
   layoutStage();
@@ -185,6 +210,8 @@ export default async function editor(el, pageId) {
   function undo(redo = false) {
     const prev = redo ? hist.redo(S.doc) : hist.undo(S.doc);
     if (!prev) return;
+    S.undoToast?.remove(); // an undo has put back what the toast offered
+    S.undoToast = null;
     S.doc = prev;
     if (S.selected && !ops.locate(S.doc, S.selected)) S.selected = null;
     saver.change(S.doc);
@@ -212,7 +239,11 @@ export default async function editor(el, pageId) {
     const name = ops.describe(S.doc, S.selected);
     const before = S.doc;
     const r = apply((d) => (a.kind === 'section' ? ops.removeSection(d, S.selected) : ops.removeBlock(d, S.selected)), { then: (res) => (a.kind === 'block' ? res.parent : null) });
-    if (r) { announce(`${name} removed.`); toastAction(`${a.kind === 'section' ? 'Section' : 'Block'} removed.`, 'Undo', () => { if (S.doc !== before && hist.canUndo) undo(); }); }
+    if (r) {
+      announce(`${name} removed.`);
+      S.undoToast?.remove();
+      S.undoToast = toastAction(`${a.kind === 'section' ? 'Section' : 'Block'} removed.`, 'Undo', () => { if (S.doc !== before && hist.canUndo) undo(); });
+    }
   }
   function parent() { const p = S.selected ? ops.parentId(S.doc, S.selected) : null; select(p); }
   function tab(back) {
@@ -324,7 +355,7 @@ export default async function editor(el, pageId) {
       const l = saver.pending();
       if (!l) return;
       hist.record(S.doc);
-      S.doc = cleanDoc(l.doc).doc;
+      S.doc = tidy(l.doc);
       S.selected = null;
       saver.change(S.doc);
       mount($b('[data-banner]'), '');
@@ -345,6 +376,7 @@ export default async function editor(el, pageId) {
       S.device = b.dataset.device;
       $$('[data-device]', el).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
       layoutStage();
+      drawFrame(); // the same page and selection, drawn again at the new size
       return;
     }
     if (Object.hasOwn(actions, b.dataset.act)) actions[b.dataset.act](b);
