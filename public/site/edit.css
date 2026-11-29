@@ -6,7 +6,7 @@ body.editing [data-sid]:hover { box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4p
 body.editing [data-bid]:hover { box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(26, 86, 196, 0.7); }
 body.editing [data-sid].is-selected { box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 6px #1a56c4; }
 body.editing [data-bid].is-selected { box-shadow: 0 0 0 3px #fff, 0 0 0 6px #1a56c4; z-index: 2; }
-body.editing [data-sid].is-selected::before, body.editing [data-bid].is-selected::before, body.editing [data-sid]:hover::before {
+body.editing [data-sid].is-selected::before, body.editing [data-bid].is-selected::before {
   content: attr(data-label); position: absolute; z-index: 5; left: 6px; top: 6px; background: #1a56c4; color: #fff;
   font: 600 12px/1 system-ui, sans-serif; padding: 5px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; box-shadow: 0 0 0 2px #fff;
 }

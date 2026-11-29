@@ -21,7 +21,7 @@ const KEY_NAMES = new Set(['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'A
 
 export default async function editor(el, pageId) {
   setTitle('Website', html`<a class="btn" href="#/website">${icon('back')} All pages</a>`);
-  if (window.matchMedia('(max-width: 899px)').matches) {
+  if (window.matchMedia('(max-width: 699px)').matches) {
     mount(el, html`<div class="card stack" style="max-width:560px;margin:24px auto;text-align:center">
       <h2 style="margin:0">Please use a laptop or tablet to edit</h2>
       <p class="muted" style="margin:0">Building pages needs more room than a phone has. You can still look at the page here.</p>

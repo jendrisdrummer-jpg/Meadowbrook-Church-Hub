@@ -657,7 +657,7 @@ between Laptop and Phone, and see it save by itself. Choices:
   page in the canvas (past the last item it moves focus to the panel), Ctrl+Z / Ctrl+Shift+Z undo and redo, and results are
   spoken through a polite live region. Shortcuts are ignored while typing in a field.
 - **Removing** has no confirm dialog (an Undo toast instead, as design.md 5.2 says).
-- **Phones.** Below 900 px the Website page offers the list and Preview but not the editor (design Q2: read-only in v1).
+- **Phones.** Below 700 px the Website page offers the list and Preview but not the editor (design Q2: read-only in v1).
 - **Left list** (the page's sections and blocks) is shown on wide screens and can be toggled; the Hub's own sidebar takes room.
 - **Not in W3:** publishing and Preview-as-visitors with share links (W8), pictures (W5), site-wide styles (W6).
 
