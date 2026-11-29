@@ -31,13 +31,13 @@ handles push notifications. The member app can live at its own address (`MB_APP_
 Shared front-end modules worth knowing before writing UI: `lib.js` (api calls with the `x-mb`
 header, `html`/`mount`, icons, dialogs, toasts, dates, `chips`, `pickPerson`), `plan.js`
 (order-of-service timeline), `chat.js`, `tasks.js`, `give.js`, `myschedule.js`, `push.js`,
-`video.js` (YouTube and Mux players), `search.js`, `app-widgets.js` (shared with the server).
+`video.js` (YouTube and Mux players), `search.js`, `labels.js` (the church's word for Courses, from settings), `app-widgets.js` (shared with the server).
 
 ## Server layout (`server/`)
 
 | File | Role |
 |---|---|
-| `index.js` | Builds the Express app (`createApp`), mounts every router under `/api`, serves static files and the pages, and when run directly starts the **background timers** (below). |
+| `index.js` | Builds the Express app (`createApp({ db, uploadDir, now })`; `now` is an injectable clock, used by Classes so tests can fix "today"), mounts every router under `/api`, serves static files and the pages, and when run directly starts the **background timers** (below). |
 | `db.js` | `MIGRATIONS` (append-only), `openDb`, `tx`, `getSetting`/`setSetting` (key–value JSON in `settings`), `updateFields`. |
 | `auth.js` | Sessions (cookie `mb_session`), `loadUser`, `requireRole`, `canCampus`, `campusFilter`, `requireAppHeader`, Google OAuth, email codes and passwords, sign-in policy, Google Drive connect. |
 | `http.js` | `HttpError`, `bad`/`notFound`/`forbidden`, input helpers (`int`, `str`, `required`, `oneOf`, `isDate`), `audit`, `localNow`, the error handler. |
@@ -47,6 +47,7 @@ header, `html`/`mount`, icons, dialogs, toasts, dates, `chips`, `pickPerson`), `
 | `daily.js` / `live.js` | Video calls in chats (Daily), live chat updates (server-sent events). |
 | `media.js` / `mux.js` / `podcast.js` | YouTube sync (channel or messages playlist; each new video placed In the app / Not in the app / Needs a look) and live detection. `mux.js` and `podcast.js` are dormant (the church doesn’t use Mux; no staff screen). |
 | `backup.js` | Encrypted nightly backups to the disk and Google Drive. |
+| `classes.js` | Rules for Classes that need no request: marking a quiz, whether a make-up is open, how fast video credit may grow, question checks. Pure, so tests use fixed dates. |
 | `csv.js` | CSV parsing/writing for imports and exports. |
 | `checkin-events.js` | The kids' check-in record: `recordEvent` (closed `ACTIONS` list, actor taken from the request, detail capped), called inside the same `tx()` as the change it records. |
 

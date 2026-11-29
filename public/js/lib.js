@@ -95,6 +95,7 @@ const PATHS = {
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   gift: '<rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8c-1.5-4-6-4-6-1.5S10 8 12 8zM12 8c1.5-4 6-4 6-1.5S14 8 12 8z"/>',
+  cap: '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
   book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
@@ -133,6 +134,10 @@ export function icon(name, cls = 'ic') {
 // ---------------------------------------------------------------- people helpers
 // Households are called families in the interface; stored names like "Diaz Household" read "Diaz family".
 export const familyName = (n) => String(n || '').replace(/\s+household$/i, ' family');
+// What this church calls small groups (set in Settings → Church). `s` is the settings (hub) or the
+// app config (member app); the defaults are plain "Small group(s)". lowerLabel is for mid-sentence.
+export const groupLabels = (s = {}) => ({ one: s.group_label || 'Small group', many: s.group_label_plural || 'Small groups' });
+export const lowerLabel = (t) => (/^[A-Z][a-z\s]*$/.test(t) ? t.toLowerCase() : t);
 export const displayName = (p) => `${p.nickname || p.first_name || ''} ${p.last_name || ''}`.trim();
 export function avatar(p, cls = '') {
   const initials = `${(p.nickname || p.first_name || '?')[0]}${(p.last_name || '')[0] || ''}`.toUpperCase();

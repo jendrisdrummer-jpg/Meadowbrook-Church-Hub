@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { requireRole, canCampus, rank } from '../auth.js';
 import { tx } from '../db.js';
+import { groupLabels, lower } from '../group-label.js';
 import { bad, notFound, forbidden, int, str, required, audit } from '../http.js';
 import { pushOnly } from '../notify.js';
 import { streams, send, hooks, closeStreams } from '../live.js';
@@ -486,7 +487,7 @@ export default function chatRoutes(db, { uploadDir }) {
 
   const group = (req, id) => {
     const { c, a } = chat(req, id);
-    if (c.kind === 'smallgroup') throw bad('This chat follows the small group’s roster. Add or remove people on the group’s page.');
+    if (c.kind === 'smallgroup') { const g = groupLabels(db).one; throw bad(`This chat follows the ${lower(g)}’s roster. Add or remove people on the ${lower(g)}’s page.`); }
     if (c.kind !== 'group') throw bad('Team chats follow the team roster. Add or remove people on the team’s page.');
     return { c, a };
   };

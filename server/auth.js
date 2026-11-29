@@ -84,6 +84,8 @@ function toUser(row) {
     finance: Boolean(row.finance),
     attendance: Boolean(row.attendance),
     studies: Boolean(row.studies),
+    lifeGroups: Boolean(row.life_groups),
+    courses: Boolean(row.courses),
     announce: Boolean(row.announce) || row.role === 'admin',
     appEditor: Boolean(row.app_editor) || row.role === 'admin',
     homeLayout: parseLayout(row.home_layout),
@@ -144,6 +146,28 @@ export function requireStudies(req, res, next) {
   if (!canStudies(req.user)) return res.status(403).json({ error: 'You don’t have access to that.' });
   next();
 }
+// Small groups team: the switch (users.life_groups) lets a volunteer-level account run small groups at
+// its campuses: see all groups, create, edit, archive, set leaders, manage rosters and see members' phone
+// and email. It opens nothing else (no teams, People, notes or health data) and never grants leader
+// access. A switch-only account must have a campus list when the church has more than one campus (the
+// account dialog requires one); with no list on a multi-campus church it fails closed rather than meaning
+// "all". Staff and admins already run groups by role (see groups.js for the campus rules).
+export function canRunGroups(db, user) {
+  if (!user) return false;
+  if (rank(user.role) >= rank('staff')) return true;
+  if (!user.lifeGroups) return false;
+  return Boolean(user.campusIds) || db.prepare('SELECT COUNT(*) n FROM campuses').get().n <= 1;
+}
+// Courses (code name: classes): staff and admins, plus any account an admin gave the Course managers
+// switch (users.courses), whatever its role. Unlike Bible studies the switch is campus-scoped, like
+// attendance: it reaches courses at the account's campuses, and church-wide courses only when the
+// account has no campus limit (the same rule as staff). The routes apply that with staffManages.
+export const canCourses = (user) => Boolean(user) && (rank(user.role) >= rank('staff') || Boolean(user.courses));
+export function requireCourses(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
+  if (!canCourses(req.user)) return res.status(403).json({ error: 'You don’t have access to that.' });
+  next();
+}
 // Is this campus one the account may take attendance at? Leaders: as canCampus. A switch-only
 // account must have a campus list when the church has more than one campus (the account dialog
 // requires one); with no list on a multi-campus church it fails closed rather than meaning "all".
@@ -184,6 +208,7 @@ export function accountInReach(user, t) {
   if (t.role === 'volunteer') {
     const own = typeof t.campus_ids === 'string' ? JSON.parse(t.campus_ids) : t.campus_ids;
     if (Array.isArray(own) && !own.every((c) => user.campusIds.includes(Number(c)))) return false;
+    if (t.courses && !Array.isArray(own)) return false; // a course manager with no campus list reaches every campus's courses
     return t.person_id == null || t.person_campus_id == null || user.campusIds.includes(Number(t.person_campus_id));
   }
   const ids = typeof t.campus_ids === 'string' ? JSON.parse(t.campus_ids) : t.campus_ids;

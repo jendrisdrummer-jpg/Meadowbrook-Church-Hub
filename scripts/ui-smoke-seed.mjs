@@ -61,4 +61,14 @@ export function seedLongContent(db) {
   // A long task and announcement, for the lists that carry them.
   ins('announcements', { title: 'Reminder: the parking lot team meets before the first service this Sunday for a very important briefing', body: 'Please arrive early. '.repeat(15), send_at: `${iso(daysFrom(2))} 14:00:00` });
   ins('tasks', { title: 'Confirm the rental of the extra folding chairs and tables for the fall harvest festival potluck dinner', notes: 'Call the rental company. '.repeat(8), team_id: team, due_date: iso(daysFrom(3)) });
+  // A course with a long title and step names, and a long-named person on its roster (the list and roster rows stack on a phone).
+  const longCourse = ins('classes', { title: 'Foundations of Christian Leadership, Servanthood and Pastoral Care for Small Group Hosts', description: 'A long description. '.repeat(20), campus_id: c1 });
+  const longStep = ins('class_steps', { class_id: longCourse, sort: 0, kind: 'session', title: 'Week One: Welcome, Vision, Values and the Heart of a Shepherd in Our Community', starts_on: iso(daysFrom(-7)) });
+  // Eight more weeks, so the roster has nine step columns: the finish column must still be in view.
+  for (let i = 2; i <= 9; i++) ins('class_steps', { class_id: longCourse, sort: i, kind: 'session', title: `Week ${i}: A long and thoughtful session title to widen the column`, starts_on: iso(daysFrom(7 * i)) });
+  const longPerson = db.prepare("SELECT id FROM people WHERE first_name = 'Maximilian-Bartholomew' LIMIT 1").get();
+  if (longPerson) {
+    const enr = ins('class_enrolments', { class_id: longCourse, person_id: longPerson.id });
+    ins('class_progress', { enrolment_id: enr, step_id: longStep, state: 'done', method: 'attended', done_at: new Date().toISOString() });
+  }
 }

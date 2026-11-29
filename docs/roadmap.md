@@ -105,7 +105,7 @@ IDs match the strategy report. Size: S days · M 1–3 weeks · L a month or mor
 | ID | Item | Size |
 |---|---|---|
 | L1 | Discipleship pathway and mentor pairs | L |
-| L2 | Classes and leader training (watch-to-the-end video, quizzes, in-person sessions) | L |
+| L2 | Courses (built as Classes) and leader training: **v1 shipped with the Courses deploy** (sessions with make-ups, watch-to-the-end video, quizzes, Course managers switch). Open: certificates, prerequisites, course pathways | L |
 | L3 | Per-child event registration (VBS) feeding check-in; event volunteer shifts | L |
 | L4 | Multi-church SaaS: tenancy decision, setup wizard, Faith Teams/Subsplash importers. **Direction decided 26 Nov 2026; moved up: groundwork before the whole-church launch** (architect plan and owner approval first; large architectural change) | L |
 | L6 | One shared store app (App Store, Google Play) for all churches: thin native shell (e.g. Capacitor) around `/app`, native push, Face ID, "find your church" for guests, church layout from App Builder. Needs L4 groundwork, product name, new dependency and store fees (about $99/year, $25 once): owner decisions. Proposed; after staff beta, before whole-church launch ([master §12](master-product-roadmap.md#12-stage-2-and-stage-3)) | L |
