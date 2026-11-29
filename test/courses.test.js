@@ -149,7 +149,7 @@ test('migration 44 adds the course tables after Bible studies and the index migr
     }
     d.prepare("INSERT INTO classes (title) VALUES ('Kept')").run();
     // A database behind at 43 gets 44 (and anything after it) on the next start, and nothing else changes.
-    d.exec('ALTER TABLE users DROP COLUMN life_groups; ALTER TABLE users DROP COLUMN courses; DROP TABLE class_completions; DROP TABLE class_progress; DROP TABLE class_enrolments; DROP TABLE class_managers; DROP TABLE class_steps; DROP TABLE classes; PRAGMA user_version = 43');
+    d.exec('ALTER TABLE users DROP COLUMN site_editor; ALTER TABLE users DROP COLUMN life_groups; ALTER TABLE users DROP COLUMN courses; DROP TABLE class_completions; DROP TABLE class_progress; DROP TABLE class_enrolments; DROP TABLE class_managers; DROP TABLE class_steps; DROP TABLE classes; PRAGMA user_version = 43');
     d.close();
     d = openDb(file);
     assert.equal(d.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
