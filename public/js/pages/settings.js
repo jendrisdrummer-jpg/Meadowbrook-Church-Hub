@@ -1,5 +1,5 @@
 // Admin settings: church, campuses, check-in & attendance, sign-in & accounts, and the people import.
-import { api, get, post, patch, put, del, html, mount, icon, dialog, formData, exclusiveCampusBoxes, options, toast, fail, displayName, pickPerson, chips, confirm, fmtUtcDate } from '../lib.js';
+import { api, get, post, patch, put, del, html, mount, icon, dialog, formData, exclusiveCampusBoxes, options, toast, fail, displayName, pickPerson, chips, confirm, fmtUtcDate, lowerLabel } from '../lib.js';
 import { state, setTitle, go, campusName, applyTheme, drawBrandMark, drawChrome, groupWords, refreshCourseLabels } from '../app.js';
 import { course, coursesLc } from '../labels.js';
 import { gradeLabel } from '../checkin-rules.js';
@@ -43,6 +43,12 @@ async function church(panel) {
         <label class="field" style="flex:1;min-width:140px">One<input type="text" name="group_label" value="${s.group_label}" required maxlength="30" placeholder="Small group"></label>
         <label class="field" style="flex:1;min-width:140px">Many<input type="text" name="group_label_plural" value="${s.group_label_plural}" required maxlength="30" placeholder="Small groups"></label></div>
       <span class="muted small">Shown in the menu, page titles, Help and the church app, for example “Life group” and “Life groups”.</span></div>
+    <label class="field">Kinds of ${lowerLabel(s.group_label_plural)}
+      <input type="text" name="group_types" value="${(s.group_types || []).join(', ')}" placeholder="e.g. Serve, Growth, Social" autocomplete="off">
+      <span class="muted small">Separate them with commas: up to 8, each up to 30 letters. People pick one when they make or edit a ${lowerLabel(s.group_label)}, and you can filter by it. Leave it empty to not use types.</span></label>
+    <label class="field">Description for the ${lowerLabel(s.group_label_plural)} page
+      <textarea name="group_intro" rows="4" maxlength="600">${s.group_intro}</textarea>
+      <span class="muted small">Shown at the top of the page. Plain text, up to 600 letters. Clear it to use the standard sentence.</span></label>
     <div class="field"><span>Brand colour</span>
       <div class="color-row"><input type="color" name="brand_color" aria-label="Brand colour" value="${s.brand_color}"><code data-hex>${s.brand_color}</code>
         <button type="button" class="btn small ghost" data-reset>Reset</button></div>
@@ -142,7 +148,10 @@ async function church(panel) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await save(formData(form));
+      const f = formData(form);
+      f.group_types = f.group_types.split(',').map((t) => t.trim()).filter(Boolean); // one box, commas between
+      await save(f);
+      Object.assign(state.settings, await get('/settings')); // a blank description comes back as the standard sentence
       document.querySelector('[data-church]').textContent = state.settings.church_name;
       drawChrome(); // the menu uses the church's word for small groups
     } catch (err) { fail(err); }

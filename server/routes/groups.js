@@ -10,7 +10,7 @@ import { updateFields, tx } from '../db.js';
 import { HttpError, notFound, forbidden, bad, int, str, required, audit } from '../http.js';
 import { send } from '../live.js';
 import { ADULT_SQL, isAdult } from '../eligibility.js';
-import { groupLabels } from '../group-label.js';
+import { groupLabels, groupTypes } from '../group-label.js';
 
 // A leader who isn't staff may add this many people per rolling day.
 const LEADER_ADDS_PER_DAY = 30;
@@ -32,6 +32,15 @@ export default function groupRoutes(db) {
   const isStaff = (req) => canRunGroups(db, req.user);
   const requireTeam = (req, _res, next) => { if (!isStaff(req)) return next(forbidden()); next(); };
   const label = () => groupLabels(db);
+  // A type must be one of the church's current types (matched without regard to capitals, stored as the church spells it);
+  // blank means no type. `keep` is the group's stored value, which stays acceptable after the church drops that type.
+  function typeOf(v, keep = '') {
+    const t = str(v, 100);
+    if (!t || t === keep) return t;
+    const hit = groupTypes(db).find((x) => x.toLowerCase() === t.toLowerCase());
+    if (!hit) throw bad(groupTypes(db).length ? 'That isn’t one of this church’s group types. Pick one from the list, or leave it blank.' : 'This church hasn’t set up group types yet. Leave the type blank.');
+    return hit;
+  }
 
   // Staff powers over a group: staff at its campus; for a church-wide group (no campus), only those
   // with no campus limit. Campus-limited accounts are ordinary members there.
@@ -116,8 +125,9 @@ export default function groupRoutes(db) {
     const campusId = int(b.campus_id);
     if (!canCampus(req.user, campusId) || (campusId == null && !wideOk(req))) throw forbidden();
     const name = required(b.name, `${label().one} name`).slice(0, 80);
+    const type = b.group_type === undefined ? '' : typeOf(b.group_type);
     const id = tx(db, () => {
-      const gid = Number(db.prepare('INSERT INTO groups (name, description, campus_id) VALUES (?, ?, ?)').run(name, str(b.description), campusId).lastInsertRowid);
+      const gid = Number(db.prepare('INSERT INTO groups (name, description, campus_id, group_type) VALUES (?, ?, ?, ?)').run(name, str(b.description), campusId, type).lastInsertRowid);
       db.prepare("INSERT INTO chats (kind, group_id, name, created_by) VALUES ('smallgroup', ?, ?, ?)").run(gid, name, req.user.id);
       return gid;
     });
@@ -131,18 +141,21 @@ export default function groupRoutes(db) {
     const b = { ...req.body };
     if (b.name !== undefined) b.name = required(b.name, `${label().one} name`).slice(0, 80);
     if (b.description !== undefined) b.description = str(b.description);
+    if (b.group_type !== undefined) b.group_type = typeOf(b.group_type, g.group_type);
     if (b.campus_id !== undefined) {
       b.campus_id = int(b.campus_id);
       if (!canCampus(req.user, b.campus_id) || (b.campus_id == null && !wideOk(req))) throw forbidden();
     }
     if (b.archived !== undefined) b.archived = b.archived ? 1 : 0;
     tx(db, () => {
-      updateFields(db, 'groups', g.id, b, ['name', 'description', 'campus_id', 'archived']);
+      updateFields(db, 'groups', g.id, b, ['name', 'description', 'campus_id', 'group_type', 'archived']);
       // The chat keeps a copy of the name, so task lists and call cards can show it.
       if (b.name !== undefined) db.prepare('UPDATE chats SET name = ? WHERE group_id = ?').run(b.name, g.id);
     });
-    const moved = b.name !== undefined && b.name !== g.name || b.campus_id !== undefined && b.campus_id !== g.campus_id;
-    if (moved) audit(db, req, 'group.update', { group_id: g.id, from: { name: g.name, campus_id: g.campus_id }, to: { name: b.name ?? g.name, campus_id: b.campus_id !== undefined ? b.campus_id : g.campus_id } });
+    // The type goes in the log only when it changed, so other changes are recorded just as before.
+    const typed = (t) => (b.group_type !== undefined && b.group_type !== g.group_type ? { group_type: t } : {});
+    const moved = b.name !== undefined && b.name !== g.name || b.campus_id !== undefined && b.campus_id !== g.campus_id || b.group_type !== undefined && b.group_type !== g.group_type;
+    if (moved) audit(db, req, 'group.update', { group_id: g.id, from: { name: g.name, campus_id: g.campus_id, ...typed(g.group_type) }, to: { name: b.name ?? g.name, campus_id: b.campus_id !== undefined ? b.campus_id : g.campus_id, ...typed(b.group_type ?? g.group_type) } });
     if (b.archived !== undefined && b.archived !== g.archived) audit(db, req, b.archived ? 'group.archive' : 'group.unarchive', { group_id: g.id, name: g.name });
     res.json(summary(getGroup(g.id), req));
   });

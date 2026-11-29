@@ -1221,7 +1221,12 @@ const MIGRATIONS = [
   `
   ALTER TABLE users ADD COLUMN life_groups INTEGER NOT NULL DEFAULT 0;
   `,
-  // 46: "Edit the website" access (website builder, step W1). users.site_editor is a per-account flag
+  // 46: group types. groups.group_type is one of the church's own type names (setting group_types), or ''
+  // for no type. Not a foreign key: a church can later drop a type and existing groups keep what they had.
+  `
+  ALTER TABLE groups ADD COLUMN group_type TEXT NOT NULL DEFAULT '';
+  `,
+  // 47: "Edit the website" access (website builder, step W1). users.site_editor is a per-account flag
   // like app_editor: an account with it (whatever its role) may open the Website page and, in later
   // steps, edit and publish the church's public site. Admins always can. Off for everyone at first.
   `
