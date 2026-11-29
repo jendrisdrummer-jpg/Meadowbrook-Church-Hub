@@ -79,7 +79,7 @@ no public data (people photos are private to volunteers and up). See §11 and th
 
 ## 3. Data model (additive migrations, appended to `MIGRATIONS`)
 
-Numbers are illustrative (next is 44 on `milestone-1`); `database-engineer` assigns them across held branches.
+Numbers are illustrative; `database-engineer` assigns them across held branches. W1 uses migration 44 on `milestone-1` and is **renumbered after the Courses (44), Life groups (45) and Mux (46) branches merge** (all additive).
 
 **M-a (PR W1): the switch.** `ALTER TABLE users ADD COLUMN site_editor INTEGER NOT NULL DEFAULT 0;`
 
@@ -548,6 +548,41 @@ Rollback: every migration is additive; the site turns off by clearing `site_doma
 | D12 | At go-live: a free Cloudflare account in front of `mbclife.church` | Decide at go-live |
 | D13 | Render: confirm the plan allows the extra custom domains and the disk has room for images (1 GB quota) | Check with `devops-engineer` |
 | D14 | Go-live timing against Subsplash's contract (Aug 2027), and whether the Subsplash app also leaves then | Plan the switch for spring 2027, outside Easter |
+
+### Decisions recorded by the owner (29 November 2026)
+
+These answer or refine the table above. Where one changes the plan, the change is noted; the step that builds it is in brackets.
+
+1. **Hosting (D1): the public site runs on the Hub server**, by host name, using the host switch in §8. No separate
+   host, no second deploy. [W8]
+2. **Who can edit (D2): a separate "Edit the website" account switch** (`users.site_editor`) decides who can edit the
+   site. Modelled on `app_editor`: admins grant it, church-wide (a campus-limited admin can't give or take it),
+   audited, and admins always have it. Whoever has it can also publish. **Built in W1** (migration, `requireSiteEditor`,
+   Settings → Accounts switch, Website page and menu item). Domains and the preview key stay admin-only, no campus limit (W8).
+3. **Fonts (D4): self-hosted free (SIL OFL) fonts only for now.** The font source may change later, so everything that
+   names a font family or its files goes through one module (`FONTS` in `public/js/site/registry.js`, plus the one
+   function that builds `@font-face` and preloads). No font host appears anywhere else in code, CSS or the CSP. [W6]
+4. **First-version effects:** the **photo mosaic hero** and the **circle scribble** are in v1 for the Meadowbrook test
+   site. This moves them out of design.md's "Signature pack (v1.1)" (design.md question 6) into v1. Both follow the
+   motion rules in design.md section 9 (reduced motion shows the final state, a pause control, at most two moving things
+   a page). Not part of W1; they belong with the theme and variants work. [W6]
+5. **Background video: MP4 upload only.** No YouTube, Vimeo or other link as a hero background. Limits stay as in
+   design.md (H.264, ≤ 20 s, ≤ 6 MB laptop, poster required, one playing per page). **This needs something the plan
+   doesn't have yet:** §9 item 7 and §12 allow only WebP and JPEG uploads, so W5 or W6 adds an MP4 upload route (magic-byte
+   check, size cap, random name, the same hourly cap and disk quota) and the site CSP gains `media-src 'self'`.
+   The video *block* (YouTube and Vimeo, click to load) is separate and unchanged.
+6. **Plan your visit: a guest's form is sent to the First Impressions team scheduled for the service they chose.** If
+   the guest gives a date, only that day's scheduled team is told. It is sent as a **chat notification: a message in the
+   team's existing team chat**, so the team can follow up together (they use chat a lot on Sunday mornings). If no one is
+   scheduled, it falls back to the whole team, and to admins when there is no team. This replaces the single "who's told"
+   user of Basic forms (`forms.notify_user_id`) for this form, and changes §10: W9 needs a "notify the scheduled team in their
+   chat" path (look up who is scheduled for the chosen service and date, post to the team's `chats` row, push with generic
+   words, no guest details in the push). Built in W9, not before.
+7. **Domain (D3):** `mbclife.church` is **not controlled by Subsplash**; it is shared with **Google Workspace**. Any DNS
+   change for the test subdomain or the later switch must **keep the MX, SPF and DKIM records** (and any other TXT/CNAME
+   records Google uses) so church email keeps working. Edit only the website records (the web A/AAAA/CNAME records
+   for the host being moved), never replace the whole zone. This makes R7 a low risk, and the go-live runbook (W12) starts with an export of
+   the current DNS records and a mail test before and after. [W8, W12]
 
 ## Steps
 

@@ -86,6 +86,7 @@ function toUser(row) {
     studies: Boolean(row.studies),
     announce: Boolean(row.announce) || row.role === 'admin',
     appEditor: Boolean(row.app_editor) || row.role === 'admin',
+    siteEditor: Boolean(row.site_editor) || row.role === 'admin',
     homeLayout: parseLayout(row.home_layout),
   };
 }
@@ -120,6 +121,15 @@ export const canEditApp = (user) => Boolean(user) && Boolean(user.appEditor);
 export function requireAppEditor(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
   if (!canEditApp(req.user)) return res.status(403).json({ error: 'You don’t have access to that.' });
+  next();
+}
+
+// Editing the church website (the Website page and, in later steps, its pages and publishing): admins
+// always, plus any active account an admin gave the "Edit the website" switch, whatever its role.
+export const canEditSite = (user) => Boolean(user) && Boolean(user.siteEditor);
+export function requireSiteEditor(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
+  if (!canEditSite(req.user)) return res.status(403).json({ error: 'You don’t have access to that.' });
   next();
 }
 
@@ -176,8 +186,8 @@ export function requireAllCampuses(req, res, next) {
 export function accountInReach(user, t) {
   if (!user.campusIds) return true;
   if (t.id === user.id || t.role === 'admin') return false;
-  // Finance, Announcements, Edit the app and Bible studies are church-wide, so accounts holding them are for unrestricted admins.
-  if (t.finance || t.announce || t.app_editor || t.studies) return false;
+  // Finance, Announcements, Edit the app, Edit the website and Bible studies are church-wide, so accounts holding them are for unrestricted admins.
+  if (t.finance || t.announce || t.app_editor || t.site_editor || t.studies) return false;
   // Volunteers: unlinked, or linked to someone at their campuses or with no campus yet (as canCampus treats
   // unassigned people); giving them more access still needs campus_ids inside the admin's campuses.
   // A volunteer's own campus list, if set (e.g. staff who stepped down), must also sit inside theirs.

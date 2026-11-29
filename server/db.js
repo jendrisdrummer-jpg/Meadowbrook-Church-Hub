@@ -1131,6 +1131,13 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS message_files_message ON message_files(message_id);
   CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions(user_id);
   `,
+  // 44: "Edit the website" access (website builder, step W1). users.site_editor is a per-account flag
+  // like app_editor: an account with it (whatever its role) may open the Website page and, in later
+  // steps, edit and publish the church's public site. Admins always can. Off for everyone at first.
+  // (Numbered 44 here; renumber after the Courses, Life groups and Mux branches merge.)
+  `
+  ALTER TABLE users ADD COLUMN site_editor INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

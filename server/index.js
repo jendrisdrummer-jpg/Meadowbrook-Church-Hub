@@ -42,6 +42,7 @@ import feedbackRoutes from './routes/feedback.js';
 import formRoutes from './routes/forms.js';
 import meRoutes from './routes/me.js';
 import studyRoutes from './routes/studies.js';
+import websiteRoutes from './routes/website.js';
 import { sendReminders } from './notify.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -120,6 +121,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(formRoutes(db));
   api.use(studyRoutes(db, { now }));
   api.use(meRoutes(db));
+  api.use(websiteRoutes());
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
 
