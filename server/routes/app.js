@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { createLimiter, ipAllowed } from '../ratelimit.js';
 import { requireRole, requireAppEditor, canCampus, campusFilter, rank } from '../auth.js';
 import { getSetting, setSetting } from '../db.js';
+import { groupLabels } from '../group-label.js';
 import { HttpError, bad, notFound, forbidden, int, str, required, audit, localNow } from '../http.js';
 import { notify, notifyResponse, assignmentSig } from '../notify.js';
 import crypto from 'node:crypto';
@@ -147,6 +148,8 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
     res.json({
       church_name: getSetting(db, 'church_name', 'Church'),
       brand_color: getSetting(db, 'brand_color', '#135fd1'),
+      group_label: groupLabels(db).one,
+      group_label_plural: groupLabels(db).many,
       campuses: db.prepare('SELECT id, name, short_name, address FROM campuses WHERE active = 1 ORDER BY sort, name').all(),
       times,
       config: appConfig(db),

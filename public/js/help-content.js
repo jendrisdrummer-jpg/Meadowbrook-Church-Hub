@@ -2,11 +2,16 @@
 // One list, two views: `where: 'hub'` or `'app'` picks the wording that matches the screen the
 // person is on. `min` is the lowest role that sees a section. Every button name here is the
 // real label in the UI; if you rename a button, change it here too.
-import { html } from './lib.js';
+import { html, lowerLabel } from './lib.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
 const b = (t) => html`<b>${t}</b>`;
+
+// The church's own word for small groups, set by helpSections() from the settings (the getters below
+// read it each time, so the text follows Settings → Church).
+let G = { one: 'Small group', many: 'Small groups' };
+const lc = lowerLabel;
 
 // steps: a list of html`` lines. Sections with `app` steps are also shown in the member app.
 const SECTIONS = [
@@ -85,22 +90,44 @@ const SECTIONS = [
     note: 'You can also open Chat in the menu to see all your team chats.',
   },
   {
-    id: 'group', title: 'Lead a small group', min: 'volunteer',
-    intro: 'If you lead a small group, you can add people and message the whole group.',
-    hub: [
-      html`Open ${b('Groups')} and tap your group.`,
-      html`In the ${b('People')} card, tap the box that says ${b('Add someone: type a name')}.`,
-      html`Type at least three letters of their name, then tap the right person in the list. They’re added straight away.`,
-      html`Tap ${b('Group chat')} at the top to message everyone in the group.`,
-      html`To remove someone, tap the ✕ next to their name.`,
-      html`To stop leading, tap ${b('Step down as leader')} next to your own name.`,
-    ],
+    id: 'group', min: 'volunteer',
+    get title() { return `Lead a ${lc(G.one)}`; },
+    get intro() { return `If you lead a ${lc(G.one)}, you can add people and message the whole group.`; },
+    get hub() {
+      return [
+        html`Open ${b(G.many)} and tap your ${lc(G.one)}.`,
+        html`In the ${b('People')} card, tap the box that says ${b('Add someone: type a name')}.`,
+        html`Type at least three letters of their name, then tap the right person in the list. They’re added straight away.`,
+        html`Tap ${b(`${G.one} chat`)} at the top to message everyone in the ${lc(G.one)}.`,
+        html`To remove someone, tap the ✕ next to their name.`,
+        html`To stop leading, tap ${b('Step down as leader')} next to your own name.`,
+      ];
+    },
     note: 'Phone numbers and emails are kept by the church office. Ask them if you need to reach someone you can’t find in the group chat.',
-    appSteps: [
-      html`Open the ${b('More')} tab. Your groups are listed under ${b('My groups')}.`,
-      html`Tap a group to open its chat and message everyone in it.`,
-      html`To add people, remove them or step down as a leader, use the church hub on a computer or tablet, or ask the church office.`,
-    ],
+    get appSteps() {
+      return [
+        html`Open the ${b('More')} tab. Your ${lc(G.many)} are listed under ${b(`My ${lc(G.many)}`)}.`,
+        html`Tap one to open its chat and message everyone in it.`,
+        html`To add people, remove them or step down as a leader, use the church hub on a computer or tablet, or ask the church office.`,
+      ];
+    },
+  },
+  {
+    id: 'lifegroups', min: 'staff', flag: 'lifeGroups',
+    get title() { return `Run ${lc(G.many)}`; },
+    get intro() { return `For the ${G.many} team. You can set up and look after ${lc(G.many)} at your campuses, and nothing else in the Hub.`; },
+    get hub() {
+      return [
+        html`Open ${b(G.many)} from the menu (in ${b('More')} on a phone). You see every ${lc(G.one)} at your campuses. ${b('Archived')} shows the ones put away.`,
+        html`Tap ${b(`New ${lc(G.one)}`)}, give it a name and a campus, then tap ${b('Save')}. It gets its own chat for its members.`,
+        html`Open it and tap the box that says ${b('Add someone: type a name')}. Type two letters or more, then tap the right person. Only adults can be added.`,
+        html`To choose who leads it, tap ${b('Make leader')} next to their name. ${b('Remove as leader')} takes it back.`,
+        html`To take someone out, tap the ✕ next to their name.`,
+        html`To rename it, move it to another campus or put it away, tap ${b(`Edit ${lc(G.one)}`)}.`,
+        html`Each person’s email and phone number show under their name.`,
+      ];
+    },
+    note: 'Please use phone numbers and emails only to care for the people in the group, and don’t share them. This switch doesn’t open People, teams, notes or medical details. Ask the church office if you need more.',
   },
   {
     id: 'feedback', title: 'Send feedback', min: 'volunteer', app: true,
@@ -183,8 +210,10 @@ const SECTIONS = [
 
 // Sections this person should see. where: 'hub' | 'app'; role: 'volunteer' | 'leader' | 'staff' | 'admin'.
 // flags: the extra switches an account can have, like { attendance: true, studies: true }; a section with a `flag` is also shown to anyone who has it.
+// flags.groups is the church's { one, many } word for small groups.
 export function helpSections(where, role, flags = {}) {
   const rank = RANK[role] ?? 0;
+  if (flags.groups) G = flags.groups;
   return SECTIONS
     .filter((s) => (rank >= RANK[s.min] || (s.flag && flags[s.flag])) && (where === 'hub' || s.app || s.appSteps))
     .map((s) => ({ ...s, steps: where === 'app' ? (s.appSteps || s.hub) : s.hub }));

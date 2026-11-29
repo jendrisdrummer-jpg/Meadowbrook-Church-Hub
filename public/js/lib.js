@@ -133,6 +133,10 @@ export function icon(name, cls = 'ic') {
 // ---------------------------------------------------------------- people helpers
 // Households are called families in the interface; stored names like "Diaz Household" read "Diaz family".
 export const familyName = (n) => String(n || '').replace(/\s+household$/i, ' family');
+// What this church calls small groups (set in Settings → Church). `s` is the settings (hub) or the
+// app config (member app); the defaults are plain "Small group(s)". lowerLabel is for mid-sentence.
+export const groupLabels = (s = {}) => ({ one: s.group_label || 'Small group', many: s.group_label_plural || 'Small groups' });
+export const lowerLabel = (t) => (/^[A-Z][a-z\s]*$/.test(t) ? t.toLowerCase() : t);
 export const displayName = (p) => `${p.nickname || p.first_name || ''} ${p.last_name || ''}`.trim();
 export function avatar(p, cls = '') {
   const initials = `${(p.nickname || p.first_name || '?')[0]}${(p.last_name || '')[0] || ''}`.toUpperCase();

@@ -1,5 +1,5 @@
 // App shell: sign-in check, navigation, campus switcher and a small hash router.
-import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed } from './lib.js';
+import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
@@ -114,6 +114,8 @@ export function drawBrandMark() {
     : (s.church_name || 'C').trim()[0].toUpperCase());
 }
 
+// The church's own word for small groups, from Settings → Church.
+export const groupWords = () => groupLabels(state.settings);
 export const can = (role) => RANK[state.me?.role] >= RANK[role];
 export const go = (path) => { location.hash = '#' + path; };
 export const campusName = (id) => state.campuses.find((c) => c.id === id)?.short_name || state.campuses.find((c) => c.id === id)?.name || '';
@@ -252,9 +254,9 @@ document.addEventListener('click', (e) => {
 // The pages this account can open. Finance pages are for accounts with the Finance permission,
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
 const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...HELP_LINKS.filter((n) => can(n.min))];
-const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff'))) })).filter((g) => g.items.length);
+const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff'))).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n)) })).filter((g) => g.items.length);
 
-function drawChrome() {
+export function drawChrome() {
   const groups = visibleNav();
   mount($('[data-search]'), searchButton());
   $('[data-search]').onclick = () => openSearch(searchPages, go);

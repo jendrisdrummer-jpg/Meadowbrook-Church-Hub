@@ -14,6 +14,7 @@ import { fileChips, songTitle, wireSongSheets } from '../songfiles.js';
 import { watchPage, videoPage } from './watch.js';
 import { wireShellLinks } from './shell.js';
 import { helpList } from '../help-content.js';
+import { groupLabels, lowerLabel } from '../lib.js';
 import { formPage } from './forms.js';
 import { myInfoPage } from './myinfo.js';
 import { loadThisWeek } from './thisweek.js';
@@ -544,15 +545,18 @@ async function more(el, tab, q) {
 // Short how-to guides for this person's role (the same words as the hub's Help page).
 function helpPage(el) {
   setTitle('Help');
-  mount(el, html`<div class="help-page"><p class="muted" style="margin-top:0">Quick steps for the things you’ll do most. Tap a heading to open it. Stuck? Ask the church office.</p>${helpList('app', app.user?.role || 'volunteer')}</div>`);
+  mount(el, html`<div class="help-page"><p class="muted" style="margin-top:0">Quick steps for the things you’ll do most. Tap a heading to open it. Stuck? Ask the church office.</p>${helpList('app', app.user?.role || 'volunteer', { groups: groupLabels(app) })}</div>`);
 }
 
 // My small groups, each opening its chat. Quietly absent when you're in none.
 async function myGroups(box) {
   try {
     const { groups } = await get('/groups');
-    if (!groups.length || !box.isConnected) return;
-    mount(box, html`<div class="m-list-head muted small" style="padding:10px 4px 2px">My groups</div>${groups.map((g) => html`<a href="#/chat/${g.chat_id}">${icon('people')}<span class="grow">${g.name}<br><span class="muted small">${g.members} ${g.members === 1 ? 'person' : 'people'} · Group chat</span></span></a>`)}`);
+    // Staff and the groups team are sent every group; the app lists only the ones you're in (those have a chat).
+    const mine = groups.filter((g) => g.is_member && g.chat_id);
+    if (!mine.length || !box.isConnected) return;
+    const { one, many } = groupLabels(app);
+    mount(box, html`<div class="m-list-head muted small" style="padding:10px 4px 2px">My ${lowerLabel(many)}</div>${mine.map((g) => html`<a href="#/chat/${g.chat_id}">${icon('people')}<span class="grow">${g.name}<br><span class="muted small">${g.members} ${g.members === 1 ? 'person' : 'people'} · ${one} chat</span></span></a>`)}`);
   } catch { /* the rest of More still works */ }
 }
 
