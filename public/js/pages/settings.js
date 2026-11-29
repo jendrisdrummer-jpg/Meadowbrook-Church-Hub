@@ -424,6 +424,8 @@ async function accounts(panel, q = '') {
   };
   const edit = async (u = { role: 'volunteer', active: 1, campus_ids: limited ? [...mine] : null }) => {
     let campusTouched = !u.id; // a limited admin sends the campus list only when it was changed
+    // Admins who cover every campus always have Edit the website (shown ticked and greyed); a campus-limited admin needs the switch.
+    const alwaysSite = u.role === 'admin' && !u.campus_ids;
     let personId = u.person_id ?? null;
     let personLabel = u.first_name ? `${u.first_name} ${u.last_name}` : '';
     const ok = await dialog({
@@ -438,7 +440,7 @@ async function accounts(panel, q = '') {
         <label class="check"><input type="checkbox" name="finance" ${u.finance ? 'checked' : ''} ${limited ? 'disabled' : ''}> <span><b>Finance</b>: sees giving (who gave and how much), records gifts, sends statements. Separate from Access above: admins don’t see giving without it.</span></label>
         <label class="check"><input type="checkbox" name="announce" ${u.announce ? 'checked' : ''} ${limited ? 'disabled' : ''}> <span><b>Announcements</b>: sends notifications to the congregation from the hub (everyone, a campus or a team). Admins can always.</span></label>
         <label class="check"><input type="checkbox" name="app_editor" ${u.app_editor ? 'checked' : ''} ${limited ? 'disabled' : ''}> <span><b>Edit the app</b>: can open the App Builder and change what the church app shows: its tabs, home screen and pictures. Admins always can.</span></label>
-        <label class="check"><input type="checkbox" name="site_editor" ${u.site_editor || u.role === 'admin' ? 'checked' : ''} ${limited || u.role === 'admin' ? 'disabled' : ''}> <span><b>Edit the website</b>: can open the Website page and build and publish the church’s public website. Admins always can.</span></label>
+        <label class="check"><input type="checkbox" name="site_editor" ${u.site_editor || alwaysSite ? 'checked' : ''} ${limited || alwaysSite ? 'disabled' : ''}> <span><b>Edit the website</b>: can open the Website page and build and publish the church’s public website. Admins who cover every campus always can; a campus-limited admin needs this switch.</span></label>
         <label class="check"><input type="checkbox" name="attendance" ${u.attendance ? 'checked' : ''}> <span><b>Attendance</b>: can take attendance (roll call, families, new guests, headcounts) at the campuses ticked above, and nothing else. Leaders and above already can. Needs a campus ticked.</span></label>
         <label class="check"><input type="checkbox" name="studies" ${u.studies ? 'checked' : ''} ${limited ? 'disabled' : ''}> <span><b>Bible studies coordinator</b>: sees every Bible study, who is waiting for a teacher and the approved materials, and matches people with teachers. Gets a notice when someone asks for a study. Staff and admins already can.</span></label>
         <label class="check"><input type="checkbox" name="life_groups" ${u.life_groups ? 'checked' : ''}> <span><b>${groupWords().many} team</b>: sees all ${groupWords().many.toLowerCase()} at the campuses ticked above, makes and edits them, sets leaders, adds and removes members, and sees members’ phone numbers and emails. Nothing else: no teams, no People, no notes or medical details. Needs a campus ticked.</span></label>
@@ -450,7 +452,15 @@ async function accounts(panel, q = '') {
           <div><button type="button" class="btn danger small" data-delete>${icon('trash')} Delete account</button></div>` : ''}
       </div>`,
       onOpen: (d, close) => {
-        exclusiveCampusBoxes(d, () => { campusTouched = true; });
+        const site = d.querySelector('[name=site_editor]');
+        const syncSite = () => {
+          const always = d.querySelector('[name=role]').value === 'admin' && Boolean(d.querySelector('input[name=all]')?.checked);
+          if (always) { site.checked = true; site.disabled = true; } else { site.checked = Boolean(u.site_editor); site.disabled = limited; }
+        };
+        d.querySelector('[name=role]').addEventListener('change', syncSite);
+        d.querySelectorAll('input[name=all], [data-campus]').forEach((c) => c.addEventListener('change', syncSite));
+        exclusiveCampusBoxes(d, () => { campusTouched = true; syncSite(); });
+        syncSite();
         d.querySelector('[data-delete]')?.addEventListener('click', async () => {
           if (!(await confirm('Delete this account?', `${u.email} can’t sign in until they set up again (as a volunteer, if they’re in People). Their record in People, attendance and serving history stay.`))) return;
           try { await del(`/users/${u.id}`); toast('Account deleted.'); close('deleted'); } catch (err) { fail(err); }

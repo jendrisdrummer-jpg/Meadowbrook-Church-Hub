@@ -88,7 +88,8 @@ function toUser(row) {
     courses: Boolean(row.courses),
     announce: Boolean(row.announce) || row.role === 'admin',
     appEditor: Boolean(row.app_editor) || row.role === 'admin',
-    siteEditor: Boolean(row.site_editor) || row.role === 'admin',
+    // Admins who cover every campus always can; a campus-limited admin needs the switch like anyone else (owner decision, 29 Nov 2026).
+    siteEditor: Boolean(row.site_editor) || (row.role === 'admin' && !row.campus_ids),
     homeLayout: parseLayout(row.home_layout),
   };
 }
@@ -126,8 +127,9 @@ export function requireAppEditor(req, res, next) {
   next();
 }
 
-// Editing the church website (the Website page and, in later steps, its pages and publishing): admins
-// always, plus any active account an admin gave the "Edit the website" switch, whatever its role.
+// Editing the church website (the Website page and, in later steps, its pages and publishing): admins who
+// cover every campus always, plus any active account (a campus-limited admin included) an admin gave the
+// "Edit the website" switch, whatever its role.
 export const canEditSite = (user) => Boolean(user) && Boolean(user.siteEditor);
 export function requireSiteEditor(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Please sign in.' });

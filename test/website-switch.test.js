@@ -51,7 +51,7 @@ test('the migration adds users.site_editor, off by default, and the schema versi
 });
 
 test('GET /site/status: admins and flagged accounts in; everyone else refused; signed-out gets 401', async () => {
-  for (const who of ['admin', 'north', 'staffFlag', 'leaderFlag', 'volFlag', 'northFlag']) {
+  for (const who of ['admin', 'staffFlag', 'leaderFlag', 'volFlag', 'northFlag']) {
     const r = await api(who, 'GET', '/site/status');
     assert.equal(r.status, 200, who);
     assert.deepEqual(r.data, { built: false });
@@ -61,7 +61,7 @@ test('GET /site/status: admins and flagged accounts in; everyone else refused; s
   assert.equal((await api(null, 'GET', '/site/status')).status, 401);
 });
 
-test('the switch shows on /me and on the account, and admins always have it', async () => {
+test('the switch shows on /me and on the account, and admins who cover every campus always have it', async () => {
   assert.equal((await api('volFlag', 'GET', '/me')).data.siteEditor, true);
   assert.equal((await api('vol', 'GET', '/me')).data.siteEditor, false);
   assert.equal((await api('admin', 'GET', '/me')).data.siteEditor, true);
@@ -185,4 +185,30 @@ test('the person page says a flag holder is not editable for a campus-limited ad
   assert.equal(north.account.editable, false);
   const all = (await api('admin', 'GET', `/people/${person}`)).data;
   assert.equal(all.account.editable, true);
+});
+
+test('a campus-limited admin needs the switch; an admin with no campus limit never does; granting stays with the unrestricted admin', async () => {
+  // Without the switch: refused, and /me says so.
+  assert.equal((await api('north', 'GET', '/site/status')).status, 403);
+  assert.equal((await api('north', 'GET', '/me')).data.siteEditor, false);
+  assert.equal((await api('admin', 'GET', '/site/status')).status, 200);
+  // A campus list that exists but is empty is still a limit.
+  db.prepare("UPDATE users SET campus_ids = '[]' WHERE id = ?").run(U.north);
+  assert.equal((await api('north', 'GET', '/site/status')).status, 403);
+  db.prepare("UPDATE users SET campus_ids = '[1]' WHERE id = ?").run(U.north);
+  // It can't grant the switch to anyone, itself included.
+  assert.equal((await api('north', 'PATCH', `/users/${U.north}`, { site_editor: true })).status, 403);
+  assert.equal((await api('north', 'PATCH', `/users/${U.vol}`, { site_editor: true })).status, 403);
+  assert.equal(flag(U.north), 0);
+  assert.equal((await api('north', 'GET', '/site/status')).status, 403);
+  // An unrestricted admin grants it: now 200. Taking it back refuses again.
+  assert.equal((await api('admin', 'PATCH', `/users/${U.north}`, { site_editor: true })).status, 200);
+  assert.equal((await api('north', 'GET', '/site/status')).status, 200);
+  assert.equal((await api('north', 'GET', '/me')).data.siteEditor, true);
+  assert.equal((await api('admin', 'PATCH', `/users/${U.north}`, { site_editor: false })).status, 200);
+  assert.equal((await api('north', 'GET', '/site/status')).status, 403);
+  // An admin whose campus limit is lifted gets it back by role, with no switch.
+  db.prepare('UPDATE users SET campus_ids = NULL WHERE id = ?').run(U.north);
+  assert.equal((await api('north', 'GET', '/site/status')).status, 200);
+  db.prepare("UPDATE users SET campus_ids = '[1]' WHERE id = ?").run(U.north);
 });
