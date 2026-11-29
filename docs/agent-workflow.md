@@ -21,6 +21,7 @@ names who does what, and the main session carries the plan out**, one focused br
 | `accessibility-specialist` | Sonnet | No (runs checks, reports only) | Can people of all ages and abilities use it? Large text and zoom, contrast, tap targets, VoiceOver and keyboard, colour, motion, forms, plain language; findings by severity |
 | `mobile-engineer` | Sonnet | Yes (`mobile/` and phone-specific web fixes) | The iPhone and Android apps: Capacitor and Xcode setup, native behaviour, links and downloads in the app, push through Apple and Google, icons, TestFlight and store steps for the owner |
 | `training-writer` | Sonnet | Guides and help docs only | Staff and volunteer how-to guides, beta walkthroughs, "how to get the app" and launch announcements, staff release notes, help text proposals; checked against the real screens |
+| `website-designer` | Sonnet | Website theme and site-template files (approved changes) | Each church's public, guest-facing website: themes that make every church look different, the guest journey to Sunday, the drag-and-drop editor's blocks and style controls, starter page content (with `training-writer`), search visibility, speed and accessibility of public pages, moving a church in from its old site |
 
 Invoke one by name in a request ("Use the security-specialist to audit the chat routes"), or let
 the main session choose from each agent's description. `/agents` lists them.
