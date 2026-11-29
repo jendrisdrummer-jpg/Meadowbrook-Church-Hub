@@ -126,8 +126,19 @@ Feedback or tell the developer, and fix forward with a normal pull request into 
 3. Ask the developer to open a revert pull request on `main`, so `main` matches what is live.
    Don't merge anything else into `main` until the developer has a fix.
 
-The database stays as it is. The new tables and columns are simply ignored by the old code
-(rehearsed: the old code starts on the upgraded database and works).
+The database stays as it is. The new tables and columns are simply ignored by the old code.
+
+**Rolling back to code from before the Courses deploy (migration 44).** Code deployed before
+then has a strict health check: `/healthz` answers 503 when the database is *newer* than the code,
+so Render would refuse the rollback. In that case only:
+1. Before choosing Rollback, Render → the service → **Settings → Health Check Path**: clear it and
+   save. Expect an UptimeRobot "down" alert during the rollback; the Hub itself works.
+2. Never set the database's `user_version` back, and never drop the new tables. If 44 were run a
+   second time, `CREATE TABLE classes` would fail and the server would not start.
+3. When the fixed code is live again, put the Health Check Path back to `/healthz`.
+
+From the Courses deploy on, `/healthz` only fails when the database is *older* than the code, so a
+rollback to that deploy or anything later passes its health check with no extra step.
 
 **B. Clean up two things the old code can't handle** (Render Shell, about 5 minutes).
 1. Settings → Backups → **Back up now** first, and wait for it to finish.

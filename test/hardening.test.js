@@ -36,7 +36,7 @@ const api = async (role, method, url, body) => {
   return { status: res.status, data: ct.includes('json') ? await res.json() : await res.text() };
 };
 
-test('healthz checks the database and the schema version, and leaks nothing', async () => {
+test('healthz checks the database and that the schema is not older than the code, and leaks nothing', async () => {
   const ok = await fetch(`${base}/healthz`);
   assert.equal(ok.status, 200);
   assert.deepEqual(await ok.json(), { ok: true });
@@ -44,6 +44,9 @@ test('healthz checks the database and the schema version, and leaks nothing', as
   const bad = await fetch(`${base}/healthz`);
   assert.equal(bad.status, 503);
   assert.deepEqual(await bad.json(), { ok: false, reason: 'database' });
+  // Newer than the code (a rollback after a migration ran): still healthy.
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+  assert.equal((await fetch(`${base}/healthz`)).status, 200);
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   // A database that can't answer at all.
   const dead = openDb(':memory:');
