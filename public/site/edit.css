@@ -1,0 +1,16 @@
+/* The editor's outlines inside the canvas frame. Only the editor's frame loads this file; the public site never does. */
+body.editing main { padding-top: 0; }
+body.editing [data-sid] { position: relative; cursor: pointer; }
+body.editing [data-bid] { position: relative; cursor: pointer; border-radius: 6px; }
+body.editing [data-sid]:hover { outline: 2px solid #1a56c4; outline-offset: -2px; }
+body.editing [data-bid]:hover { outline: 2px dashed #1a56c4; outline-offset: 3px; }
+body.editing .is-selected { outline: 3px solid #1a56c4 !important; outline-offset: -3px; }
+body.editing [data-bid].is-selected { outline-offset: 3px; }
+body.editing [data-sid].is-selected::before, body.editing [data-bid].is-selected::before, body.editing [data-sid]:hover::before {
+  content: attr(data-label); position: absolute; z-index: 5; left: 0; top: 0; transform: translateY(-100%);
+  background: #1a56c4; color: #fff; font: 600 12px/1 system-ui, sans-serif; padding: 5px 8px; border-radius: 6px 6px 0 0; white-space: nowrap; pointer-events: none;
+}
+body.editing [data-sid].is-selected::before, body.editing [data-sid]:hover::before { transform: none; border-radius: 0 0 6px 0; }
+body.editing [data-bid]:hover:not(.is-selected)::before { content: none; }
+body.editing .sec:empty::after, body.editing .sec-in:empty::after { content: "This section is empty. Add a block from the panel."; display: block; padding: 28px; text-align: center; color: var(--c-muted); border: 2px dashed var(--c-line); border-radius: 12px; }
+body.editing a, body.editing .btn { pointer-events: auto; }

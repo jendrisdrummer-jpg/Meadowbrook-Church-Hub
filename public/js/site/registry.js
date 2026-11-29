@@ -111,7 +111,7 @@ export const slugProblem = (slug) => {
 export const slugify = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 
 // Ids are assigned here when missing, invalid or repeated, so a saved page always has unique ones.
-function freshId(used) {
+export function freshId(used) {
   for (let n = used.size; ; n++) {
     const id = `z${n.toString(36).padStart(5, '0')}`;
     if (!used.has(id)) return id;
@@ -401,3 +401,69 @@ export function buildTemplate(id, vars = {}) {
   return cleanDoc(doc).doc;
 }
 export const templateTitle = (id, vars = {}) => String(PAGE_TEMPLATES[id]?.title ?? '').replace(/\{campus\}/g, () => vars.campus || 'Campus').replace(/\{church\}/g, () => vars.church || 'Church');
+
+// ---------------------------------------------------------------- words for the editor (W3)
+
+// Plain-English names for every field and choice, so the side panel can be drawn from the registry alone.
+// Keyed by block type, then prop or style name. `values` names the choices of an enum.
+export const FIELDS = {
+  heading: {
+    text: { label: 'Heading' }, eyebrow: { label: 'Small line above (optional)' },
+    size: { label: 'Size', values: { s: 'Small', m: 'Medium', l: 'Large', xl: 'Extra large' } },
+    align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  text: {
+    body: { label: 'Words', hint: 'Leave a blank line between paragraphs. Start a line with “- ” for a bullet or “1. ” for a numbered list, or “### ” for a small heading. **bold**, *italic* and [a link](https://example.org) work too.' },
+    size: { label: 'Size', values: { normal: 'Normal', lead: 'Large', small: 'Small' } },
+    align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  image: {
+    asset: { label: 'Picture' }, alt: { label: 'Describe the picture', hint: 'For people who can’t see it, for example “Families talking in the lobby after the service”.' },
+    decorative: { label: 'This picture is only decoration' }, caption: { label: 'Caption (optional)' }, link: { label: 'Where it goes (optional)' },
+    shape: { label: 'Shape', values: { auto: 'As it is', square: 'Square', '4-3': 'Landscape (4:3)', '16-9': 'Wide (16:9)', '3-4': 'Portrait (3:4)', circle: 'Circle' } },
+    align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  button: {
+    label: { label: 'Words on the button' }, link: { label: 'Where it goes', hint: 'A page on this site (like /kids), a web address starting with https://, mailto:, tel:, or #a-section.' },
+    kind: { label: 'Look', values: { main: 'Main button', secondary: 'Quieter button', text: 'Text link' } },
+    align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  divider: {
+    look: { label: 'Look', values: { line: 'A thin line', space: 'Just space' } },
+    size: { label: 'Size', values: { s: 'Small', m: 'Medium', l: 'Large' } },
+  },
+  columns: {
+    ratio: { label: 'Columns', values: { '1-1': 'Two, equal', '1-2': 'Two, narrow then wide', '2-1': 'Two, wide then narrow', '1-1-1': 'Three, equal', '1-1-1-1': 'Four, equal' } },
+    valign: { label: 'Line up', values: { top: 'At the top', center: 'In the middle' } },
+  },
+};
+export const SECTION_FIELDS = {
+  variant: { label: 'Layout', values: Object.fromEntries(Object.entries(SECTION_VARIANTS).map(([k, v]) => [k, v.label])) },
+  scheme: { label: 'Colours', values: SCHEMES },
+  space: { label: 'Space above and below', values: { s: 'Tight', m: 'Normal', l: 'Roomy' } },
+  width: { label: 'Width of the content', values: { narrow: 'Narrow', normal: 'Normal', wide: 'Wide', full: 'Full width' } },
+  anchor: { label: 'Jump-to name (optional)', hint: 'Lower-case letters, numbers and dashes. A button can then link to #this-name.' },
+};
+
+// A fresh block of one type, with the editor's starting words (no ids: the editor gives them).
+export const newBlock = (type) => {
+  const d = BLOCKS[type]?.defaults;
+  return d ? { type, props: structuredClone(d.props), style: structuredClone(d.style) } : null;
+};
+
+// Ready-made sections the editor can add. Wording is plain; anything in [brackets] is for the church to fill in.
+export const SECTION_TEMPLATES = {
+  welcome: { label: 'Big welcome', hint: 'A large headline, one line under it and a button, on the brand colour. For the top of a page.',
+    section: HERO('[Your headline]', '[One sentence about who you are and who is welcome.]', B('Plan your visit', '/plan-your-visit')) },
+  'heading-text': { label: 'Heading and text', hint: 'A heading with a paragraph under it.',
+    section: SEC('stack', 'light', [H('A heading', 'l'), T('Write something here.')]) },
+  'text-picture': { label: 'Text beside a picture', hint: 'Words on one side, a picture on the other. They stack on a phone.',
+    section: SEC('stack', 'alt', [COLS('1-1', [H('A heading', 'l'), T('Write something here.')], [IMG()])]) },
+  'three-columns': { label: 'Three columns', hint: 'Three short pieces side by side, each with a heading and a few words.',
+    section: SEC('stack', 'light', [COLS('1-1-1', [H('First', 'm'), T('A few words.')], [H('Second', 'm'), T('A few words.')], [H('Third', 'm'), T('A few words.')])]) },
+  invitation: { label: 'Invitation band', hint: 'A short, centred invitation with one button, on the brand colour.',
+    section: SEC('centered', 'brand', [H('[A short invitation]', 'l'), TL('[One or two sentences.]'), B('Plan your visit', '/plan-your-visit')]) },
+  'next-step': { label: 'Next step', hint: 'A dark, centred band that points to one next step.',
+    section: CTA('[The next step]', '[One line that says what happens next.]', 'Plan your visit') },
+  blank: { label: 'Empty section', hint: 'Nothing in it yet; add blocks one at a time.', section: SEC('stack', 'light', []) },
+};

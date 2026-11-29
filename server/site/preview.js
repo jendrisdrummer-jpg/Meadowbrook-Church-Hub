@@ -9,9 +9,17 @@ import { renderPage } from '../../public/js/site/render.js';
 import { isSlug } from '../../public/js/site/registry.js';
 
 // Stylesheet only from this site, pictures from this site, nothing else; and only the Hub may frame it.
+// The editor's canvas (?edit=1) also runs this site's own editor script, and nothing else.
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+const CSP_EDIT = CSP.replace("default-src 'none';", "default-src 'none'; script-src 'self';");
 
-function document(title, body, ribbon) {
+function document(title, body, ribbon, edit = false) {
+  if (edit) {
+    return html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>${title}</title><link rel="stylesheet" href="/site/site.css"><link rel="stylesheet" href="/site/edit.css"></head>
+<body class="editing"><main id="main">${raw(body)}</main><script type="module" src="/js/site/edit.js"></script></body></html>`.toString();
+  }
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${title}</title><link rel="stylesheet" href="/site/site.css"></head>
@@ -21,8 +29,8 @@ function document(title, body, ribbon) {
 
 export default function previewRoutes(db) {
   const r = Router();
-  const send = (res, status, page) => {
-    res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP, 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' }).send(page);
+  const send = (res, status, page, edit = false) => {
+    res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': edit ? CSP_EDIT : CSP, 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' }).send(page);
   };
   const note = (title, line) => `<section class="sec scheme-light sp-l"><div class="sec-in"><h1>${title}</h1><p>${line}</p></div></section>`;
 
@@ -37,8 +45,10 @@ export default function previewRoutes(db) {
     if (!row) return send(res, 404, document('Page not found', note('That page isn’t here', 'There is no page at this address yet. Add it from the Website page in the Hub.'), church));
     let doc;
     try { doc = JSON.parse(row.draft); } catch { doc = { v: 1, sections: [] }; }
-    const { html: body } = renderPage(doc, { name: church }, {}, { base: '/site-preview' });
-    send(res, 200, document(`${row.title} · ${church}`, body, `Draft of “${row.title}”`));
+    // ?edit=1 is the editor's canvas: the same page with handles, drawn again by the editor as it changes.
+    const edit = req.query.edit === '1';
+    const { html: body } = renderPage(doc, { name: church }, {}, { base: '/site-preview', edit });
+    send(res, 200, document(`${row.title} · ${church}`, body, `Draft of “${row.title}”`, edit), edit);
   });
   return r;
 }
