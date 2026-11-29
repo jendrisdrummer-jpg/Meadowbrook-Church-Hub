@@ -2,7 +2,7 @@
 import express, { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { requireRole, requireAllCampuses, accountInReach, canCampus, ROLES, SIGN_IN_POLICIES, wouldBeAdmin } from '../auth.js';
+import { requireRole, requireAllCampuses, accountInReach, canCampus, rank, ROLES, SIGN_IN_POLICIES, wouldBeAdmin } from '../auth.js';
 import { getSetting, setSetting, updateFields, ensureAccountLinkIndex, duplicateAccountLinks } from '../db.js';
 import { bad, notFound, forbidden, int, str, required, oneOf, audit, HttpError } from '../http.js';
 import { notify } from '../notify.js';
@@ -419,6 +419,27 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     // Granting or taking back the Bible studies coordinator switch gets its own line, easy to find.
     if (b.studies !== undefined && Boolean(b.studies) !== Boolean(u.studies)) audit(db, req, 'user.studies', { user_id: u.id, granted: b.studies });
     if (b.courses !== undefined && Boolean(b.courses) !== Boolean(u.courses)) audit(db, req, 'user.courses', { user_id: u.id, granted: b.courses });
+    // Course managers: taking the switch back also takes back what it let them make or look after. Their per-course manager
+    // rows go (so a course they created is no longer theirs to see), and if their campuses narrow while the switch stays on,
+    // only the courses now outside their reach go. Staff and admins keep their own access by role, so their rows stay.
+    const nowRow = db.prepare('SELECT role, courses, campus_ids FROM users WHERE id = ?').get(u.id);
+    if (rank(nowRow.role) < rank('staff')) {
+      let gone = [];
+      let via = '';
+      if (u.courses && !nowRow.courses) {
+        via = 'switch_off';
+        gone = db.prepare('SELECT class_id FROM class_managers WHERE user_id = ?').all(u.id).map((m) => m.class_id);
+      } else if (nowRow.courses && b.campus_ids !== undefined) {
+        via = 'campus_change';
+        const list = nowRow.campus_ids ? JSON.parse(nowRow.campus_ids) : null; // null = every campus: nothing falls outside
+        gone = list ? db.prepare('SELECT m.class_id, c.campus_id FROM class_managers m JOIN classes c ON c.id = m.class_id WHERE m.user_id = ?').all(u.id)
+          .filter((m) => m.campus_id == null || !list.includes(Number(m.campus_id))).map((m) => m.class_id) : [];
+      }
+      for (const classId of gone) {
+        db.prepare('DELETE FROM class_managers WHERE class_id = ? AND user_id = ?').run(classId, u.id);
+        audit(db, req, 'class.manager.remove', { class: classId, user: u.id, via });
+      }
+    }
     audit(db, req, 'user.update', { id: u.id, ...req.body });
     res.json({ ok: true });
   });

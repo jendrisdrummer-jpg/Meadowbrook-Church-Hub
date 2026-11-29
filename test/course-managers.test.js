@@ -221,3 +221,73 @@ test('enrol and remove can’t be used to collect contact details', async () => 
   assert.match(over.data.error, /added a lot of people today/);
   assert.equal((await api('staff', 'POST', `/classes/${course}/enrol`, { person_ids: many.slice(25, 40) })).status, 200, 'staff aren’t capped');
 });
+
+test('security follow-ups: no naming yourself, escaped manager search with a cap, and audit lines that say what changed', async () => {
+  // L1: a switch holder can name other people as managers but never themselves.
+  const self = await api('flag', 'POST', `/classes/${others}/managers`, { user_id: ids.flag });
+  assert.equal(self.status, 403);
+  assert.equal(db.prepare('SELECT 1 FROM class_managers WHERE class_id = ? AND user_id = ?').get(others, ids.flag), undefined, 'still not a manager of a course they didn’t make');
+  assert.equal((await api('flag', 'POST', `/classes/${others}/archive`, {})).status, 403, 'so the archive rule can’t be got round');
+  assert.equal((await api('flag', 'POST', `/classes/${mine}/managers`, { user_id: ids.helper })).status, 201, 'naming someone else still works');
+
+  // L2: % and _ are ordinary characters in the manager search, and a holder gets at most 10 names.
+  assert.deepEqual((await api('flagall', 'GET', '/classes/manager-options?q=%25%25%25')).data, [], '%%% matches nothing');
+  assert.deepEqual((await api('flagall', 'GET', '/classes/manager-options?q=___')).data, [], '___ matches nothing');
+  for (let i = 0; i < 30; i++) {
+    const pid = 2000 + i;
+    db.prepare("INSERT INTO people (id, first_name, last_name, campus_id) VALUES (?, 'Zedd', ?, 1)").run(pid, `Name${i}`);
+    db.prepare('INSERT INTO users (email, role, person_id) VALUES (?, ?, ?)').run(`zedd${i}@mb.org`, 'volunteer', pid);
+  }
+  assert.equal((await api('flagall', 'GET', '/classes/manager-options?q=zedd')).data.length, 10, 'at most 10 for a switch holder');
+  assert.equal((await api('staff', 'GET', '/classes/manager-options?q=zedd')).data.length, 25, 'and 25 for staff');
+
+  // L3: the audit line names the fields that changed and the campus move, never the words themselves.
+  const move = await api('staff', 'PATCH', `/classes/${others}`, { title: 'Renamed by switch holder', campus_id: 2 });
+  assert.equal(move.status, 200);
+  const line = JSON.parse(db.prepare("SELECT detail FROM audit_log WHERE action = 'class.update' ORDER BY id DESC LIMIT 1").get().detail);
+  assert.deepEqual(line, { id: others, changed: ['campus'], from_campus: 1, to_campus: 2 });
+  await api('staff', 'PATCH', `/classes/${others}`, { title: 'A brand new private title', description: 'Secret words', campus_id: 2 });
+  const edited = db.prepare("SELECT detail FROM audit_log WHERE action = 'class.update' ORDER BY id DESC LIMIT 1").get().detail;
+  assert.deepEqual(JSON.parse(edited), { id: others, changed: ['title', 'description'] });
+  assert.ok(!edited.includes('private') && !edited.includes('Secret'), 'no content in the audit line');
+  const stepId = (await api('staff', 'POST', `/classes/${others}/steps`, { kind: 'session', title: 'Week 1', body: 'Words' })).data.id;
+  await api('staff', 'PATCH', `/classes/${others}/steps/${stepId}`, { kind: 'session', title: 'Week one', body: 'Words', starts_on: '2031-04-01' });
+  const stepLine = db.prepare("SELECT detail FROM audit_log WHERE action = 'class.step.update' ORDER BY id DESC LIMIT 1").get().detail;
+  assert.deepEqual(JSON.parse(stepLine), { class: others, step: stepId, changed: ['title', 'starts_on'] });
+  assert.ok(!stepLine.includes('Week one'));
+});
+
+test('taking the switch back takes back the courses they made; narrowing campuses takes back only what is now out of reach', async () => {
+  // A fresh holder at both campuses, with a course at each (made by them) and one at North made by staff and shared with them.
+  db.prepare("INSERT INTO people (id, first_name, last_name, campus_id) VALUES (401, 'Rev', 'Oke', 1)").run();
+  const uid = Number(db.prepare("INSERT INTO users (email, role, campus_ids, person_id, courses) VALUES ('revoke@mb.org', 'volunteer', '[1,2]', 401, 1)").run().lastInsertRowid);
+  startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies.revoke = v.split(';')[0]; } }, uid);
+  const north = (await api('revoke', 'POST', '/classes', { title: 'Revoke North', campus_id: 1 })).data.id;
+  const south = (await api('revoke', 'POST', '/classes', { title: 'Revoke South', campus_id: 2 })).data.id;
+  assert.equal((await api('revoke', 'GET', `/classes/${south}/roster`)).status, 200);
+
+  // Narrowing to North: the South course stops being theirs; the North one stays. Audited with the reason.
+  assert.equal((await api('admin', 'PATCH', `/users/${uid}`, { campus_ids: [1] })).status, 200);
+  assert.equal(db.prepare('SELECT 1 FROM class_managers WHERE class_id = ? AND user_id = ?').get(south, uid), undefined);
+  assert.ok(db.prepare('SELECT 1 FROM class_managers WHERE class_id = ? AND user_id = ?').get(north, uid));
+  assert.equal((await api('revoke', 'GET', `/classes/${south}/roster`)).status, 404);
+  assert.equal((await api('revoke', 'GET', `/classes/${north}/roster`)).status, 200);
+  assert.equal(auditCount('class.manager.remove', `%"class":${south},"user":${uid},"via":"campus_change"%`), 1);
+  assert.equal(auditCount('class.manager.remove', `%"class":${north},"user":${uid}%`), 0, 'the North course was left alone');
+
+  // Switch off: every manager row goes, so the course they created is no longer theirs.
+  assert.equal((await api('admin', 'PATCH', `/users/${uid}`, { courses: false })).status, 200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM class_managers WHERE user_id = ?').get(uid).n, 0);
+  assert.equal((await api('revoke', 'GET', `/classes/${north}/roster`)).status, 404, 'the course they created is gone from their reach');
+  assert.deepEqual((await api('revoke', 'GET', '/classes')).data, []);
+  assert.equal(auditCount('class.manager.remove', `%"class":${north},"user":${uid},"via":"switch_off"%`), 1);
+  assert.equal(auditCount('user.courses', `%"user_id":${uid}%granted":false%`), 1);
+  // The course itself is untouched.
+  assert.ok(db.prepare('SELECT 1 FROM classes WHERE id = ?').get(north));
+
+  // Staff-role accounts keep their own access (and their manager rows) when the switch is turned off.
+  const sid = Number(db.prepare("INSERT INTO users (email, role, courses) VALUES ('staffswitch@mb.org', 'staff', 1)").run().lastInsertRowid);
+  db.prepare('INSERT INTO class_managers (class_id, user_id) VALUES (?, ?)').run(north, sid);
+  assert.equal((await api('admin', 'PATCH', `/users/${sid}`, { courses: false })).status, 200);
+  assert.ok(db.prepare('SELECT 1 FROM class_managers WHERE class_id = ? AND user_id = ?').get(north, sid), 'staff keep their rows');
+});

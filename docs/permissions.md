@@ -109,9 +109,13 @@ Two ways in below staff. The **Courses** menu item shows for staff and admins, f
 | May not | Mark someone finished by hand or undo it (it carries a private note: staff only); archive a course they don't manage (they can archive ones they made or are named for); open People records, accounts, Settings or any other Hub area; see anyone's email or phone through courses. |
 | Search limits (same as group leaders who aren't staff) | The enrol picker (`GET /classes/:id/candidates`) and the manager search give names and photos only, from 3 letters, 10 results, 60 searches an hour per account; at most 30 new people enrolled per rolling day. Staff are not limited and see email in the picker. Rosters and manager lists show names only (no email, phone or role). |
 
+**Taking the switch back** (Settings → accounts, `PATCH /users/:id` with `courses: false`) also removes that account's per-course manager rows, so a course they created is no longer theirs (404 on its roster); each is audited as `class.manager.remove` with `via: "switch_off"`. If their campuses narrow while the switch stays on, only the manager rows for courses outside the new campuses go (`via: "campus_change"`). Staff and admins keep their own access by role and keep their rows.
+
+**Accepted as they are (owner's decisions):** switch holders see the right quiz answers; children appear in the enrol picker, by name and photo only, like everyone else; an admin with no campus limit may grant the switch for All campuses (a limited admin never can).
+
 A **per-course manager** (no switch) is unchanged: one course, its roster and attendance, nothing else. Staff keep everything. Unlike Bible studies the switch is not church-wide, so an account holding it does not put it out of a campus-limited admin's reach as long as its campus list is inside theirs. v1 does not give
 whoever assigned a person any extra view: only staff enrol, and staff already see everything. Team leaders see nothing of classes yet.
-The right quiz answers (`correct`) go to staff only. Make-up videos and tests are not sent to a person until their make-up is open. Playback is
+The right quiz answers (`correct`) go to staff and to Course managers switch holders (they build and edit the quizzes), never to a per-course manager or the enrolled person. Make-up videos and tests are not sent to a person until their make-up is open. Playback is
 YouTube, so a class video is only as private as an Unlisted link (anyone with the address can watch); don't put anything confidential in one.
 
 ## Settings → Checks

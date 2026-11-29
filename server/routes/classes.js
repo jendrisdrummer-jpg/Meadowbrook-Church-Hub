@@ -8,7 +8,7 @@
 //                 campus limit, as for forms), manage managers, enrol, mark attendance, mark complete
 //   class manager that class's roster (states and scores) and attendance for its session steps
 //   the person    their own classes, steps, make-ups and scores
-// Quiz answers (`correct`) go to staff only. Video links are expected to be Unlisted on YouTube.
+// Quiz answers (`correct`) go to staff and Course managers switch holders (who build the quizzes), never to a manager or the person. Video links are expected to be Unlisted on YouTube.
 import { Router } from 'express';
 import { requireRole, requireCourses, canCampus, rank } from '../auth.js';
 import { finderLimit } from './groups.js';
@@ -140,9 +140,10 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const q = str(req.query.q, 60).toLowerCase();
     if (q.length < (staffRole(req.user) ? 2 : 3)) return res.json([]);
     if (!staffRole(req.user) && !finderLimit(req.user.id)) throw new HttpError(429, 'That’s a lot of searches. Please wait a little and try again.');
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`; // % and _ are ordinary characters here, not wildcards
     const rows = db.prepare(`SELECT u.id, u.role, p.campus_id, p.first_name, p.last_name, p.nickname FROM users u JOIN people p ON p.id = u.person_id
-      WHERE u.active = 1 AND (lower(p.first_name || ' ' || p.last_name) LIKE ? OR lower(COALESCE(p.nickname, '') || ' ' || p.last_name) LIKE ?) ORDER BY p.last_name, p.first_name LIMIT 100`).all(`%${q}%`, `%${q}%`);
-    res.json(rows.filter((u) => canCampus(req.user, u.campus_id)).slice(0, 25).map((u) => ({ id: u.id, name: nameOf(u) }))); // names only: an account's role isn't shown
+      WHERE u.active = 1 AND (lower(p.first_name || ' ' || p.last_name) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.nickname, '') || ' ' || p.last_name) LIKE ? ESCAPE '\\') ORDER BY p.last_name, p.first_name LIMIT 100`).all(like, like);
+    res.json(rows.filter((u) => canCampus(req.user, u.campus_id)).slice(0, staffRole(req.user) ? 25 : 10).map((u) => ({ id: u.id, name: nameOf(u) }))); // names only: an account's role isn't shown
   });
 
   const classFields = (req, b, old = {}) => {
@@ -190,7 +191,9 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const c = staffClass(req);
     const f = classFields(req, req.body || {}, c);
     db.prepare("UPDATE classes SET title = ?, description = ?, campus_id = ?, updated_at = datetime('now') WHERE id = ?").run(f.title, f.description, f.campus_id, c.id);
-    audit(db, req, 'class.update', { id: c.id });
+    // Field names only, never what they say; a campus move records where from and to.
+    const changed = ['title', 'description', 'campus_id'].filter((k) => (c[k] ?? null) !== (f[k] ?? null)).map((k) => (k === 'campus_id' ? 'campus' : k));
+    audit(db, req, 'class.update', { id: c.id, changed, ...(c.campus_id !== f.campus_id ? { from_campus: c.campus_id, to_campus: f.campus_id } : {}) });
     res.json({ ok: true });
   });
 
@@ -258,7 +261,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const s = loadStep(c, req.params.stepId);
     const f = await stepFields(req.body || {}, s);
     db.prepare(`UPDATE class_steps SET ${COLS.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...COLS.map((k) => f[k]), s.id);
-    audit(db, req, 'class.step.update', { class: c.id, step: s.id });
+    audit(db, req, 'class.step.update', { class: c.id, step: s.id, changed: COLS.filter((k) => (s[k] ?? null) !== (f[k] ?? null)) }); // field names only
     res.json({ ok: true });
   });
 
@@ -288,6 +291,8 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const c = staffClass(req);
     const u = db.prepare('SELECT u.id, p.campus_id FROM users u JOIN people p ON p.id = u.person_id WHERE u.id = ? AND u.active = 1').get(int(req.body?.user_id, 'Account'));
     if (!u || !canCampus(req.user, u.campus_id)) throw bad('Choose someone from the list.');
+    // Below staff you can name other people, never yourself: a switch holder is a manager only of what they made.
+    if (!staffRole(req.user) && u.id === req.user.id) throw forbidden();
     db.prepare('INSERT OR IGNORE INTO class_managers (class_id, user_id) VALUES (?, ?)').run(c.id, u.id);
     audit(db, req, 'class.manager.add', { class: c.id, user: u.id });
     res.status(201).json({ ok: true });
