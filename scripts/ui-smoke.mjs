@@ -40,11 +40,12 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/stations', '/settings', '/settings/accounts', '/settings/checks'];
-const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest'];
+  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
+const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
-  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church']];
+  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church']];
 // The sidebar each role should see, in order (the demo admin has the announce flag). Rules: min role per item, Giving needs the Finance flag, Announcements the announce flag.
 const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
 // The run sets the church's own word for small groups (Settings → Church), so every screen shows it.
@@ -54,11 +55,13 @@ const NAV_WANT = {
   finance: [...EVERYDAY, GROUPS, 'Services', 'Giving'],
   // A volunteer-level account with the Bible studies coordinator switch: the page, and nothing else extra.
   coordinator: [...EVERYDAY, GROUPS, 'Bible studies', 'Services'],
+  // A volunteer-level account with the Course managers switch (North only; created by the demo seed): the Courses page, and nothing else extra.
+  coursemgr: [...EVERYDAY, GROUPS, 'Courses', 'Services'],
   // A volunteer-level account with the small groups team switch: the groups page, and nothing else extra.
   groupsteam: [...EVERYDAY, GROUPS, 'Services'],
-  leader: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
-  staff: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
-  admin: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Kids Check-in', 'Check-in iPads'],
+  leader: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
+  staff: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
+  admin: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Kids Check-in', 'Check-in iPads'],
 };
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
@@ -99,6 +102,8 @@ async function main() {
     db.prepare("INSERT INTO checkin_devices (name, campus_id, token_hash, device) VALUES ('Kids hallway iPad', (SELECT MIN(id) FROM campuses), 'ui-smoke-token-hash', 'iPad (10th generation)')").run();
     // Long names, titles and emails, and repeating services: layouts that only broke on real phones.
     seedLongContent(db);
+    // The leader is named a manager of the demo course: the Courses menu appears for managers (and only for them below staff).
+    db.prepare("INSERT INTO class_managers (class_id, user_id) SELECT 1, id FROM users WHERE email = 'leader@meadowbrook.church'").run();
     db.close();
   }
   const port = await freePort();
@@ -238,6 +243,16 @@ async function main() {
             await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-studies-card.png`), fullPage: true });
           }
           results.push({ area: 'hub', page: '/studies (tiles, tabs, a study, the person card)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-studies-list.png` });
+        }
+        // A course with nine steps: the finish column sits after Name, so "Mark finished" is in view without scrolling sideways.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/classes/2/roster`);
+          await page.waitForSelector('[data-finish]', { timeout: 4000 }).catch(() => problems.push('The roster with nine steps showed no Mark finished button'));
+          const right = await page.evaluate(() => { const b = document.querySelector('[data-finish]'); return b ? Math.round(b.getBoundingClientRect().right) : -1; });
+          if (right < 0 || right > viewport.width) problems.push(`Mark finished is off screen on the nine-step roster (right edge ${right}px of ${viewport.width}px)`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-roster-wide.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/classes/2/roster (nine steps, finish column in view)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-roster-wide.png` });
         }
         // The forms editor's Save lives in the page header; once it silently did nothing. Click it for real.
         if (who === 'admin' && only !== 'app') {

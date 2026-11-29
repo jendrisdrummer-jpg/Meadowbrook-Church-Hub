@@ -50,8 +50,8 @@ async function api(who, method, url, body) {
 }
 const audits = (action) => db.prepare('SELECT user_id, detail FROM audit_log WHERE action = ? ORDER BY id').all(action).map((r) => ({ ...r, detail: JSON.parse(r.detail) }));
 
-test('migration 44: users.life_groups exists and is off for everyone at first', () => {
-  assert.ok(SCHEMA_VERSION >= 44);
+test('migration 45: users.life_groups exists and is off for everyone at first', () => {
+  assert.ok(SCHEMA_VERSION >= 45);
   assert.equal(db.prepare("SELECT life_groups FROM users WHERE email = 'vol@mb.org'").get().life_groups, 0);
   assert.equal(db.prepare("SELECT life_groups FROM users WHERE email = 'team@mb.org'").get().life_groups, 1);
 });

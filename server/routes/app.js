@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { stripeConfigured } from '../stripe.js';
+import { courseLabels } from '../classes.js';
 import { WIDGETS, STYLES, ICONS, MAX_LINKS, DEFAULT_APP, isHex, isAppImage, isDay, linkableTab, upgradeHome } from '../../public/js/app-widgets.js';
 
 // Ready-made tab types. "more" (account, notifications, settings) is always last.
@@ -148,6 +149,7 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
     res.json({
       church_name: getSetting(db, 'church_name', 'Church'),
       brand_color: getSetting(db, 'brand_color', '#135fd1'),
+      ...(({ one, many }) => ({ course_label: one, course_label_plural: many }))(courseLabels(db)), // the church's word for a class, for "My courses"
       group_label: groupLabels(db).one,
       group_label_plural: groupLabels(db).many,
       campuses: db.prepare('SELECT id, name, short_name, address FROM campuses WHERE active = 1 ORDER BY sort, name').all(),

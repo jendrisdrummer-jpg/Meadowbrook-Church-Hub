@@ -17,6 +17,8 @@ import { helpList } from '../help-content.js';
 import { groupLabels, lowerLabel } from '../lib.js';
 import { formPage } from './forms.js';
 import { myInfoPage } from './myinfo.js';
+import { myClassesList, classPage, stepPage } from './classes.js';
+import { setCourseLabels, coursesLc } from '../labels.js';
 import { loadThisWeek } from './thisweek.js';
 
 const $ = (s) => document.querySelector(s);
@@ -74,6 +76,7 @@ function setTitle(title, actions = '') {
 
 async function boot() {
   app = await get('/app/config');
+  setCourseLabels(app); // the church's word for classes (Settings → Church)
   if (previewGuest) app.user = null;
   applyTheme();
   if (!Number.isInteger(history.state?.idx)) history.replaceState({ ...history.state, idx }, '');
@@ -143,6 +146,14 @@ async function route() {
     if (parts[0] === 'plan' && parts[1]) { backTo = `#/${serveId}${q.get('from') === 'all' ? '?view=all' : ''}`; drawTabs('serve'); return await plan(el, parts[1], q); }
     if (parts[0] === 'help') { backTo = '#/more'; drawTabs('more'); return await helpPage(el); }
     if (parts[0] === 'form' && parts[1]) { backTo = '#/more'; drawTabs('more'); return await formPage(el, parts[1], { app, setTitle, signInHref }); }
+    if (parts[0] === 'classes') {
+      backTo = parts[2] ? `#/classes/${parts[1]}` : parts[1] ? '#/classes' : '#/more';
+      drawTabs('more');
+      setTitle(`My ${coursesLc()}`);
+      if (!app.user) { location.href = signInHref(`/classes${parts[1] ? `/${parts[1]}` : ''}`); return; }
+      if (parts[2]) return await stepPage(el, parts[1], parts[2], { setTitle });
+      return await (parts[1] ? classPage(el, parts[1], { setTitle }) : myClassesList(el, { setTitle }));
+    }
     if (parts[0] === 'my-info') { backTo = '#/more'; drawTabs('more'); return await myInfoPage(el, { app, setTitle, signInHref }); }
     if (parts[0] === 'inbox') { backTo = '#/more'; drawTabs('more'); return await inbox(el); }
     if (parts[0] === 'giving') {
@@ -474,6 +485,7 @@ async function more(el, tab, q) {
   const share = html`<svg class="share-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>`;
   const showInstall = !isInstalled() && (isMobile || q.get('install'));
   const forms = app.user && !preview ? await get('/forms').catch(() => []) : []; // forms for signed-in people
+  const classes = app.user && !preview ? await get('/me/classes').catch(() => []) : []; // only shown to people who are in a class
   mount(el, html`<div class="card">${app.user
       ? html`<div class="row"><b style="overflow-wrap:anywhere;min-width:0">${app.user.name}</b><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
       : html`<div class="row"><span>Signed out</span><span class="spacer"></span><a class="btn small primary" href="${signInHref('/more')}">Sign in</a></div>`}</div>
@@ -484,6 +496,7 @@ async function more(el, tab, q) {
     ${app.user ? html`<div class="card app-card" data-notify></div>` : html`<div class="card" data-guest-push></div>`}
     <div class="card m-list">
       ${app.user ? html`<a href="#/my-info">${icon('user')}<span class="grow">My info</span></a>` : ''}
+      ${classes.length ? html`<a href="#/classes">${icon('cap')}<span class="grow">My ${coursesLc()}</span></a>` : ''}
       ${app.user ? html`<a href="#/inbox">${icon('bell')}<span class="grow">Notifications</span></a>` : ''}
       ${app.user && app.giving ? html`<a href="#/giving">${icon('heart')}<span class="grow">My giving</span></a>` : ''}
       ${app.user && !chatTab()?.on ? html`<a href="#/chat">${icon('chat')}<span class="grow">Chat</span><span class="nav-badge hidden" data-badge="chat"></span></a>` : ''}
@@ -543,9 +556,10 @@ async function more(el, tab, q) {
 }
 
 // Short how-to guides for this person's role (the same words as the hub's Help page).
-function helpPage(el) {
+async function helpPage(el) {
   setTitle('Help');
-  mount(el, html`<div class="help-page"><p class="muted" style="margin-top:0">Quick steps for the things you’ll do most. Tap a heading to open it. Stuck? Ask the church office.</p>${helpList('app', app.user?.role || 'volunteer', { groups: groupLabels(app) })}</div>`);
+  const enrolled = app.user ? (await get('/me/classes').catch(() => [])).length > 0 : false; // the courses guide is for people in one
+  mount(el, html`<div class="help-page"><p class="muted" style="margin-top:0">Quick steps for the things you’ll do most. Tap a heading to open it. Stuck? Ask the church office.</p>${helpList('app', app.user?.role || 'volunteer', { enrolled, groups: groupLabels(app) })}</div>`);
 }
 
 // My small groups, each opening its chat. Quietly absent when you're in none.

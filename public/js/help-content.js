@@ -3,6 +3,7 @@
 // person is on. `min` is the lowest role that sees a section. Every button name here is the
 // real label in the UI; if you rename a button, change it here too.
 import { html, lowerLabel } from './lib.js';
+import { courses, courseLc, coursesLc, aCourse } from './labels.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
@@ -208,14 +209,49 @@ const SECTIONS = [
   },
 ];
 
+// Courses (the church's own word, from Settings → Church), so these are built when Help opens, not at load.
+// `only` shows a section just to people holding that flag (here: being in a course).
+function courseSections() {
+  return [
+    {
+      id: 'courses', title: `Run ${aCourse()}`, min: 'staff', flag: 'courses',
+      intro: `For staff, for anyone an admin gave the ${courseLc()} managers switch, and for anyone named as a manager of one ${courseLc()}. A ${courseLc()} is a list of steps: a session you attend, a video, a quiz.`,
+      hub: [
+        html`Open ${b(courses())} from the menu (in ${b('More')} on a phone).`,
+        html`Staff and ${courseLc()} managers (the switch): tap ${b(`New ${courseLc()}`)}, name it, then open the ${b('Steps')} tab and add sessions, videos and quizzes. Add the make-up recording and test to a session so anyone who misses it can catch up.`,
+        html`Staff and ${courseLc()} managers: on the ${b('People')} tab, tap ${b('Add a person')} (search by name). On ${b('Managers')}, name a helper who should take attendance for just this ${courseLc()}. They see only their own ${coursesLc()}.`,
+        html`At a session, open the ${b('Roster')} tab and tap the session under ${b('Take attendance')}. Tap ${b('Here')} or ${b('Absent')} for each person (or ${b('Mark everyone here')}), then tap ${b('Save attendance')}.`,
+        html`Someone marked ${b('Absent')} is told their make-up is ready. Their progress shows on the roster.`,
+        html`Finished it another way? Staff can tap ${b('Mark finished')} and say why. ${b('Undo')} puts it back. Archiving is for staff, or whoever manages that ${courseLc()}.`,
+        html`Want to look after ${coursesLc()} but can’t see ${courses()} in the menu? Ask an admin to give your account the ${b(`${courseLc()} managers`)} switch.`,
+      ],
+      note: `Removing a person or archiving a ${courseLc()} keeps every record. Videos should be uploaded to YouTube as Unlisted.`,
+    },
+    {
+      id: 'my-courses', title: `Do ${aCourse()}`, min: 'volunteer', only: 'enrolled', app: true,
+      intro: `Your ${coursesLc()} are in the church app. Each is a few steps, done in order.`,
+      hub: [],
+      appSteps: [
+        html`Open the ${b('More')} tab and tap ${b(`My ${coursesLc()}`)}.`,
+        html`Tap a ${courseLc()}, then a step. A bar shows how far along you are.`,
+        html`Sessions are marked for you when you come. If you miss one, a ${b('Make-up')} opens: watch the recording, then take the short test.`,
+        html`Videos remember where you stopped. Watch to the end for it to count.`,
+        html`A quiz shows ${b('Passed!')} or ${b('Not quite — try again')}. You can try as many times as you like.`,
+      ],
+    },
+  ];
+}
+
 // Sections this person should see. where: 'hub' | 'app'; role: 'volunteer' | 'leader' | 'staff' | 'admin'.
 // flags: the extra switches an account can have, like { attendance: true, studies: true }; a section with a `flag` is also shown to anyone who has it.
 // flags.groups is the church's { one, many } word for small groups.
 export function helpSections(where, role, flags = {}) {
   const rank = RANK[role] ?? 0;
   if (flags.groups) G = flags.groups;
-  return SECTIONS
-    .filter((s) => (rank >= RANK[s.min] || (s.flag && flags[s.flag])) && (where === 'hub' || s.app || s.appSteps))
+  const all = [...SECTIONS];
+  all.splice(all.findIndex((s) => s.id === 'studies') + 1, 0, ...courseSections());
+  return all
+    .filter((s) => (s.only ? flags[s.only] : (rank >= RANK[s.min] || (s.flag && flags[s.flag]))) && (where === 'hub' ? !s.only : s.app || s.appSteps))
     .map((s) => ({ ...s, steps: where === 'app' ? (s.appSteps || s.hub) : s.hub }));
 }
 
