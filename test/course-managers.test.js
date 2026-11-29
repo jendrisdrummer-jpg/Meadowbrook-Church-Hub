@@ -155,6 +155,21 @@ test('without the switch (and not named a manager) everything is refused', async
   assert.equal((await api('helper', 'POST', `/classes/${mine}/enrol`, { person_ids: [103] })).status, 403, 'managers still can’t enrol');
 });
 
+test('a campus-limited admin can’t see or change an unlinked Course managers holder with no campus list', async () => {
+  const email = 'unlinked-mgr@mb.org';
+  const id = Number(db.prepare('INSERT INTO users (email, role, campus_ids, person_id, courses) VALUES (?, ?, NULL, NULL, 1)').run(email, 'volunteer').lastInsertRowid);
+  const listed = async (who) => (await api(who, 'GET', '/users')).data.unlinked.some((u) => u.id === id);
+  assert.equal(await listed('northadmin'), false, 'not listed for the campus admin');
+  assert.equal((await api('northadmin', 'PATCH', `/users/${id}`, { courses: false })).status, 403);
+  assert.equal((await api('northadmin', 'DELETE', `/users/${id}`)).status, 403);
+  assert.equal(db.prepare('SELECT courses FROM users WHERE id = ?').get(id).courses, 1, 'unchanged');
+  assert.equal(await listed('admin'), true, 'listed for an unrestricted admin');
+  const row = (await api('admin', 'GET', '/users')).data.unlinked.find((u) => u.id === id);
+  assert.ok(!('courses' in row) && !('campus_ids' in row), 'flags are stripped from the list');
+  assert.equal((await api('admin', 'PATCH', `/users/${id}`, { courses: false })).status, 200);
+  assert.equal((await api('admin', 'DELETE', `/users/${id}`)).status, 200);
+});
+
 test('granting the switch: admins only, audited, and a campus-limited admin only within their campuses', async () => {
   const grant = (who, uid, body) => api(who, 'PATCH', `/users/${uid}`, body);
   for (const who of ['staff', 'flag', 'vol']) assert.ok([401, 403].includes((await grant(who, ids.target1, { courses: true })).status), `${who} can't grant`);

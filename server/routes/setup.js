@@ -223,9 +223,9 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     const withEmail = db.prepare("SELECT COUNT(*) n FROM people WHERE archived = 0 AND email != ''").get().n;
     // Active accounts not linked to anyone in People: an admin links each one by hand.
     // (A campus-limited admin sees only the accounts they could manage, in all three lists.)
-    const unlinked = db.prepare(`SELECT id, email, role, last_login, created_at, link_requested_at, campus_ids, finance, announce, app_editor, site_editor, studies FROM users
+    const unlinked = db.prepare(`SELECT id, email, role, last_login, created_at, link_requested_at, campus_ids, finance, announce, app_editor, site_editor, studies, courses FROM users
       WHERE person_id IS NULL AND active = 1 ORDER BY link_requested_at IS NULL, link_requested_at DESC, created_at DESC LIMIT ${limited ? 5000 : 200}`).all()
-      .filter((u) => reach(u)).slice(0, 200).map(({ campus_ids: _c, finance: _f, announce: _a, app_editor: _e, site_editor: _w, studies: _s, ...u }) => {
+      .filter((u) => reach(u)).slice(0, 200).map(({ campus_ids: _c, finance: _f, announce: _a, app_editor: _e, site_editor: _w, studies: _s, courses: _k, ...u }) => {
         // The person with the same email, shown only when this admin could link to them (a hint; an admin always confirms).
         const sg = linkSuggestion(db, u);
         const { campus_id: sgCampus, ...suggestion } = sg || {};
