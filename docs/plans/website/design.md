@@ -14,8 +14,9 @@ it is stored and served, and this spec decides what the editor and the public si
    will feel familiar to anyone who uses Canva.
 3. **Six starter themes look clearly different from each other**: Daybreak (bright and modern), Hearth (warm
    and editorial), Chapel (classic), Signal (bold and dark), Meadow (soft and friendly) and Studio (minimal,
-   photo-led). Your brand colour, fonts, corners, buttons and section layouts change the look further. That is
-   how no two churches' sites end up looking alike.
+   photo-led), plus a seventh, **Signature** (bold, dark and moving, the look of the owner's example sites).
+   Your brand colour, fonts, corners, buttons and section layouts change the look further. That is how no two
+   churches' sites end up looking alike.
 4. **Colours are always readable.** You pick one brand colour. The builder works out the rest and adjusts
    shades so text always passes the accessibility standard (WCAG 2.2 AA). It also warns about small text and
    photos with no description.
@@ -30,7 +31,15 @@ it is stored and served, and this spec decides what the editor and the public si
    preview link, then press **Publish**. Undo works for every change, and earlier published versions can be
    brought back.
 8. **Your first use:** press "Create my site", pick Daybreak, add your brand colour and a few photos, and judge
-   how easy it is. Section 7 sketches that test site.
+   how easy it is. Section 8 sketches that test site.
+9. **Motion and effects are switches, not code.** Effects like the example sites' are options on a section
+   or block, with no libraries:
+   - reveals as you scroll, highlighted and circled words, and scrolling text bands;
+   - grainy or duotone photos, and hover zoom;
+   - background video, drifting photo mosaics and video inside the logo;
+   - counting numbers and a shrinking header.
+   Every effect stops for people who turn motion off on their device, and anything that keeps moving has a
+   pause button. Section 9 has the details, and what ships first.
 
 What I did not check: no browser runs (nothing is built yet); the contrast numbers below were computed with the
 Hub's own `public/js/contrast.js`, but not with real Meadowbrook brand colours (not sent yet). The architect's
@@ -48,8 +57,9 @@ plan was not written yet when this spec was written, so the token and data names
 6. ["Create my site" starter](#6-create-my-site-starter)
 7. [The guest journey](#7-the-guest-journey)
 8. [Meadowbrook's test site](#8-meadowbrooks-test-site)
-9. [Open questions](#9-open-questions)
-10. [Handoff](#10-handoff)
+9. [Motion and effects](#9-motion-and-effects)
+10. [Open questions](#10-open-questions)
+11. [Handoff](#11-handoff)
 
 ---
 
@@ -111,7 +121,7 @@ Variant names are what the editor shows, with a small picture of each.
 - **Variants:** *Full photo* (image fills the screen, text over a scrim) · *Split* (photo one side, text on a
   plain background the other; stacks with the photo on top on phones) · *Framed* (text on the page colour,
   a large rounded photo underneath) · *Big type* (no photo; a huge headline on the brand or dark tone) ·
-  *Video loop* (a short muted clip, later, see open questions).
+  *Video* (a muted background loop with a poster and a pause button) · and, in the Signature pack, *Mosaic* (drifting photos) and *Logo window* (video inside the logo shape). All in section 9.
 - **Style controls:** height (Medium / Tall / Full screen; on phones Full screen means 85% of the screen so the
   next section peeks in), text position (left / centre / bottom-left), overlay (theme treatment, section 4.8),
   focal point of the photo (drag a dot), headline size (L / XL).
@@ -427,7 +437,8 @@ canvas) and computes the worst contrast against the scrim. Under 4.5:1 it offers
 
 ### 4.9 Starter themes
 
-Six themes, each clearly different in type, colour, shape and layout. All values below were checked with
+Six themes, each clearly different in type, colour, shape and layout. A seventh, **Signature**, is built
+around the motion effects and is specified in 9.4. All values below were checked with
 `public/js/contrast.js`: body text 11–20:1; muted text 6.2–8.3:1 on page and alt; input borders 3.1–3.9:1;
 the default brand passes as links and buttons. Each theme's default brand is replaced by the church's.
 
@@ -702,7 +713,7 @@ An empty **page** shows the ＋ Add section line with "Start with a hero" sugges
 | Link text | Warns on "click here", "here", "read more" alone, and on bare web addresses as link text. |
 | One main next step | Each page's settings has **Main next step** (a button). The editor warns if a page has more than one main-style button in its first screen, and offers to turn extras into secondary. |
 | Sensible limits | 30 pages; 30 sections per page; nav 7 items; hero headline 80 characters (warning at 60); button label 32; cards 9 per section; gallery 24 photos; events 4. Limits are shown as a gentle message, not a silent refusal. |
-| Motion | No auto-playing carousels; video loops (later) pause for reduced-motion and have a pause button. |
+| Motion | Every effect follows section 9: reduced motion shows the final state; anything that moves on its own has a pause button; at most two moving things per page; no auto-advancing carousels. |
 | Required pages | Home can't be deleted or hidden. Campus pages can be hidden but warn if a Find a campus card links to them. |
 | Empty placeholders | Bracketed placeholders in starter copy ("[…]") block publishing on that page until replaced or deleted, and show amber in the editor. |
 | Deleting | Removing a section or block is undoable; deleting a page goes to Deleted pages for 30 days. |
@@ -769,7 +780,7 @@ Give; Contact and What we believe sit under About and in the footer):
 If the church has one campus: no campus pages and no Find a campus section; Times and locations shows the
 single campus with its map. If there is no plan-your-visit form, "Create my site" creates a public Form called
 "Plan your visit" (name, email, phone, campus, date, number of kids and ages, a question) and asks who should
-be told (section 9).
+be told (section 10).
 
 ### 6.2 Starter copy
 Warm, plain, second person, short. `{church}` and other braces are filled from settings; **[square
@@ -999,7 +1010,7 @@ with real photos and no help.
   11. CTA band *Photo band*: "See you Sunday" / **Plan your visit**.
   12. Footer *Columns* (dark): logo and one line, Howard and Luxemburg addresses and times, links, social,
       small print, **Powered by Steeple**.
-- **Plan your visit form** goes to the First Impressions team (section 9, question 1).
+- **Plan your visit form** goes to the First Impressions team (section 10, question 1).
 - **Watch** page: featured latest/live, then the media library by series (In the app only).
 - **What the owner should try** (a short script to judge intuitiveness): change the hero photo and crop it;
   reword the headline; add a Testimonial; move Kids above Plan your visit; switch theme to Hearth and back;
@@ -1007,7 +1018,365 @@ with real photos and no help.
 
 ---
 
-## 9. Open questions
+## 9. Motion and effects
+
+The owner sent five example sites. What he likes most about them is their motion: thewayhouston.church,
+tabjoy.church, newlifeterrehaute.com, greaterfaithlc.church and unveilyourstory.com. This section turns the
+effects the coordinator found there into **switches staff can turn on**, per section or per block. Everything
+is built with CSS and a little plain JavaScript. There are no animation libraries and no new dependencies.
+
+### 9.1 Rules every effect follows
+1. **An option, never a default that can't be undone.** Each effect is a switch in the section's or block's
+   **Style → Motion** group. Turning it off leaves the content exactly where it was.
+2. **Site-wide motion level** (Site styles → Motion): **Off · Calm · Lively**. Each theme sets a default
+   (Signature: Lively; Chapel: Calm). The level sets the default speeds and distances, and Off disables every
+   effect at once. A per-section switch can't be livelier than the site level.
+3. **`prefers-reduced-motion: reduce` shows the final state with no movement.** Reveals are already
+   revealed, words are already highlighted, scribbles are already drawn and counters show their final number.
+   Marquees become one still line. Videos and mosaics show their poster or a still grid, with a **Play**
+   button so the visitor can choose. Parallax and hover zoom are off. This is one rule in `site-motion.css`
+   plus an early check in `site-motion.js`, not a choice for each effect.
+4. **Anything that moves on its own for more than 5 seconds has a visible pause button** (WCAG 2.2.2). That
+   means background video, the photo mosaic, marquees and logo-window video. The control is a real
+   `<button>`, at least 44×44px. It is always visible (not only on hover), in the bottom-right corner of the
+   moving thing, with an icon and words: "Pause video", "Pause photos", "Pause scrolling text". It toggles
+   to "Play" and `aria-pressed` follows. Things that move once and stop (reveals, scribbles, counters) don't
+   need a pause button.
+5. **"Pause all motion" in the footer** of every site with moving content. It is remembered for that visitor
+   in `localStorage` (in a try/catch; if storage is blocked it works for the current page only) and
+   turns everything into the reduced-motion version.
+6. **Content never depends on the animation.** Text and images are in the HTML and visible without
+   JavaScript: the hiding class is only added once `site-motion.js` has run (`html.motion`). Search engines,
+   print and screen readers always get the final content.
+7. **Only `transform` and `opacity` animate**, so nothing shifts the layout (CLS ≤ 0.1). Anything taller
+   than a few pixels keeps its space reserved before it animates.
+8. **The hero must not wait for motion.** Hero text and the hero photo are never hidden by a reveal. At most
+   they get a 300ms fade that starts at once, so the largest content still paints quickly (LCP ≤ 2.5s).
+9. **No flashing**: nothing flashes more than 3 times a second (2.3.1), and there is no animated grain flicker.
+10. **At most two things move on their own at once.** If a page has more, the editor shows "This page has
+    3 moving sections. Guests may find it busy." Only one video plays at a time, and anything off screen
+    pauses.
+11. **Effects share one small script.** `site-motion.js` (target ≤ 8 KB gzipped, plain JS, one
+    `IntersectionObserver`, one `requestAnimationFrame` loop used only by parallax and counters) loads
+    only on pages that use an effect, with `defer`.
+
+### 9.2 The effects
+
+Release key: **v1** means it ships with the builder. **Signature pack** means v1.1, the effects needed for
+the Signature look (9.4), straight after v1. **Later** means after that. **Custom** means it is not a builder
+option (9.5).
+
+#### Entrance reveals (fade, slide up, scale, stagger) · v1
+- **Applies to:** any section except the header, hero and footer. Stagger applies to sections with repeated
+  items: cards, ministries tiles, person cards, gallery, feature lists, numbers.
+- **Options:** style **Fade / Slide up / Scale up (0.96→1) / Stagger children**. Distance (Calm 12px,
+  Lively 32px). Duration (Calm 400ms, Lively 700ms). Stagger step (60–120ms, capped so the last item starts
+  within 600ms). Each element reveals once and doesn't replay.
+- **Trigger:** `IntersectionObserver` at 15% visible. Elements already on screen at load show at once.
+- **Phones:** same effect, with the distance halved and the stagger capped at 4 items.
+- **Accessibility:** reduced motion shows everything at once. Content is focusable while hidden, and focus
+  forces a reveal, so keyboard users never tab onto invisible things.
+
+#### Highlight swipe · v1
+- **Applies to:** Heading and Text blocks. In the floating text toolbar, select words, then **Highlight**,
+  which renders as `<mark class="w-hl">`.
+- **Options:** colour (**Brand soft / Second colour / Brand**). Shape (**Block / Marker**, a slightly
+  tilted brush edge drawn with a background gradient). Animate (**Swipe in on view**, default, or
+  **Static**). Duration 600ms. Delay after the heading appears 200ms.
+- **How:** `background-size` animates from 0% to 100% on a linear gradient behind the words. It wraps
+  correctly over several lines (`box-decoration-break: clone`).
+- **Phones:** same.
+- **Accessibility:** the text on top of the highlight must reach 4.5:1 against the highlight colour (3:1 for
+  large headings). The editor picks the text colour from the highlight's tone and won't offer a highlight
+  colour that fails. `<mark>` is announced by some screen readers; that's acceptable because the highlight
+  means emphasis. Limit: 2 highlights per page (warning).
+
+#### Scribble that draws itself (circle, underline, squiggle, double underline) · Signature pack
+- **Applies to:** Heading blocks (one or two words). It is the effect from tabjoy.church's "Disciples".
+- **Options:** shape **Circle / Underline / Squiggle / Double underline / Arrow**. Colour **Brand / Second
+  colour / Text**. Stroke **Thin / Bold**. Draw on view (900ms), or Static.
+- **How:** about 5 hand-drawn SVG paths ship in code. Each is stretched over the word with
+  `preserveAspectRatio="none"` and `vector-effect: non-scaling-stroke`, and drawn with
+  `stroke-dashoffset`. No uploads and no drawing tool.
+- **Phones:** same. Circles are re-fitted when a word wraps. If the word breaks across lines, the editor
+  suggests shorter text or Underline.
+- **Accessibility:** decorative (`aria-hidden`). It must not cover the letters (the shape sits outside the
+  text box with padding). Reduced motion shows it already drawn. Limit: 1 per page.
+
+#### Word-by-word reveal · Signature pack
+- **Applies to:** the hero heading and the Big quote heading. One per page.
+- **Options:** **Word by word / Line by line**. Step 80–140ms. Rise **0 / 12px**.
+- **How:** the server wraps each word in a `<span>`. The real text stays intact and is read normally, and
+  the spaces are kept.
+- **Phones:** line by line is used automatically for headings over 8 words.
+- **Accessibility:** the whole heading is finished within 1.2s. In the hero it starts at once, so the LCP
+  isn't delayed (rule 8). Reduced motion shows it all at once.
+
+#### Text marquee · v1
+- **Applies to:** a new **Marquee band** section (between sections, like "Welcome to The Way ·" or
+  "WELCOME HOME ·"), and an optional strip along the bottom edge of the Hero.
+- **Options:** text (≤ 60 characters, e.g. "Welcome home"). Separator (**• / ✦ / — / the logo mark**). Speed
+  **Slow 40 / Normal 70 / Fast 110 px per second**. Direction **Left / Right**. Size **M / L / XL**. Tone
+  (any). Style **Solid / Outline text** (outline only at XL, where it is still at least 3:1).
+- **How:** the text is repeated to fill twice the width. A CSS `@keyframes` animation on `translateX` loops
+  seamlessly. Copies after the first are `aria-hidden`.
+- **Phones:** same speed in px per second, so it feels the same, with smaller type.
+- **Accessibility:** a pause button ("Pause scrolling text"). It also pauses on hover and while anything
+  inside has focus. Screen readers hear the text once. Reduced motion shows one still, centred line. The text
+  is never the only place important information appears.
+
+#### Photo treatments: grain, duotone or colour wash, black and white · v1
+- **Applies to:** any image: hero, photo band, cards, gallery, mosaic and video posters. Set per image, or
+  for the whole section ("Apply to all photos in this section"). Themes can set a site-wide default
+  (Signature: grain on heroes).
+- **Grain:** a static noise texture (an inline SVG `feTurbulence` tile as a data URI, about 1 KB) on a
+  `::after` layer with `mix-blend-mode: overlay`. Intensity **Light 6% / Medium 10% / Strong 14%**
+  (capped). It is static only; flickering grain is left out because it would move on its own and could
+  flash.
+- **Duotone:** the photo in greyscale, coloured from a **shadow colour** (default the theme's dark) to a
+  **highlight colour** (default the brand fill), with CSS blend layers so it follows a theme change. This is
+  the thewayhouston.church blue. Presets: **Brand / Dark and brand / Second colour / Custom pair**.
+- **Colour wash:** the brand fill at 40–70% with `multiply` (the Brand wash overlay from 4.8).
+- **Black and white:** `filter: grayscale(1)` plus a slight contrast boost.
+- **Phones:** same. They are cheap and add no image weight.
+- **Accessibility:** text over a treated photo still goes through the text-over-photo check (4.8), with
+  the grain layer included. A check against a white photo with a black shade shows the shade needs about
+  **55% where the text sits for 4.5:1** (45% for 3:1 large text). The editor raises the shade if it is
+  too weak.
+
+#### Image hover zoom · v1
+- **Applies to:** Card (photo style), Ministries grid photo tiles, Campus cards, Gallery, Latest message
+  cards. It is the tabjoy.church Give / Watch / Visit tiles.
+- **Options:** **Off / Gentle (1.04) / Noticeable (1.08)**. 500ms ease-out. Optionally the overlay darkens
+  slightly at the same time.
+- **How:** the image scales inside an `overflow: hidden` frame on `:hover` and on `:focus-visible` of the
+  card's link, so keyboard users see it too.
+- **Phones:** no hover, so it is off. Tapping gives a brief press state (darken) instead.
+- **Accessibility:** reduced motion uses only the overlay darkening. The label stays at its contrast in
+  both states (checked at the darker and lighter overlay).
+
+#### Parallax background · Signature pack
+- **Applies to:** the Hero (Full photo), the Photo band call-to-action, and sections with an image
+  background. Only background images move; never text, never cards.
+- **Options:** **Subtle (moves at 90% of scroll) / Medium (80%)**. Laptop only, or also on phones (off by
+  default).
+- **How:** CSS scroll-driven animation (`animation-timeline: view()`) where the browser supports it, else
+  one shared `requestAnimationFrame` loop setting `translate3d`. Never `background-attachment: fixed`, which
+  is broken on iPhones. The image is cropped about 20% taller, so the editor's crop view shows the extra
+  margin.
+- **Phones:** off by default (battery, and it's jerky on older phones).
+- **Accessibility:** off with reduced motion. It moves only while the visitor scrolls, so no pause button is
+  needed.
+
+#### Background video hero · v1
+- **Applies to:** the Hero, as the **Video** variant (which replaces "Video loop, later" in 2.2), and the
+  Photo band call-to-action. It is the newlifeterrehaute.com, greaterfaithlc.church and
+  unveilyourstory.com style.
+- **Required:** a poster picture, which is also the share image and the first paint; a description of the
+  scene for the poster's alt text; and an MP4 (H.264) loop of **≤ 20 seconds and ≤ 6 MB** for laptops. A
+  smaller phone version (**≤ 2 MB**, about 540p) is optional. The editor reads the length and size in the
+  browser and refuses files over the limits with a plain message ("This video is 14 MB. Please export it
+  under 6 MB, for example at 720p; here's how").
+- **Options:** shade (as 4.8). Grain (on/off). Playback speed **0.75× / 1×**. On phones **Play the small
+  version / Show the photo only**: show the photo when no small version was uploaded.
+- **How:** `<video muted loop playsinline preload="none" poster="…">`. The poster is in the HTML. The video
+  source is attached only after the page has loaded and only if: reduced motion is off, Save-Data is off,
+  "Pause all motion" is off, and the hero is on screen. It pauses when scrolled off screen.
+  Only one background video plays per page.
+- **Phone data:** browsers don't reliably say whether a phone is on mobile data (iPhones don't share
+  connection type). We therefore play only the small version on phones, respect `Save-Data` where it is
+  sent, and let the church choose "photo only on phones". This is honest about what we can and can't
+  detect.
+- **Accessibility:** no sound and no captions needed, because it's decorative. A video that carries
+  information belongs in a Video block with captions. The pause button reads "Pause background video",
+  and pausing is remembered like "Pause all motion". Text contrast is checked against the poster frame plus
+  the shade.
+
+#### Photo mosaic hero (drifting) · Signature pack
+- **Applies to:** the Hero, as the **Mosaic** variant. It is the greaterfaithlc.church look.
+- **Content:** 8–24 photos (each needs a description, or "decorative") in 3–5 columns. The headline,
+  service-times line and button sit on a **solid or 70% panel** in the centre, because a moving, busy
+  background can't be relied on for contrast.
+- **Options:** columns 3 / 4 / 5. Drift **Up / Down / Alternate columns**. Speed **Slow (one loop 90s) /
+  Normal (60s)**. Corners and gap from the theme. Treatment (any from above: duotone and B&W look
+  especially good).
+- **How:** each column is a CSS `translateY` animation over a duplicated set of its photos. Photos are
+  served at 480px width and lazy-decoded (`decoding="async"`). The first screenful is in the HTML.
+- **Phones:** 2–3 columns, slower, 12 photos at most.
+- **Weight:** ≤ 800 KB of photos for the whole mosaic. The editor shows the total.
+- **Accessibility:** a "Pause photos" button. Reduced motion shows a still grid. Images repeated in the loop
+  are `aria-hidden`, so each photo is described once.
+
+#### Logo-window video (logo-shape mask) · Signature pack, with limits
+- **Applies to:** the Hero, as a "signature" variant called **Logo window**. Video, or a photo, plays inside
+  the church's logo shape on a plain background. As the visitor scrolls it grows until it fills the screen
+  and becomes a normal full-screen background (the newlifeterrehaute.com idea).
+- **Is it feasible from an uploaded logo? Yes, with conditions.** CSS `mask-image` uses the logo's
+  **transparency**:
+  - An **SVG** works best: sharp at any size and small.
+  - A **PNG with a transparent background** works too (at least 1200px wide).
+  - A JPG, or a PNG with a white box behind the logo, does not.
+  - Thin wordmarks look weak through a mask, so it works best with a bold, chunky mark.
+  - In the browser the editor measures how much of the logo's box is filled (alpha on a small canvas). Below
+    about 25% it says "Your logo is quite thin, so the video won't show much through it. A bolder mark or a
+    simple shape works better," and offers the built-in shapes instead (circle, arch, cross, rounded
+    square).
+  - An **SVG is cleaned on upload**: no scripts and no outside references; the architect owns this.
+- **Options:** source (video or photo). Growth on scroll **On / Off** (Off keeps the logo window at a
+  fixed size). Background tone around the logo. Headline below or beside.
+- **How:** `mask-size` grows from about 40% to 2500%, driven by a scroll-driven animation where supported,
+  else the shared rAF loop. The section is sticky for about one screen-height of scrolling. When fully open
+  it becomes a Background video hero (same rules as above).
+- **Phones:** no scroll growth. It shows the logo window, then the content below.
+- **Accessibility:** reduced motion shows the opened, full-screen state (or a still poster in the logo
+  shape) without the growing animation. The same pause button as the video hero. The church name is always
+  in real text (the H1), never only in the shape.
+- **Custom, not a builder option:** New Life's full sequence (an X-shaped mask, then a run of different
+  full-screen videos, ten in total) is a bespoke build (9.5).
+
+#### Number counters · v1
+- **Applies to:** a new **Big number** block (a number, a prefix or suffix such as "+", "M" or "%", and a
+  label), used in a new **Numbers** section (3–4 numbers) and allowed in Welcome/about and the
+  call-to-action band. For example: "2 campuses", "40+ groups", "1,200 meals served".
+- **Options:** count up on view (default) or static. Duration 1.2s, ease-out. Starting value 0 or 80% of
+  the final number (smaller jumps for big numbers).
+- **How:** `requestAnimationFrame` counting, with `font-variant-numeric: tabular-nums` and the final number's
+  width reserved, so nothing shifts.
+- **Phones:** same; numbers stack 2 per row.
+- **Accessibility:** screen readers get the final number only (the counting text is `aria-hidden`, with a
+  visually hidden final value). Reduced motion shows the final number. The numbers are typed by the church,
+  not live; the editor's help text says "Use numbers you're happy to keep up to date."
+
+#### Sticky and shrinking header · v1
+- **Applies to:** the Header (all variants).
+- **Options:** **Stays at the top** (default on). **Shrinks on scroll** (80px to 60px on laptops, the logo
+  to about 80%, an Over-the-photo header turns solid). **Hides when scrolling down, shows when scrolling
+  up** (phones only, off by default).
+- **How:** one `IntersectionObserver` on a 1px sentinel at the top of the page adds a class. Transitions
+  are `height` on the header only, so the page below doesn't jump (its space is reserved at the larger
+  size).
+- **Accessibility:** focus is never hidden under it (2.4.11): `scroll-padding-top` matches the header
+  height. Reduced motion changes it instantly. The menu stays reachable.
+
+#### Colour-block sections · v1
+- **Applies to:** any section, through its background tone. It is the tabjoy.church teal.
+- **Adds to the tones in 4.2:** a **`second` tone** (the second colour as a fill, with its own derived ink,
+  checked like `--w-brand-fill`). A **Bold** style for `brand` and `second` tones (larger type and extra
+  padding, for statement bands). Optional **edge shapes** between sections: **Straight / Angle / Curve /
+  Torn** (simple SVG dividers), which is **Later**.
+- **Phones:** same.
+- **Accessibility:** contrast is guaranteed by the tone tokens. The editor warns when the same colour block
+  sits next to itself (the two sections merge visually).
+
+#### Also seen on the example sites
+- **Scroll statements** (newlifeterrehaute.com's huge headline that changes as you scroll) · **Later.** A
+  sticky section with 2–5 short lines that replace each other as the visitor scrolls. Reduced motion and
+  phones show the lines stacked as a normal list. Scroll-linked, so no pause button is needed, but it must
+  not trap scrolling (no scroll-jacking).
+- **Scroll-progress indicator** (unveilyourstory.com's side bar) · **Later**, and only for long pages
+  (What we believe, About). A thin bar or side line, decorative (`aria-hidden`).
+- **Staggered rounded photo pairs** (greaterfaithlc.church's photo-and-text sections) · **v1**, as a new
+  layout for Welcome/about called **Photo pair**: two overlapping, offset photos that may reveal with a
+  stagger.
+
+### 9.3 Summary table
+
+| Effect | Where | Moves on its own? | Pause button | Phones | Release |
+|---|---|---|---|---|---|
+| Entrance reveals | most sections, repeated items | no (once) | no | shorter | v1 |
+| Highlight swipe | Heading, Text | no (once) | no | same | v1 |
+| Scribble draw | Heading | no (once) | no | same | Signature pack |
+| Word-by-word | hero heading, big quote | no (once) | no | line by line | Signature pack |
+| Text marquee | Marquee band, hero edge | **yes** | **yes** | same | v1 |
+| Grain, duotone, wash, B&W | any image | no | no | same | v1 |
+| Hover zoom | photo cards, tiles, gallery | no | no | off | v1 |
+| Parallax | hero, photo bands | only while scrolling | no | off by default | Signature pack |
+| Background video hero | hero, photo band | **yes** | **yes** | small file or photo | v1 |
+| Photo mosaic hero | hero | **yes** | **yes** | 2–3 columns | Signature pack |
+| Logo-window video | hero | **yes** (video) | **yes** | no growth | Signature pack |
+| Number counters | Big number block | no (once) | no | same | v1 |
+| Sticky / shrinking header | header | no | no | optional hide-on-scroll | v1 |
+| Colour-block sections | any section | no | no | same | v1 (edge shapes later) |
+| Scroll statements, progress bar | hero / long pages | only while scrolling | no | stacked / hidden | Later |
+
+### 9.4 The Signature theme (seventh theme)
+
+**Signature: bold, dark and moving.** Big condensed uppercase headlines, dark sections, grain on every
+photo, a marquee band, and a video or drifting-photo hero. It takes the confident, cinematic feel of the
+owner's examples and makes it something staff switch on rather than code. The motion level is Lively, and
+it pairs well with one vivid brand colour or a duotone.
+
+`--w-bg #0b0b0c · --w-alt #161618 · --w-text #f5f3ef · --w-muted #a9a6a0 · --w-line #6f6c67 · --w-inv
+(the light band) #f5f3ef / text #0b0b0c / muted #55524d · default brand #d7f25a (dark ink on buttons) ·
+head Archivo 800 at width 75 (condensed; the font is already in 4.10), uppercase, -0.01em, leading 0.9 ·
+alternative head DM Serif Display, for a thewayhouston.church-style serif · body Inter 17px · scale 1.333
+(H1 up to 6rem on laptops) · shape Soft (photos 16px, buttons pill) · btn pill · density Roomy · header
+over-photo, sticky and shrinking · footer big ("See you Sunday") · hero Video (or Mosaic) · overlay Shade +
+grain Medium · motion Lively: slide-up reveals, a marquee band after the hero, hover zoom on tiles,
+parallax on photo bands.`
+
+Measured with `contrast.js`: text on page 17.8:1, muted on page 8.1 and on alt 7.4, input line 3.8 on page
+and 3.5 on alt, the light band's muted text 7.0, dark ink on the lime brand 15.7. As in Signal, the brand
+on the light band fails (1.1), so there `--w-inv-brand-text` is derived (darkened) automatically, and that
+tone's buttons are dark.
+
+Any other theme can reach most of this look by turning on the same effects. The difference is that
+Signature has them on by default and its type is built for them.
+
+**Meadowbrook's test site on Signature** (an alternative to Daybreak in 8, one click away):
+1. Header *Over the photo*, sticky and shrinking. Main button **Plan your visit**.
+2. Hero **Video** (a 15-second Sunday clip, with a poster photo; a still photo on phones unless a small
+   version is uploaded), Shade + grain. "WELCOME HOME" in condensed caps, word-by-word. The live line
+   "SUNDAYS {times} · HOWARD · LUXEMBURG". Pills **Plan your visit** and **Watch online**. Pause
+   background video button.
+   *Or* the **Mosaic** variant using their recent photos, with "Pause photos".
+3. **Marquee band** in the brand tone: "Welcome home ✦ Howard ✦ Luxemburg ✦", Slow.
+4. Find a campus: *Cards* with hover zoom.
+5. Welcome *Photo pair*. The heading has a highlight swipe on one phrase and a circle scribble on one word.
+6. Kids, in the `second` colour-block tone, Bold.
+7. Latest message *Featured*, dark.
+8. Photo tiles **Visit / Watch / Give** with hover zoom and centred labels (as tabjoy.church).
+9. Numbers (optional, only if the church has numbers it wants to share).
+10. Call-to-action *Photo band* with parallax: "See you Sunday".
+11. Footer *Big sign-off*, with Pause all motion and Powered by Steeple.
+
+### 9.5 Custom build, not a builder option
+- New Life's full **multi-video sequence** (a logo mask opening into a run of different full-screen videos,
+  ten autoplaying videos on one page). The builder gives one logo-window hero and one playing video per
+  page. More than that is heavy on phones and breaks rule 10.
+- **Scroll-jacking** storytelling (the page scrolls sideways or locks while a story plays).
+- **WebGL or 3D** effects, cursor-following text, custom shaders, and Lottie or other animation files (Lottie
+  would also need a library).
+- **Animated (flickering) grain** and auto-advancing slideshows. They are deliberately left out (rules 4
+  and 9).
+- **Choreographed sequences** where several sections animate together on a timeline.
+
+A church that wants one of these would need it as custom work. The builder's job is the 90% look with
+no risk of a broken or inaccessible page.
+
+### 9.6 Performance budget
+| Item | Budget |
+|---|---|
+| Home page before video (HTML, CSS, JS, fonts, photos) | **≤ 1 MB** on a phone; **≤ 1.5 MB** on a laptop |
+| Site CSS + JS (including `site-motion.css`/`.js`) | ≤ 150 KB, of which motion JS ≤ 8 KB gzipped, loaded only when used |
+| Fonts | ≤ 150 KB (two families, latin subset) |
+| Hero poster or photo | ≤ 200 KB on phones (960w WebP), ≤ 400 KB on laptops |
+| Background video | laptop ≤ 6 MB and ≤ 20 s; phone ≤ 2 MB or none. Loaded after the page has loaded, only when on screen and motion is allowed. One playing per page, at most 3 videos per page in total (the others play on tap) |
+| Photo mosaic | ≤ 800 KB in total (480w images) |
+| Speed targets (phone, 4G) | LCP ≤ 2.5 s (the poster or photo, never the video), CLS ≤ 0.1, INP ≤ 200 ms |
+
+The editor shows a **page weight meter** in Page settings: "This page is about 1.3 MB. Guests on phones
+may wait." It names the biggest items, for example "Hero video 5.8 MB" or "Gallery photos 600 KB". It warns
+over budget and never blocks publishing.
+
+**Video files:** there is no video converter on the server, because one (for example ffmpeg) would be a new
+dependency, so staff upload ready-to-use MP4s. The help guide gives export settings for phones and common
+apps. Whether to add server-side conversion later, or allow a dormant Mux path, is an open question
+(10, owner 10).
+
+---
+
+## 10. Open questions
 
 **For the owner**
 1. **Plan your visit → First Impressions team:** should the form notify everyone on the First Impressions team
@@ -1020,13 +1389,18 @@ with real photos and no help.
    new outside dependency and key). Leave out for now?
 5. **Maps:** a tap-to-load OpenStreetMap embed (free, no key) plus directions links, or directions links only?
    Google's embedded map is free to embed but sends visitor data to Google.
-6. **Video loop hero:** worth having? Hosting short clips on our disk is fine for size, but it adds page
-   weight. I'd leave it for later.
+6. **Motion releases:** is the split in 9.2 right? v1 has reveals, highlight, marquee, photo treatments,
+   hover zoom, background video hero, counters, sticky header and colour blocks. The Signature pack (v1.1)
+   adds scribble, word-by-word, parallax, mosaic hero and logo window. Should any Signature pack item move
+   into v1 for Meadowbrook's test?
 7. **Brand fonts:** if Meadowbrook's brand files use paid fonts, may we substitute the nearest free family?
 8. **Visitor dark mode:** keep light themes light (my recommendation), or offer "Follow the visitor's device"?
 9. **Testimonials and photos of people:** does the church have consent practice for using members' photos and
    words on the public site (especially children)? The kids page should use photos where children aren't
    identifiable unless consent is recorded.
+10. **Video files:** staff upload ready-made MP4s (≤ 6 MB laptop, ≤ 2 MB phone, ≤ 20 s) with export help. Or
+    should we later add server-side conversion? That needs a converter such as ffmpeg (a new dependency) or
+    the dormant Mux path (paid).
 
 **For the chief architect**
 1. **Where the site is served:** the church's own domain (and a default `<church>.steeple…` address?), a
@@ -1052,24 +1426,33 @@ with real photos and no help.
     sanitised HTML, with the server enforcing the allow-list (rule 4).
 11. **Multi-church:** all of this is per-church site data and settings (rule 8); confirm it fits the
     mobile-and-multichurch plan.
+12. **Motion and media (section 9):**
+    - Serving video uploads from the disk with range requests and a cache.
+    - The per-church video disk budget.
+    - Cleaning uploaded SVG logos (no scripts or outside references) before they're used as masks.
+    - Where `site-motion.js`/`.css` live, and how a page declares which effects it uses so the script loads
+      only when needed.
+    - Whether the editor's page-weight meter is computed on the server.
 
 ---
 
-## 10. Handoff
+## 11. Handoff
 
 ```
 Summary: Design spec for the website builder: pages → sections → blocks, 19 section types (+ basics) with
   3–5 variants each, 16 blocks (7 live from Hub data), a token system that derives every colour from one
   brand colour with AA contrast guaranteed per section tone, six distinct starter themes with measured
   contrast, 20 OFL fonts, the editor (layout, add/drag/edit/crop/undo/preview/publish, guard-rails, first
-  five minutes), "Create my site" with starter copy for 12 pages (no doctrine), guest journey and SEO, and
-  Meadowbrook's test site sketch (Daybreak).
+  five minutes), "Create my site" with starter copy for 12 pages (no doctrine), guest journey and SEO,
+  Meadowbrook's test site sketch (Daybreak), and Motion and effects (§9: 15 effects, each with where, options,
+  phones, accessibility and release; reduced-motion and pause rules; Signature theme; custom-only list;
+  performance budget).
 Files: docs/plans/website/design.md (new). Read: docs/design-system.md, public/js/app-widgets.js,
   public/js/contrast.js, docs/features.md, docs/architecture.md, .claude/agents/website-designer.md.
-Decisions needed: (owner) questions 1–9 in §9, especially who can edit, First Impressions routing, the
+Decisions needed: (owner) questions 1–10 in §10, especially who can edit, First Impressions routing, the
   Steeple credit and maps.
-Next: chief-architect reconciles §9 architect questions with plan.md; accessibility-specialist reviews §4.9
-  and §7.5; training-writer polishes §6.2 starter copy; senior-developer builds after approval.
-Evidence: contrast ratios computed with public/js/contrast.js (node script, values in §4.9). No browser
+Next: chief-architect reconciles §10 architect questions with plan.md; accessibility-specialist reviews §4.9
+  §7.5 and §9; training-writer polishes §6.2 starter copy; senior-developer builds after approval.
+Evidence: contrast ratios computed with public/js/contrast.js (node script, values in §4.9 and §9.4). No browser
   runs; nothing built; Meadowbrook brand colours not yet received.
 ```
