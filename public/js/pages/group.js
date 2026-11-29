@@ -82,7 +82,7 @@ export default async function group(el, id) {
     const ok = await dialog({
       title: `Edit ${lowerLabel(one)}`,
       body: html`<div class="form"><label class="field wide">Name<input type="text" name="name" value="${g.name}" required maxlength="80"></label>
-        <label class="field wide">Campus<select name="campus_id">${options(visibleCampuses().map((c) => ({ value: c.id, label: c.name })), g.campus_id, state.me.campusIds ? {} : { blank: 'All campuses (church-wide)' })}</select></label>
+        <label class="field wide">Campus<select name="campus_id">${options(visibleCampuses().map((c) => ({ value: c.id, label: c.name })), g.campus_id, state.me.campusIds && !state.me.lifeGroups ? {} : { blank: 'All campuses (church-wide)' })}</select></label>
         <label class="field wide">About<textarea name="description">${g.description}</textarea></label>
         <label class="check wide"><input type="checkbox" name="archived" ${g.archived ? 'checked' : ''}> Archive this ${lowerLabel(one)} (hides it and its chat; people stay on the roster)</label></div>`,
       onSubmit: (f) => patch(`/groups/${g.id}`, formData(f)),

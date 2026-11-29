@@ -28,7 +28,7 @@ export default async function groups(el) {
       title: `New ${lowerLabel(one)}`,
       body: html`<div class="form">
         <label class="field wide">${one} name<input type="text" name="name" required maxlength="80" placeholder="Tuesday Bible study"></label>
-        <label class="field wide">Campus<select name="campus_id">${options(visibleCampuses().map((c) => ({ value: c.id, label: c.name })), state.campusId, state.me.campusIds ? {} : { blank: 'All campuses (church-wide)' })}</select></label>
+        <label class="field wide">Campus<select name="campus_id">${options(visibleCampuses().map((c) => ({ value: c.id, label: c.name })), state.campusId, state.me.campusIds && !state.me.lifeGroups ? {} : { blank: 'All campuses (church-wide)' })}</select></label>
         <label class="field wide">About<textarea name="description" placeholder="When and where it meets, who it’s for"></textarea></label>
       </div>`,
       onSubmit: async (f) => { created = await post('/groups', formData(f)); },

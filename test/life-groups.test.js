@@ -122,7 +122,7 @@ test('without the switch a volunteer is refused', async () => {
   assert.ok(led.data.roster.every((m) => !('email' in m) && !('phone' in m)));
 });
 
-test('a team volunteer limited to one campus cannot touch another campus’s groups, or church-wide ones', async () => {
+test('a team volunteer limited to one campus cannot touch another campus’s groups, but manages church-wide ones', async () => {
   const south = (await api('admin', 'POST', '/groups', { name: 'South group', campus_id: 2 })).data.id;
   const wide = (await api('admin', 'POST', '/groups', { name: 'Church-wide group' })).data.id;
   assert.equal((await api('team', 'GET', `/groups/${south}`)).status, 403);
@@ -130,18 +130,13 @@ test('a team volunteer limited to one campus cannot touch another campus’s gro
   assert.equal((await api('team', 'PUT', `/groups/${south}/members/${P.mem}`, {})).status, 403);
   assert.equal((await api('team', 'GET', `/groups/${south}/candidates?q=mia`)).status, 403);
   assert.equal((await api('team', 'POST', '/groups', { name: 'Not here', campus_id: 2 })).status, 403);
-  assert.equal((await api('team', 'POST', '/groups', { name: 'Church-wide' })).status, 403, 'a campus-limited account can’t make church-wide groups');
   const mine = await api('team', 'POST', '/groups', { name: 'North group', campus_id: 1 });
   assert.equal((await api('team', 'PATCH', `/groups/${mine.data.id}`, { campus_id: 2 })).status, 403, 'and can’t move one out of its campuses');
-  assert.equal((await api('team', 'PATCH', `/groups/${mine.data.id}`, { campus_id: null })).status, 403);
-  assert.equal((await api('team', 'GET', `/groups/${wide}`)).status, 403, 'church-wide groups are for accounts with no campus limit');
-  assert.equal((await api('team', 'PATCH', `/groups/${wide}`, { name: 'Hijack' })).status, 403);
   const names = (await api('team', 'GET', '/groups')).data.groups.map((g) => g.name);
-  assert.ok(names.includes('North group') && !names.includes('South group') && !names.includes('Church-wide group'));
+  assert.ok(names.includes('North group') && !names.includes('South group') && names.includes('Church-wide group'), 'church-wide groups are listed for the team');
   // Both campuses on the account: both are reachable.
   assert.equal((await api('teamboth', 'GET', `/groups/${south}`)).status, 200);
   assert.equal((await api('teamboth', 'PATCH', `/groups/${south}`, { name: 'South life group' })).status, 200);
-  assert.equal((await api('teamboth', 'GET', `/groups/${wide}`)).status, 403);
 });
 
 test('the switch fails closed with no campus list on a church with more than one campus', async () => {
@@ -307,11 +302,93 @@ test('renaming or moving a group is audited, and the log carries the church’s 
   await api('admin', 'PATCH', '/settings', { group_label: 'Small group', group_label_plural: 'Small groups' });
 });
 
-test('on a church with one campus the switch needs no campus list, and church-wide groups are for accounts with no limit', async () => {
+test('the team can’t add themselves to a group; admins and leaders still add as before', async () => {
+  const gid = (await api('admin', 'POST', '/groups', { name: 'Self-add', campus_id: 1 })).data.id;
+  const refused = await api('team', 'PUT', `/groups/${gid}/members/${P.team}`, {});
+  assert.equal(refused.status, 403);
+  assert.match(refused.data.error, /Someone else needs to add you/);
+  assert.equal((await api('team', 'PUT', `/groups/${gid}/members/${P.team}`, { is_leader: true })).status, 403, 'not as a leader either');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM group_members WHERE group_id = ? AND person_id = ?').get(gid, P.team).n, 0);
+  assert.equal((await api('team', 'GET', `/groups/${gid}`)).data.chat_id, null, 'and so no chat');
+  // Someone else adding them is fine, and brings the chat with it.
+  assert.equal((await api('admin', 'PUT', `/groups/${gid}/members/${P.team}`, {})).status, 200);
+  assert.ok((await api('team', 'GET', `/groups/${gid}`)).data.chat_id, 'added means in the chat');
+  // A group's own leader still adds people, and the team can still add others.
+  await api('admin', 'PUT', `/groups/${gid}/members/${P.lead}`, { is_leader: true });
+  assert.equal((await api('lead', 'PUT', `/groups/${gid}/members/${P.mem}`, {})).status, 200);
+  assert.equal((await api('team', 'PUT', `/groups/${gid}/members/${P.mem2}`, {})).status, 200);
+  assert.equal((await api('admin', 'PUT', `/groups/${gid}/members/${P.admin}`, {})).status, 200, 'an admin adding themselves works as before');
+});
+
+test('the team sees contact details only for members at its own campuses', async () => {
+  const gid = (await api('admin', 'POST', '/groups', { name: 'Contacts', campus_id: 1 })).data.id;
+  await api('admin', 'PUT', `/groups/${gid}/members/${P.mem}`, {});
+  // A member who has since moved to the other campus (adds are checked only when someone joins).
+  db.prepare('INSERT INTO group_members (group_id, person_id) VALUES (?, ?)').run(gid, P.far);
+  const by = (res, id) => res.data.roster.find((m) => m.person_id === id);
+  const north = await api('team', 'GET', `/groups/${gid}`);
+  assert.ok(by(north, P.mem).email && by(north, P.mem).phone, 'same campus: present');
+  assert.equal(by(north, P.far).email, null);
+  assert.equal(by(north, P.far).phone, null);
+  assert.ok(by(north, P.far).first_name, 'the name still shows');
+  assert.ok(!('person_campus' in by(north, P.far)), 'no campus id leaks into the roster');
+  const both = await api('teamboth', 'GET', `/groups/${gid}`);
+  assert.ok(by(both, P.far).email, 'an account that covers both campuses sees both');
+  assert.ok(by(await api('admin', 'GET', `/groups/${gid}`), P.far).email, 'admins are unchanged');
+});
+
+test('a campus-limited team member manages church-wide groups, but can’t add themselves, and sees contact only at their campuses', async () => {
+  const made = await api('team', 'POST', '/groups', { name: 'Everyone life group' });
+  assert.equal(made.status, 201, 'a campus-limited team member can make a church-wide group');
+  const wide = made.data.id;
+  assert.equal(made.data.campus_id, null);
+  assert.equal((await api('team', 'PATCH', `/groups/${wide}`, { name: 'Everyone, renamed', description: 'All of us' })).status, 200);
+  assert.ok((await api('team', 'GET', '/groups')).data.groups.some((g) => g.id === wide));
+  assert.equal((await api('teamboth', 'GET', `/groups/${wide}`)).status, 200);
+  assert.equal((await api('team', 'PUT', `/groups/${wide}/members/${P.team}`, {})).status, 403, 'still can’t add themselves');
+  assert.equal((await api('team', 'PUT', `/groups/${wide}/members/${P.team}`, { is_leader: true })).status, 403);
+  // Add, set a leader, remove; the finder offers people at their own campuses.
+  assert.equal((await api('team', 'PUT', `/groups/${wide}/members/${P.mem}`, {})).status, 200);
+  assert.equal((await api('team', 'PUT', `/groups/${wide}/members/${P.lead}`, { is_leader: true })).status, 200);
+  assert.equal((await api('team', 'PUT', `/groups/${wide}/members/${P.far}`, {})).status, 404, 'a person at a campus they can’t reach isn’t offered or added');
+  assert.deepEqual((await api('team', 'GET', `/groups/${wide}/candidates?q=max`)).data.map((p) => p.id), [P.mem2]);
+  // Someone at the other campus, added by an admin, shows by name only.
+  assert.equal((await api('admin', 'PUT', `/groups/${wide}/members/${P.far}`, {})).status, 200);
+  const roster = (await api('team', 'GET', `/groups/${wide}`)).data.roster;
+  assert.ok(roster.find((m) => m.person_id === P.mem).email, 'same campus: present');
+  assert.equal(roster.find((m) => m.person_id === P.far).email, null);
+  assert.equal(roster.find((m) => m.person_id === P.far).phone, null);
+  assert.equal((await api('team', 'DELETE', `/groups/${wide}/members/${P.far}`)).status, 200);
+  assert.equal((await api('team', 'PATCH', `/groups/${wide}`, { archived: true })).status, 200);
+  assert.equal((await api('team', 'PATCH', `/groups/${wide}`, { archived: false })).status, 200);
+  // Still nothing else: a campus group at another campus is out of reach.
+  const south = (await api('admin', 'POST', '/groups', { name: 'South only', campus_id: 2 })).data.id;
+  assert.equal((await api('team', 'GET', `/groups/${south}`)).status, 403);
+  // Church-wide staff by role without the switch are unchanged: a campus-limited staff member isn't in charge there.
+  assert.equal((await api('vol', 'GET', `/groups/${wide}`)).status, 403);
+});
+
+test('being added puts someone in the group chat automatically, with its full history', async () => {
+  const gid = (await api('admin', 'POST', '/groups', { name: 'History', campus_id: 1 })).data.id;
+  const chat = db.prepare('SELECT id FROM chats WHERE group_id = ?').get(gid).id;
+  await api('admin', 'PUT', `/groups/${gid}/members/${P.mem}`, {});
+  assert.ok([403, 404].includes((await api('vol', 'GET', `/chats/${chat}/messages`)).status), 'not on the roster: no chat');
+  // mem has no account in this file, so a member who can post is the team member (added by an admin).
+  await api('admin', 'PUT', `/groups/${gid}/members/${P.team}`, {});
+  assert.equal((await api('team', 'POST', `/chats/${chat}/messages`, { body: 'Before you joined' })).status, 201);
+  await api('team', 'PUT', `/groups/${gid}/members/${P.lead}`, {});
+  const history = await api('lead', 'GET', `/chats/${chat}/messages`);
+  assert.equal(history.status, 200);
+  assert.deepEqual(history.data.messages.map((m) => m.body), ['Before you joined'], 'the earlier message is there');
+  assert.equal((await api('lead', 'GET', '/groups')).data.groups.find((g) => g.id === gid).chat_id, chat);
+  await api('team', 'DELETE', `/groups/${gid}/members/${P.lead}`);
+  assert.ok([403, 404].includes((await api('lead', 'GET', `/chats/${chat}/messages`)).status), 'removed: out of the chat');
+});
+
+test('on a church with one campus the switch needs no campus list, and church-wide groups work for everyone on the team', async () => {
   db.exec("UPDATE people SET campus_id = 1 WHERE campus_id = 2; UPDATE groups SET campus_id = 1 WHERE campus_id = 2; DELETE FROM campuses WHERE id = 2");
   const wide = await api('teamnone', 'POST', '/groups', { name: 'Everyone' });
   assert.equal(wide.status, 201, 'no campus limit: church-wide is fine');
   assert.equal((await api('teamnone', 'PATCH', `/groups/${wide.data.id}`, { description: 'All of us' })).status, 200);
-  assert.equal((await api('team', 'POST', '/groups', { name: 'Church-wide too' })).status, 403, 'a campus-limited account still can’t');
   assert.equal((await api('admin', 'PATCH', `/users/${U.tv3}`, { life_groups: true })).status, 200, 'no campus list needed with one campus');
 });
