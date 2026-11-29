@@ -567,6 +567,7 @@ These answer or refine the table above. Where one changes the plan, the change i
    site. Modelled on `app_editor`: admins grant it, church-wide (a campus-limited admin can't give or take it),
    audited, and admins who cover every campus always have it. **29 Nov: campus-limited admins need the switch** too (the owner's decision on the review's M1); only an unrestricted admin can grant it. Whoever has it can also publish. **Built in W1** (migration, `requireSiteEditor`,
    Settings → Accounts switch, Website page and menu item). Domains and the preview key stay admin-only, no campus limit (W8).
+   **29 Nov: anyone with the switch edits every page**, campus pages and shared pages alike: there is no per-campus limit for editors.
 3. **Fonts (D4): self-hosted free (SIL OFL) fonts only for now.** The font source may change later, so everything that
    names a font family or its files goes through one module (`FONTS` in `public/js/site/registry.js`, plus the one
    function that builds `@font-face` and preloads). No font host appears anywhere else in code, CSS or the CSP. [W6]
@@ -591,6 +592,40 @@ These answer or refine the table above. Where one changes the plan, the change i
    records Google uses) so church email keeps working. Edit only the website records (the web A/AAAA/CNAME records
    for the host being moved), never replace the whole zone. This makes R7 a low risk, and the go-live runbook (W12) starts with an export of
    the current DNS records and a mail test before and after. [W8, W12]
+
+### W2 as built (29 November 2026): choices made where the plan was silent
+
+Built: migration 48 (`site_pages`, `site_publishes`, `site_assets`), `public/js/escape.js`, `public/js/site/registry.js`
+and `render.js`, `public/site/site.css`, the pages API in `server/routes/website.js`, the draft preview in
+`server/site/preview.js`, and a Website page that lists pages. Choices (each the simplest safe option; change any
+of them by telling the next step):
+
+- **Migration number.** W1 is 47 (after group types, 46); W2's tables are 48. The held Mux PR #163 is also
+  written as 48, so whichever of the two merges second renumbers to 49 (additive either way).
+- **Blocks in W2:** heading, text, picture placeholder, button, divider, columns (as the plan says). A picture
+  block renders a calm placeholder box until the image step (W5); a page can only name a picture that has a
+  `site_assets` row, and nothing creates one yet.
+- **Section layouts in W2:** three (`stack`, `centered`, `hero`) and five colour schemes (`light`, `alt`, `dark`,
+  `brand`, `accent`). W6 brings the full variant list from design.md. The default theme uses a system font
+  stack; fonts arrive with `FONTS` in W6 (owner decision 3).
+- **Starter pages** use only those blocks, so the "live" parts (service times, message, form, give link) are
+  `[square bracket]` placeholders. `publishWarnings` flags any bracket still left, and W8 should refuse to
+  publish a page that has one. The beliefs page is a single placeholder: nothing doctrinal is written.
+- **Headings:** the editor never picks a level. The first heading on a page is the H1, the first in each later
+  section is H2, the rest H3, so levels never skip.
+- **Preview.** `/site-preview/<address>` is on the Hub host, for the website team only (no share links until W8),
+  runs no scripts, and its CSP allows only this site's stylesheet and pictures. Links to the site's own pages stay
+  inside the preview.
+- **Deleted pages keep their address** (a new page can't take it until the old one is restored or its address
+  changed). At most 60 live pages and 200 rows in all.
+- **"Create the starter pages"** is one button that makes every missing starter page (and one page per campus when
+  there are two or more). A page the church deleted is not quietly made again.
+- **Saving.** The server answers a save with the cleaned document, so the editor always shows what was kept.
+  Saves are not audited one by one (autosave would flood the log); page create, rename, address change, delete,
+  restore and the starter set are. Publishing will be its own audited action, `site.publish`, with a stored
+  version in `site_publishes` so it can be rolled back (W8).
+- **The service worker cache for kids' check-in** now lists `/js/escape.js` (it is imported by `lib.js`) and its
+  cache name moved to v6, so offline check-in keeps starting.
 
 ## Steps
 

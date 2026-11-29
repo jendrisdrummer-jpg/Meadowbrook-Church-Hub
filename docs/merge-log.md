@@ -92,6 +92,6 @@ No migrations. The owner merged it after a fresh backup; Checks were clean. Roll
 
 The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far. After deploy: set the groups name to Life group / Life groups in Settings → Church; grant the Life groups team and Course managers switches.
 
-Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, written as migration 44; Courses took 44, Life groups 45 and group types 46; the website switch (W1, #172) takes 47, so it becomes 48). The held child-safety stack renumbers after them.
+Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, written as migration 44; Courses took 44, Life groups 45 and group types 46; the website switch (W1, #172) takes 47, so it becomes 48; the website pages (W2) are also written as 48, so whichever of #163 and W2 merges second renumbers to 49). The held child-safety stack renumbers after them.
 
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
