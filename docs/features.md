@@ -124,6 +124,7 @@ pastoral (staff-only) classes, a view for whoever assigned someone, and Mux sign
 
 | Feature | Status | Server | Hub / app |
 |---|---|---|---|
+| **Course managers switch** (an account flag, labelled with the course word): an admin gives a non-staff leader the Courses menu at their campuses: create and edit courses, enrol, name helpers, take attendance, see scores. Not archiving other people's courses, not marking finished by hand, nothing else in the Hub; picker limits as for group leaders | Needs more testing | `auth.js` (`canCourses`), `routes/classes.js`, `routes/setup.js` (grants) | Settings → Sign-in & accounts, person access dialog |
 | Courses with steps of three kinds: **session** (date, optional make-up recording and test), **video** (a YouTube link) and **quiz** (multiple choice, 80% to pass, unlimited tries). Staff create, edit, reorder and archive; a step with history is retired, never deleted | Needs more testing | `classes.js`, `routes/classes.js` (migration 44) | `pages/classes.js` (Courses in the menu) |
 | Enrol people (staff, by people search), remove (soft; history kept), **class managers** named per class by staff (any role): they see that class's roster with states and scores and take attendance, nothing else | Needs more testing | `routes/classes.js` | `pages/classes.js` (Roster, People, Managers tabs) |
 | Roster grid (people × steps), attendance for a session (Here / Absent per person, "Mark everyone here"), mark finished by hand with a note, undo | Needs more testing | `routes/classes.js` | `pages/classes.js` |

@@ -262,6 +262,12 @@ tx(db, () => {
       const uid = ins('users', { email: 'grouplead@meadowbrook.church', role: 'volunteer', person_id: lead.id });
       db.prepare('INSERT INTO class_managers (class_id, user_id) VALUES (?, ?)').run(clsId, uid);
     }
+    // A "Course managers" account (the switch): makes and runs courses at North, and nothing else in the Hub.
+    const lead2 = north2.find((p) => !learners.includes(p) && p.id !== pastor.id && p !== lead);
+    if (lead2) {
+      db.prepare("UPDATE people SET email = 'coursemgr@meadowbrook.church' WHERE id = ?").run(lead2.id);
+      ins('users', { email: 'coursemgr@meadowbrook.church', role: 'volunteer', person_id: lead2.id, courses: 1, campus_ids: JSON.stringify([north]) });
+    }
   }
 
   // A few away dates.

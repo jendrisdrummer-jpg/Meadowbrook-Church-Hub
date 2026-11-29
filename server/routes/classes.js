@@ -10,7 +10,8 @@
 //   the person    their own classes, steps, make-ups and scores
 // Quiz answers (`correct`) go to staff only. Video links are expected to be Unlisted on YouTube.
 import { Router } from 'express';
-import { requireRole, canCampus, rank } from '../auth.js';
+import { requireRole, requireCourses, canCampus, rank } from '../auth.js';
+import { finderLimit } from './groups.js';
 import { tx } from '../db.js';
 import { HttpError, bad, notFound, forbidden, int, str, required, isDate, audit } from '../http.js';
 import { notify } from '../notify.js';
@@ -24,9 +25,15 @@ const KINDS = ['session', 'video', 'quiz'];
 const UNLINKED = 'Your account isn’t connected to your record in the church directory yet. Please ask the office to link it.';
 const nameOf = (p) => `${p.nickname || p.first_name || ''} ${p.last_name || ''}`.trim();
 
-// Church-wide classes are run only by staff with no campus limit; a campus class by staff who can
-// access that campus (the same rule as forms).
-export const staffManages = (user, c) => rank(user.role) >= rank('staff') && (c.campus_id == null ? !user.campusIds : canCampus(user, c.campus_id));
+// Church-wide classes are run only by people with no campus limit; a campus class by people who can
+// access that campus (the same rule as forms). "People" here is staff and admins, and any account an
+// admin gave the Course managers switch (users.courses). The switch is not a role: staffRole() is the
+// real staff test, for what the switch does not open (finishing by hand, with its note).
+export const staffRole = (user) => rank(user.role) >= rank('staff');
+export const staffManages = (user, c) => (staffRole(user) || Boolean(user.courses)) && (c.campus_id == null ? !user.campusIds : canCampus(user, c.campus_id));
+// People without the staff role (switch holders) get the leaders' picker limits: names only, 3+ letters, 60 searches an hour,
+// and at most 30 new people enrolled a day, so enrol and remove can't be used to collect contact details.
+const ENROLS_PER_DAY = 30;
 
 export default function classRoutes(db, { now = () => new Date() } = {}) {
   const r = Router();
@@ -129,12 +136,13 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   });
 
   // Names only, for choosing a class manager: active accounts linked to a person, found by name.
-  r.get('/classes/manager-options', requireRole('staff'), (req, res) => {
+  r.get('/classes/manager-options', requireCourses, (req, res) => {
     const q = str(req.query.q, 60).toLowerCase();
-    if (q.length < 2) return res.json([]);
+    if (q.length < (staffRole(req.user) ? 2 : 3)) return res.json([]);
+    if (!staffRole(req.user) && !finderLimit(req.user.id)) throw new HttpError(429, 'That’s a lot of searches. Please wait a little and try again.');
     const rows = db.prepare(`SELECT u.id, u.role, p.campus_id, p.first_name, p.last_name, p.nickname FROM users u JOIN people p ON p.id = u.person_id
       WHERE u.active = 1 AND (lower(p.first_name || ' ' || p.last_name) LIKE ? OR lower(COALESCE(p.nickname, '') || ' ' || p.last_name) LIKE ?) ORDER BY p.last_name, p.first_name LIMIT 100`).all(`%${q}%`, `%${q}%`);
-    res.json(rows.filter((u) => canCampus(req.user, u.campus_id)).slice(0, 25).map((u) => ({ id: u.id, name: nameOf(u), role: u.role })));
+    res.json(rows.filter((u) => canCampus(req.user, u.campus_id)).slice(0, 25).map((u) => ({ id: u.id, name: nameOf(u) }))); // names only: an account's role isn't shown
   });
 
   const classFields = (req, b, old = {}) => {
@@ -147,10 +155,15 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     return f;
   };
 
-  r.post('/classes', requireRole('staff'), (req, res) => {
+  r.post('/classes', requireCourses, (req, res) => {
     const f = classFields(req, req.body || {});
     const id = Number(db.prepare('INSERT INTO classes (title, description, campus_id, created_by) VALUES (?, ?, ?, ?)').run(f.title, f.description, f.campus_id, req.user.id).lastInsertRowid);
     audit(db, req, 'class.create', { id, title: f.title });
+    // A switch holder who isn't staff is named a manager of what they make, so it stays theirs to look after (and archive).
+    if (!staffRole(req.user)) {
+      db.prepare('INSERT OR IGNORE INTO class_managers (class_id, user_id) VALUES (?, ?)').run(id, req.user.id);
+      audit(db, req, 'class.manager.add', { class: id, user: req.user.id, via: 'creator' });
+    }
     res.status(201).json({ id });
   });
 
@@ -168,12 +181,12 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const ca = cls.campus_id ? db.prepare('SELECT short_name, name FROM campuses WHERE id = ?').get(cls.campus_id) : null;
     res.json({
       id: cls.id, title: cls.title, description: cls.description, campus_id: cls.campus_id, campus: ca ? ca.short_name || ca.name : '', archived: Boolean(cls.archived),
-      can_manage: staff, today: classToday(db, cls, now), steps: steps(cls.id, { all: staff }).map((s) => stepView(s, staff)),
-      managers: staff ? db.prepare(`SELECT u.id, u.role, p.first_name, p.last_name, p.nickname FROM class_managers m JOIN users u ON u.id = m.user_id LEFT JOIN people p ON p.id = u.person_id WHERE m.class_id = ? ORDER BY p.last_name`).all(cls.id).map((u) => ({ id: u.id, name: u.first_name ? nameOf(u) : `Account ${u.id}`, role: u.role })) : undefined,
+      can_manage: staff, can_finish: staff && staffRole(req.user), can_archive: staff && (staffRole(req.user) || isManager(req.user, cls.id)), today: classToday(db, cls, now), steps: steps(cls.id, { all: staff }).map((s) => stepView(s, staff)),
+      managers: staff ? db.prepare(`SELECT u.id, u.role, p.first_name, p.last_name, p.nickname FROM class_managers m JOIN users u ON u.id = m.user_id LEFT JOIN people p ON p.id = u.person_id WHERE m.class_id = ? ORDER BY p.last_name`).all(cls.id).map((u) => ({ id: u.id, name: u.first_name ? nameOf(u) : `Account ${u.id}` })) : undefined,
     });
   });
 
-  r.patch('/classes/:id', requireRole('staff'), (req, res) => {
+  r.patch('/classes/:id', requireCourses, (req, res) => {
     const c = staffClass(req);
     const f = classFields(req, req.body || {}, c);
     db.prepare("UPDATE classes SET title = ?, description = ?, campus_id = ?, updated_at = datetime('now') WHERE id = ?").run(f.title, f.description, f.campus_id, c.id);
@@ -181,8 +194,10 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     res.json({ ok: true });
   });
 
-  r.post('/classes/:id/archive', requireRole('staff'), (req, res) => {
+  r.post('/classes/:id/archive', requireCourses, (req, res) => {
     const c = staffClass(req);
+    // Switch holders (not staff) may archive only a course they manage, e.g. one they made.
+    if (!staffRole(req.user) && !isManager(req.user, c.id)) throw forbidden();
     const archived = req.body?.archived === false ? 0 : 1;
     db.prepare("UPDATE classes SET archived = ?, updated_at = datetime('now') WHERE id = ?").run(archived, c.id);
     audit(db, req, 'class.archive', { id: c.id, archived: Boolean(archived) });
@@ -229,7 +244,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   };
   const COLS = ['kind', 'title', 'body', 'starts_on', 'video_id', 'video_sec', 'video_title', 'questions', 'makeup_video_id', 'makeup_video_sec', 'makeup_video_title', 'makeup_questions'];
 
-  r.post('/classes/:id/steps', requireRole('staff'), async (req, res) => {
+  r.post('/classes/:id/steps', requireCourses, async (req, res) => {
     const c = staffClass(req);
     const f = await stepFields(req.body || {});
     const sort = (db.prepare('SELECT MAX(sort) m FROM class_steps WHERE class_id = ?').get(c.id).m ?? -1) + 1;
@@ -238,7 +253,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     res.status(201).json({ id });
   });
 
-  r.patch('/classes/:id/steps/:stepId', requireRole('staff'), async (req, res) => {
+  r.patch('/classes/:id/steps/:stepId', requireCourses, async (req, res) => {
     const c = staffClass(req);
     const s = loadStep(c, req.params.stepId);
     const f = await stepFields(req.body || {}, s);
@@ -248,7 +263,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   });
 
   // A step nobody has done anything in is deleted; one with history is archived (it stays in the records).
-  r.delete('/classes/:id/steps/:stepId', requireRole('staff'), (req, res) => {
+  r.delete('/classes/:id/steps/:stepId', requireCourses, (req, res) => {
     const c = staffClass(req);
     const s = loadStep(c, req.params.stepId);
     const used = db.prepare('SELECT 1 FROM class_progress WHERE step_id = ?').get(s.id);
@@ -258,7 +273,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     res.json({ ok: true, archived: Boolean(used) });
   });
 
-  r.post('/classes/:id/steps/reorder', requireRole('staff'), (req, res) => {
+  r.post('/classes/:id/steps/reorder', requireCourses, (req, res) => {
     const c = staffClass(req);
     const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number);
     const have = steps(c.id, { all: true }).map((s) => s.id);
@@ -269,7 +284,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   });
 
   // ---------------------------------------------------------------- the hub: managers
-  r.post('/classes/:id/managers', requireRole('staff'), (req, res) => {
+  r.post('/classes/:id/managers', requireCourses, (req, res) => {
     const c = staffClass(req);
     const u = db.prepare('SELECT u.id, p.campus_id FROM users u JOIN people p ON p.id = u.person_id WHERE u.id = ? AND u.active = 1').get(int(req.body?.user_id, 'Account'));
     if (!u || !canCampus(req.user, u.campus_id)) throw bad('Choose someone from the list.');
@@ -277,7 +292,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     audit(db, req, 'class.manager.add', { class: c.id, user: u.id });
     res.status(201).json({ ok: true });
   });
-  r.delete('/classes/:id/managers/:userId', requireRole('staff'), (req, res) => {
+  r.delete('/classes/:id/managers/:userId', requireCourses, (req, res) => {
     const c = staffClass(req);
     const uid = int(req.params.userId);
     if (db.prepare('DELETE FROM class_managers WHERE class_id = ? AND user_id = ?').run(c.id, uid).changes) audit(db, req, 'class.manager.remove', { class: c.id, user: uid });
@@ -285,7 +300,25 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   });
 
   // ---------------------------------------------------------------- the hub: people
-  r.post('/classes/:id/enrol', requireRole('staff'), (req, res) => {
+  // Who could be added: active people at the course's campus (or with no campus), by name. Staff get names, email and
+  // photo; anyone else (a switch holder) gets names and photo only, from 3 letters, 10 at most, and a search limit.
+  r.get('/classes/:id/candidates', requireCourses, (req, res) => {
+    const c = staffClass(req);
+    const full = staffRole(req.user);
+    const q = str(req.query.q, 60).toLowerCase();
+    if (q.length < (full ? 2 : 3)) return res.json({ rows: [] });
+    if (!full && !finderLimit(req.user.id)) throw new HttpError(429, 'That’s a lot of searches. Please wait a little and try again.');
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const cf = c.campus_id == null ? { sql: '1 = 1', args: [] } : { sql: '(p.campus_id = ? OR p.campus_id IS NULL)', args: [c.campus_id] };
+    const reach = db.prepare(`SELECT p.id, p.first_name, p.last_name, p.nickname, p.photo, p.campus_id${full ? ', p.email' : ''} FROM people p
+      WHERE p.archived = 0 AND ${cf.sql}
+        AND (lower(p.first_name || ' ' || p.last_name) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.nickname, '') || ' ' || p.last_name) LIKE ? ESCAPE '\\')
+        AND p.id NOT IN (SELECT person_id FROM class_enrolments WHERE class_id = ? AND removed_at IS NULL)
+      ORDER BY p.last_name, p.first_name LIMIT 60`).all(...cf.args, like, like, c.id);
+    res.json({ rows: reach.filter((p) => canCampus(req.user, p.campus_id)).slice(0, full ? 25 : 10).map(({ campus_id: _c, ...p }) => p) });
+  });
+
+  r.post('/classes/:id/enrol', requireCourses, (req, res) => {
     const c = staffClass(req);
     if (c.archived) throw bad(`This ${W().oneLc} is archived. Bring it back before adding people.`);
     const ids = [...new Set((Array.isArray(req.body?.person_ids) ? req.body.person_ids : []).map(Number))];
@@ -296,6 +329,10 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
       if (!canCampus(req.user, p.campus_id)) throw forbidden();
       return p;
     });
+    if (!staffRole(req.user)) {
+      const today = db.prepare("SELECT COUNT(*) n FROM class_enrolments WHERE enrolled_by = ? AND enrolled_at > datetime('now', '-1 day')").get(req.user.id).n;
+      if (today + ids.length > ENROLS_PER_DAY) throw new HttpError(429, 'You’ve added a lot of people today. Please try again tomorrow, or ask the church office to help.');
+    }
     let added = 0;
     tx(db, () => {
       for (const p of people) {
@@ -308,7 +345,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     res.json({ added, already: ids.length - added });
   });
 
-  r.delete('/classes/:id/enrolments/:personId', requireRole('staff'), (req, res) => {
+  r.delete('/classes/:id/enrolments/:personId', requireCourses, (req, res) => {
     const c = staffClass(req);
     const pid = int(req.params.personId);
     const done = db.prepare("UPDATE class_enrolments SET removed_at = datetime('now') WHERE class_id = ? AND person_id = ? AND removed_at IS NULL").run(c.id, pid).changes;
@@ -328,7 +365,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const done = db.prepare('SELECT * FROM class_completions WHERE class_id = ? AND revoked_at IS NULL').all(cls.id);
     res.json({
       class: { id: cls.id, title: cls.title, archived: Boolean(cls.archived) },
-      can_manage: staff,
+      can_manage: staff, can_finish: staff && staffRole(req.user),
       steps: list.map((s) => ({ id: s.id, kind: s.kind, title: s.title, starts_on: s.starts_on, has_makeup: s.kind === 'session' && hasMakeup(s) })),
       people: people.map((p) => {
         const c = done.find((k) => k.person_id === p.person_id);
@@ -337,7 +374,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
           steps: Object.fromEntries(progress.filter((g) => g.enrolment_id === p.enrolment_id && list.some((s) => s.id === g.step_id)).map((g) => [g.step_id, {
             state: g.state, method: g.method, score: g.score, attempts: g.attempts, watched: Boolean(g.watched), passed: Boolean(g.passed),
           }])),
-          completion: c ? { id: c.id, completed_at: c.completed_at, method: c.method, ...(staff ? { note: c.note } : {}) } : null,
+          completion: c ? { id: c.id, completed_at: c.completed_at, method: c.method, ...(staff && staffRole(req.user) ? { note: c.note } : {}) } : null,
         };
       }),
     });

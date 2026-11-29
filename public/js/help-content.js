@@ -188,14 +188,15 @@ function courseSections() {
   return [
     {
       id: 'courses', title: `Run ${aCourse()}`, min: 'staff', flag: 'courses',
-      intro: `For staff, and for anyone staff named as a manager of a ${courseLc()}. A ${courseLc()} is a list of steps: a session you attend, a video, a quiz.`,
+      intro: `For staff, for anyone an admin gave the ${courseLc()} managers switch, and for anyone named as a manager of one ${courseLc()}. A ${courseLc()} is a list of steps: a session you attend, a video, a quiz.`,
       hub: [
         html`Open ${b(courses())} from the menu (in ${b('More')} on a phone).`,
-        html`Staff: tap ${b(`New ${courseLc()}`)}, name it, then open the ${b('Steps')} tab and add sessions, videos and quizzes. Add the make-up recording and test to a session so anyone who misses it can catch up.`,
-        html`Staff: on the ${b('People')} tab, tap ${b('Add a person')}. On ${b('Managers')}, name anyone who should take attendance. They see only their own ${coursesLc()}.`,
+        html`Staff and ${courseLc()} managers (the switch): tap ${b(`New ${courseLc()}`)}, name it, then open the ${b('Steps')} tab and add sessions, videos and quizzes. Add the make-up recording and test to a session so anyone who misses it can catch up.`,
+        html`Staff and ${courseLc()} managers: on the ${b('People')} tab, tap ${b('Add a person')} (search by name). On ${b('Managers')}, name a helper who should take attendance for just this ${courseLc()}. They see only their own ${coursesLc()}.`,
         html`At a session, open the ${b('Roster')} tab and tap the session under ${b('Take attendance')}. Tap ${b('Here')} or ${b('Absent')} for each person (or ${b('Mark everyone here')}), then tap ${b('Save attendance')}.`,
         html`Someone marked ${b('Absent')} is told their make-up is ready. Their progress shows on the roster.`,
-        html`Finished it another way? Staff can tap ${b('Mark finished')} and say why. ${b('Undo')} puts it back.`,
+        html`Finished it another way? Staff can tap ${b('Mark finished')} and say why. ${b('Undo')} puts it back. Archiving is for staff, or whoever manages that ${courseLc()}.`,
+        html`Want to look after ${coursesLc()} but can’t see ${courses()} in the menu? Ask an admin to give your account the ${b(`${courseLc()} managers`)} switch.`,
       ],
       note: `Removing a person or archiving a ${courseLc()} keeps every record. Videos should be uploaded to YouTube as Unlisted.`,
     },

@@ -127,25 +127,26 @@ Recording never makes a check-in or check-out fail or roll back: an oversized ev
 | `POST /people/:id/merge` | Moves more records to the kept person; see [database.md](database.md#merging-people). |
 
 ### Courses, a.k.a. classes (`routes/classes.js`)
-All writes need `x-mb: 1`. "Staff" = staff or admin whose campuses include the class's campus; a church-wide class
+All writes need `x-mb: 1`. "Staff" = staff or admin, or an account with the **Course managers switch** (`users.courses`, `requireCourses`), whose campuses include the class's campus; a church-wide class
 (no campus) needs staff with no campus limit (403 otherwise; a class at another campus is 404). "Manager" = an account
 staff named for that class. Anyone else gets 404 for a class they don't run. Audited actions: `class.create`, `.update`,
 `.archive`, `.step.add`, `.step.update`, `.step.remove`, `.step.reorder`, `.manager.add`, `.manager.remove`, `.enrol`,
-`.unenrol`, `.attendance` (with the account that marked), `.complete_manual`, `.revoke`, `.quiz` (score only, never answers) and `.complete` (finished by steps). Progress pings are **not** audited (too many).
+`.unenrol`, `.attendance` (with the account that marked), `.complete_manual`, `.revoke`, `user.courses` (grant or removal of the switch), `.quiz` (score only, never answers) and `.complete` (finished by steps). Progress pings are **not** audited (too many).
 The church's word for a class is settings `course_label` / `course_label_plural` (admin `PATCH /settings`; blank restores the default; `<`, `>` and control characters are removed; 30 letters at most). `GET /settings` and the public `GET /app/config` return both. Messages in this section say "course" (or the church's word) where they used to say "class": e.g. “That course wasn’t found.” The route paths do not change. `GET /search` adds a `courses` group, only for staff who run a course and managers of it. `POST /people/:id/merge` moves a duplicate's course enrolments, progress and finished records to the kept person.
 
 | Route | Guard | Notes |
 |---|---|---|
 | `GET /classes` | volunteer+ | Classes the account runs (staff) or manages; counts only. Empty for everyone else. |
-| `GET /classes/manager-options?q=` | staff | Names (`id`, `name`, `role`) of active accounts linked to a person, 2+ letters, at campuses the caller can reach. |
-| `POST /classes`, `PATCH /classes/:id`, `POST /classes/:id/archive` | staff | `{title, description, campus_id}`; archive takes `{archived}`. Limited staff can't make church-wide classes (403). |
+| `GET /classes/manager-options?q=` | staff or Course managers switch | Names only (`id`, `name`; no role) of active accounts linked to a person, at campuses the caller can reach. 2+ letters for staff; 3+ and 60 searches an hour for a switch holder (429). |
+| `GET /classes/:id/candidates?q=` | staff or switch, at that course's campus | `{rows}` of people who could be enrolled: staff get id, names, photo, email (25); a switch holder gets names and photo only (10), 3+ letters, 60 an hour (shared with the group finder; 429). |
+| `POST /classes`, `PATCH /classes/:id`, `POST /classes/:id/archive` | staff or switch (archive: staff, or a switch holder who manages that course) | `{title, description, campus_id}`; archive takes `{archived}`. Limited staff can't make church-wide classes (403). |
 | `GET /classes/:id` | staff or manager | Staff: every step including `questions[].correct` and video links. Manager: step titles, dates and `has_makeup` only (no answers, no links). |
 | `POST /classes/:id/steps`, `PATCH .../steps/:stepId`, `DELETE .../steps/:stepId`, `POST .../steps/reorder` | staff | Step `{kind, title, body, starts_on, video, makeup_video, questions, makeup_questions}`. YouTube links are checked with YouTube (a real video, not live) and the id and length are stored (`video_id`, `video_sec`). A quiz needs 1 to 30 questions of 2 to 6 answers each with at least one right. Delete retires a step that has progress. Reorder needs every step id. |
 | `POST /classes/:id/managers`, `DELETE /classes/:id/managers/:userId` | staff | Only staff name managers. |
-| `POST /classes/:id/enrol` `{person_ids}`, `DELETE /classes/:id/enrolments/:personId` | staff | Up to 100; each person must be at a campus the caller can reach (403). Archived class: 400. Un-enrolling is soft. |
+| `POST /classes/:id/enrol` `{person_ids}`, `DELETE /classes/:id/enrolments/:personId` | staff or switch | Up to 100 (a switch holder: 30 new people per rolling day, 429); each person must be at a campus the caller can reach (403). Archived class: 400. Un-enrolling is soft. |
 | `GET /classes/:id/roster` | staff or manager | People × steps: `state`, `method`, `score`, `attempts`; the completion (with `note` for staff only). Never answers. |
 | `POST /classes/:id/steps/:stepId/attendance` `{person_ids, present: true, false or null}` | staff or manager | Session steps only; everyone must be enrolled (400). `null` clears. Absent: one "make-up is ready" notice per person per step. Can complete the class. |
-| `POST /classes/:id/complete` `{person_id, note}`, `POST /classes/:id/completions/:cid/revoke` | staff | The note is required. Revoking is soft. |
+| `POST /classes/:id/complete` `{person_id, note}`, `POST /classes/:id/completions/:cid/revoke` | staff role only (not the switch) | The note is required. Revoking is soft. |
 | `GET /me/classes`, `GET /me/classes/:id` | volunteer+, account linked to a person | Own enrolments and step states, never anyone else's. Unlinked: 409. Not enrolled: 404. |
 | `GET /me/classes/:id/steps/:stepId` | the enrolled person | The video id and questions (without `correct`; `multi` says "choose all that apply") appear **only when the step is open**: always for a video or quiz step, and for a session only once a make-up is open (marked absent, or the session date has passed by the church's clock without being marked here). |
 | `POST /me/classes/:id/steps/:stepId/progress` `{position, duration, ended}` | the enrolled person | Refused (404/409) for another class's step, a retired step, an archived class, a removed enrolment or a closed make-up. The video's length is the one stored from YouTube; if YouTube didn't give one, the player's `duration` (20 s to 6 h) is used and never lowered. Credit moves at most twice real time plus 10 s per ping; watched at 90%, or `ended` near the end after about half was really watched. |

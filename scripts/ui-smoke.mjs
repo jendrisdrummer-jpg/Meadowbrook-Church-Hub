@@ -45,7 +45,7 @@ const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/grou
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
-  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church']];
+  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church']];
 // The sidebar each role should see, in order (the demo admin has the announce flag). Rules: min role per item, Giving needs the Finance flag, Announcements the announce flag.
 const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
 const NAV_WANT = {
@@ -53,6 +53,8 @@ const NAV_WANT = {
   finance: [...EVERYDAY, 'Groups', 'Services', 'Giving'],
   // A volunteer-level account with the Bible studies coordinator switch: the page, and nothing else extra.
   coordinator: [...EVERYDAY, 'Groups', 'Bible studies', 'Services'],
+  // A volunteer-level account with the Course managers switch (North only; created by the demo seed): the Courses page, and nothing else extra.
+  coursemgr: [...EVERYDAY, 'Groups', 'Courses', 'Services'],
   leader: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
   staff: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
   admin: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Kids Check-in', 'Check-in iPads'],
@@ -220,6 +222,16 @@ async function main() {
             await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-studies-card.png`), fullPage: true });
           }
           results.push({ area: 'hub', page: '/studies (tiles, tabs, a study, the person card)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-studies-list.png` });
+        }
+        // A course with nine steps: the finish column sits after Name, so "Mark finished" is in view without scrolling sideways.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/classes/2/roster`);
+          await page.waitForSelector('[data-finish]', { timeout: 4000 }).catch(() => problems.push('The roster with nine steps showed no Mark finished button'));
+          const right = await page.evaluate(() => { const b = document.querySelector('[data-finish]'); return b ? Math.round(b.getBoundingClientRect().right) : -1; });
+          if (right < 0 || right > viewport.width) problems.push(`Mark finished is off screen on the nine-step roster (right edge ${right}px of ${viewport.width}px)`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-roster-wide.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/classes/2/roster (nine steps, finish column in view)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-roster-wide.png` });
         }
         // The forms editor's Save lives in the page header; once it silently did nothing. Click it for real.
         if (who === 'admin' && only !== 'app') {

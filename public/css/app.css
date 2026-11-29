@@ -1400,6 +1400,8 @@ fieldset.field > legend { padding: 0; font-weight: 600; margin-bottom: 6px; }
 .tabs a { display: inline-flex; align-items: center; padding: 10px 14px; min-height: 42px; font-weight: 550; color: var(--text-2); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; text-decoration: none; }
 .tabs a:hover { color: var(--text); }
 .tabs a.on { color: var(--text); font-weight: 650; border-bottom-color: var(--accent); }
+/* A course page has five tabs: on a phone they wrap rather than hide "Details" off the edge. */
+.tabs.wrap { flex-wrap: wrap; overflow-x: visible; }
 .step-row, .att-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .step-row:last-of-type, .att-row:last-child { border-bottom: 0; }
 .step-row .grow, .att-row .grow { flex: 1; min-width: 0; }

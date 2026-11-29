@@ -1212,6 +1212,9 @@ const MIGRATIONS = [
     revoked_by INTEGER REFERENCES users(id) ON DELETE SET NULL
   );
   CREATE INDEX class_completions_person ON class_completions (person_id, class_id);
+  -- users.courses: the "Course managers" switch. An account with it (whatever its role) can run courses at its
+  -- campuses: create, edit, enrol and take attendance. Like attendance, it is campus-scoped.
+  ALTER TABLE users ADD COLUMN courses INTEGER NOT NULL DEFAULT 0;
   `,
 ];
 

@@ -158,8 +158,8 @@ async function boot() {
   }
   [state.campuses, state.settings] = await Promise.all([get('/campuses'), get('/settings')]);
   setCourseLabels(state.settings);
-  // Below staff, the Courses page is only for people named as a manager of one.
-  if (!can('staff')) state.managesClasses = (await get('/classes').catch(() => [])).length > 0;
+  // Below staff, the Courses page is for accounts with the Course managers switch (in /me), and for people named as a manager of one (asked once here).
+  if (!can('staff') && !state.me.courses) state.managesClasses = (await get('/classes').catch(() => [])).length > 0;
   const saved = Number(localStorage.getItem('mb.campus')) || null;
   state.campusId = visibleCampuses().some((c) => c.id === saved) ? saved : (visibleCampuses().length === 1 ? visibleCampuses()[0].id : null);
   $('[data-church]').textContent = state.settings.church_name;
@@ -260,7 +260,7 @@ document.addEventListener('click', (e) => {
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
 const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...HELP_LINKS.filter((n) => can(n.min))];
 const courseNav = (n) => (n.classes ? { ...n, label: courses() } : n);
-const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff')) && (!n.classes || can('staff') || state.managesClasses)) })).filter((g) => g.items.length);
+const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff')) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)) })).filter((g) => g.items.length);
 
 // Settings → Church changed what a course is called: redraw the menu with the new word.
 export function refreshCourseLabels() { setCourseLabels(state.settings); drawChrome(); }
@@ -389,7 +389,7 @@ document.addEventListener('click', (e) => {
 
 // Pages whose forms must not open by URL for people the server would refuse anyway (the server guards
 // hold; this just shows the normal refusal instead of a form or an error).
-const PAGE_RULES = { studies: (me) => me.studies || can('staff'), 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, announcements: (me) => me.announce || can('admin'), classes: () => can('staff') || state.managesClasses };
+const PAGE_RULES = { studies: (me) => me.studies || can('staff'), 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
 
 let renderSeq = 0;
 async function route() {

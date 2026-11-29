@@ -2,7 +2,7 @@
 // people and see how everyone is getting on. Managers (named by staff) get the roster and attendance only.
 // What the church calls them comes from Settings → Church (labels.js); routes and tables keep "class".
 import { get, post, patch, del, html, mount, icon, options, toast, toastAction, fail, confirm, dialog, formData, fmtDate, pickPerson, displayName, debounce } from '../lib.js';
-import { state, setTitle, go, visibleCampuses } from '../app.js';
+import { state, setTitle, go, can, visibleCampuses } from '../app.js';
 import { course, courses, courseLc, coursesLc, aCourse } from '../labels.js';
 
 const KIND = { session: 'Session', video: 'Video', quiz: 'Quiz' };
@@ -60,7 +60,7 @@ async function classPage(el, id, tab, stepId) {
   if (!tabs.some(([k]) => k === tab) && tab !== 'attendance') tab = 'roster';
   setTitle(c.title, html`<a class="btn ghost" href="#/classes">All ${coursesLc()}</a>`);
   const frame = (inner) => html`${c.archived ? html`<div class="alert">This ${courseLc()} is archived. People keep their records; nothing new can be added.</div>` : ''}
-    <div class="tabs">${tabs.map(([k, label]) => html`<a class="${tab === k ? 'on' : ''}" href="#/classes/${id}/${k}" style="text-decoration:none">${label}</a>`)}</div>${inner}`;
+    <div class="tabs wrap">${tabs.map(([k, label]) => html`<a class="${tab === k ? 'on' : ''}" href="#/classes/${id}/${k}" style="text-decoration:none">${label}</a>`)}</div>${inner}`;
   const redraw = () => classPage(el, id, tab, stepId);
   if (tab === 'attendance') return attendance(el, c, stepId, frame);
   if (tab === 'steps') return stepsTab(el, c, frame, redraw);
@@ -89,12 +89,12 @@ async function rosterTab(el, c, frame, redraw) {
   // On a phone the table's headings are hidden (stack-sm), so each step is named on its own cell (data-label) and attendance has its own row of buttons.
   const take = sessions.length && r.people.length ? html`<div class="card stack"><b>Take attendance</b>
       <div class="row">${sessions.map((s) => html`<a class="btn" href="#/classes/${c.id}/attendance/${s.id}">${icon('check')} ${s.title}${when(s) ? html` <span class="muted small">${when(s)}</span>` : ''}</a>`)}</div></div>` : '';
-  const body = r.people.length ? html`${take}<div class="card table-scroll"><table class="list class-roster stack-sm"><thead><tr><th scope="col">Name</th>
-      ${r.steps.map((s) => html`<th scope="col">${s.title}<br><span class="muted small" style="text-transform:none;letter-spacing:0">${KIND[s.kind]}${when(s) ? ` · ${when(s)}` : ''}</span></th>`)}
-      <th scope="col">${course()}</th></tr></thead>
-    <tbody>${r.people.map((p) => html`<tr><td><b>${p.name}</b></td>${r.steps.map((s) => html`<td data-label="${s.title}">${cell(s, p.steps[s.id])}</td>`)}
-      <td>${p.completion ? html`<span class="pill good">${icon('check')} Finished</span>${r.can_manage ? html` <button class="btn small ghost" data-undo="${p.completion.id}" data-name="${p.name}">Undo</button>` : ''}`
-        : r.can_manage ? html`<button class="btn small ghost" style="white-space:nowrap" data-finish="${p.person_id}" data-name="${p.name}">Mark finished</button>` : html`<span class="muted small">Not yet</span>`}</td></tr>`)}</tbody></table></div>
+  const body = r.people.length ? html`${take}<div class="card table-scroll"><table class="list class-roster stack-sm"><thead><tr><th scope="col">Name</th><th scope="col">${course()}</th>
+      ${r.steps.map((s) => html`<th scope="col">${s.title}<br><span class="muted small" style="text-transform:none;letter-spacing:0">${KIND[s.kind]}${when(s) ? ` · ${when(s)}` : ''}</span></th>`)}</tr></thead>
+    <tbody>${r.people.map((p) => html`<tr><td><b>${p.name}</b></td>
+      <td>${p.completion ? html`<span class="pill good">${icon('check')} Finished</span>${r.can_finish ? html` <button class="btn small ghost" data-undo="${p.completion.id}" data-name="${p.name}">Undo</button>` : ''}`
+        : r.can_finish ? html`<button class="btn small ghost" style="white-space:nowrap" data-finish="${p.person_id}" data-name="${p.name}">Mark finished</button>` : html`<span class="muted small">Not yet</span>`}</td>
+      ${r.steps.map((s) => html`<td data-label="${s.title}">${cell(s, p.steps[s.id])}</td>`)}</tr>`)}</tbody></table></div>
     <p class="muted small">Scores and attendance are shown to staff and this ${courseLc()}’s managers only.</p>`
     : html`<div class="card empty">${r.can_manage ? `No one is in this ${courseLc()} yet. Add people on the People tab.` : `No one has been added to this ${courseLc()} yet.`}</div>`;
   mount(el, frame(body));
@@ -269,13 +269,13 @@ function stepDialog(c, kind, s) {
 async function peopleTab(el, c, frame, redraw) {
   const r = await get(`/classes/${c.id}/roster`);
   mount(el, frame(html`<div class="card stack"><div class="row"><b>${r.people.length} ${r.people.length === 1 ? 'person' : 'people'}</b><span class="spacer"></span><button class="btn primary" data-add>${icon('plus')} Add a person</button></div>
-    ${r.people.length ? html`<table class="list pair"><tbody>${r.people.map((p) => html`<tr><td><a href="#/people/${p.person_id}"><b>${p.name}</b></a>${p.completion ? html`<br><span class="muted small">Finished ${fmtDate(p.completion.completed_at)}</span>` : ''}</td>
+    ${r.people.length ? html`<table class="list pair"><tbody>${r.people.map((p) => html`<tr><td>${can('leader') ? html`<a href="#/people/${p.person_id}"><b>${p.name}</b></a>` : html`<b>${p.name}</b>`}${p.completion ? html`<br><span class="muted small">Finished ${fmtDate(p.completion.completed_at)}</span>` : ''}</td>
       <td style="text-align:right"><button class="btn small ghost" data-remove="${p.person_id}" data-name="${p.name}">Remove</button></td></tr>`)}</tbody></table>` : html`<p class="muted" style="margin:0">No one yet. Search for people to add them.</p>`}
-    <p class="muted small" style="margin:0">Only staff add people. Removing someone keeps their record.</p></div>`));
+    <p class="muted small" style="margin:0">Staff and ${courseLc()} managers add people. Removing someone keeps their record.</p></div>`));
   el.onclick = async (e) => {
     try {
       if (e.target.closest('[data-add]')) {
-        const p = await pickPerson(`Add a person to this ${courseLc()}`);
+        const p = await pickPerson(`Add a person to this ${courseLc()}`, { endpoint: `/classes/${c.id}/candidates` }); // names (and email for staff) only; limits below staff
         if (p) { const out = await post(`/classes/${c.id}/enrol`, { person_ids: [p.id] }); toast(out.added ? `${displayName(p)} was added.` : `${displayName(p)} is already in this ${courseLc()}.`); redraw(); }
       }
       const rm = e.target.closest('[data-remove]');
@@ -293,7 +293,7 @@ async function peopleTab(el, c, frame, redraw) {
 function managersTab(el, c, frame, redraw) {
   mount(el, frame(html`<div class="card stack"><div class="row"><b>${course()} managers</b><span class="spacer"></span><button class="btn primary" data-add>${icon('plus')} Add a manager</button></div>
     <p class="muted small" style="margin:0">A manager (for example a group leader) can see this ${courseLc()}’s roster and scores and take attendance. They can’t add people or see any other ${courseLc()}.</p>
-    ${c.managers.length ? html`<table class="list pair"><tbody>${c.managers.map((m) => html`<tr><td><b>${m.name}</b><br><span class="muted small">${m.role}</span></td><td style="text-align:right"><button class="btn small ghost" data-remove="${m.id}" data-name="${m.name}">Remove</button></td></tr>`)}</tbody></table>`
+    ${c.managers.length ? html`<table class="list pair"><tbody>${c.managers.map((m) => html`<tr><td><b>${m.name}</b></td><td style="text-align:right"><button class="btn small ghost" data-remove="${m.id}" data-name="${m.name}">Remove</button></td></tr>`)}</tbody></table>`
       : html`<p class="muted" style="margin:0">No managers yet.</p>`}</div>`));
   el.onclick = async (e) => {
     try {
@@ -308,7 +308,7 @@ function managersTab(el, c, frame, redraw) {
             const run = debounce(async (q) => {
               if (q.trim().length < 2) return;
               rows = await get(`/classes/manager-options?q=${encodeURIComponent(q)}`);
-              mount(list, rows.length ? rows.map((u, i) => html`<button type="button" data-i="${i}"><span>${u.name}<br><small class="muted">${u.role}</small></span></button>`) : html`<div class="muted small">No one with an account was found.</div>`);
+              mount(list, rows.length ? rows.map((u, i) => html`<button type="button" data-i="${i}"><span>${u.name}</span></button>`) : html`<div class="muted small">No one with an account was found.</div>`);
             });
             d.querySelector('[data-q]').addEventListener('input', (ev) => run(ev.target.value));
             list.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-i]'); if (b) { chosen = rows[b.dataset.i]; close(chosen); } });
@@ -326,8 +326,8 @@ function managersTab(el, c, frame, redraw) {
 function detailsTab(el, c, frame, redraw) {
   mount(el, frame(html`<div class="card stack"><div><b>${c.title}</b><br><span class="muted">${c.campus || 'All campuses'}</span></div>${c.description ? html`<p style="margin:0;white-space:pre-line">${c.description}</p>` : ''}
     <div class="row"><button class="btn" data-edit>${icon('edit')} Change name or campus</button>
-      <button class="btn ${c.archived ? '' : 'danger'}" data-archive>${c.archived ? `Bring this ${courseLc()} back` : `Archive this ${courseLc()}`}</button></div>
-    <p class="muted small" style="margin:0">Archiving hides the ${courseLc()} from people but keeps every record.</p></div>`));
+      ${c.can_archive ? html`<button class="btn ${c.archived ? '' : 'danger'}" data-archive>${c.archived ? `Bring this ${courseLc()} back` : `Archive this ${courseLc()}`}</button>` : ''}</div>
+    <p class="muted small" style="margin:0">${c.can_archive ? `Archiving hides the ${courseLc()} from people but keeps every record.` : `Staff, or a manager of this ${courseLc()}, can archive it.`}</p></div>`));
   el.onclick = async (e) => {
     try {
       if (e.target.closest('[data-edit]') && await editClass(c)) redraw();
