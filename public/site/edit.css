@@ -1,0 +1,20 @@
+/* The editor's outlines inside the canvas frame. Only the editor's frame loads this file; the public site never does.
+   Every outline is a white ring inside a blue one, so it shows on a light, a dark or a brand-coloured section alike.
+   The editor shrinks the frame to fit and says by how much (--se-scale), so rings and labels are sized to stay the same
+   on screen whatever the scale. */
+html { --se-scale: 1; }
+body.editing [data-sid] { position: relative; cursor: pointer; }
+body.editing [data-bid] { position: relative; cursor: pointer; border-radius: 6px; }
+body.editing [data-sid]:hover { box-shadow: inset 0 0 0 calc(2px / var(--se-scale)) #fff, inset 0 0 0 calc(4px / var(--se-scale)) rgba(26, 86, 196, 0.7); }
+body.editing [data-bid]:hover { box-shadow: 0 0 0 calc(2px / var(--se-scale)) #fff, 0 0 0 calc(4px / var(--se-scale)) rgba(26, 86, 196, 0.7); }
+body.editing [data-sid].is-selected { box-shadow: inset 0 0 0 calc(3px / var(--se-scale)) #fff, inset 0 0 0 calc(6px / var(--se-scale)) #1a56c4; }
+body.editing [data-bid].is-selected { box-shadow: 0 0 0 calc(3px / var(--se-scale)) #fff, 0 0 0 calc(6px / var(--se-scale)) #1a56c4; z-index: 2; }
+/* The name tag: a block's sits above it (never over its words); a section's sits in its top corner. */
+body.editing [data-sid].is-selected::before, body.editing [data-bid].is-selected::before {
+  content: attr(data-label); position: absolute; z-index: 5; background: #1a56c4; color: #fff; white-space: nowrap; pointer-events: none;
+  font: 600 calc(12px / var(--se-scale)) / 1 system-ui, sans-serif; padding: calc(5px / var(--se-scale)) calc(8px / var(--se-scale)); border-radius: calc(6px / var(--se-scale));
+  box-shadow: 0 0 0 calc(2px / var(--se-scale)) #fff; max-width: 90%; overflow: hidden; text-overflow: ellipsis;
+}
+body.editing [data-sid].is-selected::before { left: calc(8px / var(--se-scale)); top: calc(8px / var(--se-scale)); }
+body.editing [data-bid].is-selected::before { left: 0; bottom: 100%; margin-bottom: calc(8px / var(--se-scale)); }
+body.editing .sec-in:empty::after { content: "This section is empty. Add a block from the panel."; display: block; padding: 28px; text-align: center; color: var(--c-muted); border: 2px dashed var(--c-line); border-radius: 12px; }

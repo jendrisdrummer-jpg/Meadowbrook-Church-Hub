@@ -104,6 +104,8 @@ export function cleanLink(v) {
 // An address on another website (opens in a new tab); site paths, anchors, mail and phone stay put.
 export const isExternal = (link) => /^https:\/\//i.test(link);
 
+// What the server will name a picture (never the client's file name).
+export const ASSET_NAME = /^[a-z0-9-]{1,80}$/;
 export const isId = (s) => typeof s === 'string' && /^[a-z0-9]{6,12}$/.test(s);
 export const isSlug = (s) => typeof s === 'string' && s.length <= LIMITS.slug && /^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)?$/.test(s);
 // First path segments the site must never use (they belong to the Hub or to the site machinery).
@@ -117,7 +119,7 @@ export const slugProblem = (slug) => {
 export const slugify = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 
 // Ids are assigned here when missing, invalid or repeated, so a saved page always has unique ones.
-function freshId(used) {
+export function freshId(used) {
   for (let n = used.size; ; n++) {
     const id = `z${n.toString(36).padStart(5, '0')}`;
     if (!used.has(id)) return id;
@@ -171,11 +173,14 @@ export const countBlocks = (blocks) => blocks.reduce((n, b) => n + 1 + (b.type =
 
 // cleanDoc(doc, ctx) → { doc, problems }. Unknown types, props and styles are dropped, enums checked,
 // strings cut, links filtered, limits enforced. ctx: { assets: [names], campuses: [ids] } says what exists.
+// The editor (which can't know what exists) passes { keepAssetNames: true }: a well-formed picture name is kept and
+// the server, which can check, decides. Without it (the server) an unknown name is dropped.
 export function cleanDoc(input, ctx = {}) {
   const problems = [];
   const note = (m) => { if (!problems.includes(m) && problems.length < 20) problems.push(m); };
   if (!input || typeof input !== 'object' || Array.isArray(input)) { note('That page wasn’t in a form we could read.'); return { doc: blankDoc(), problems }; }
   const assets = new Set(ctx.assets || []);
+  const knownAsset = (a) => assets.has(a) || (ctx.keepAssetNames === true && ASSET_NAME.test(a));
   const used = new Set();
   const take = (id) => {
     if (isId(id) && !used.has(id)) { used.add(id); return id; }
@@ -196,7 +201,7 @@ export function cleanDoc(input, ctx = {}) {
       if (kind.k === 'text') props[name] = cleanText(v, kind.max);
       else if (kind.k === 'rich') props[name] = cleanRich(v, note);
       else if (kind.k === 'link') { props[name] = cleanLink(v); if (v && !props[name]) note('A link that isn’t allowed was removed.'); }
-      else if (kind.k === 'asset') { const a = typeof v === 'string' ? v : ''; props[name] = assets.has(a) ? a : ''; if (a && !props[name]) note('A picture that no longer exists was removed.'); }
+      else if (kind.k === 'asset') { const a = typeof v === 'string' ? v : ''; props[name] = knownAsset(a) ? a : ''; if (a && !props[name]) note('A picture that no longer exists was removed.'); }
       else if (kind.k === 'enum') props[name] = kind.values.includes(v) ? v : def.defaults.props[name];
       else if (kind.k === 'bool') props[name] = v === true;
       else if (kind.k === 'cols') {
@@ -235,7 +240,7 @@ export function cleanDoc(input, ctx = {}) {
     };
     if (typeof s.template === 'string' && /^[a-z0-9-]{1,40}$/.test(s.template)) sec.template = s.template;
     const bg = s.bg && typeof s.bg === 'object' ? s.bg : {};
-    if (SECTION_VARIANTS[variant].bg && typeof bg.asset === 'string' && assets.has(bg.asset)) {
+    if (SECTION_VARIANTS[variant].bg && typeof bg.asset === 'string' && knownAsset(bg.asset)) {
       const f = Array.isArray(bg.focal) ? bg.focal : [];
       const pct = (n) => (Number.isInteger(n) && n >= 0 && n <= 100 ? n : 50);
       const o = bg.overlay && typeof bg.overlay === 'object' ? bg.overlay : {};
@@ -286,29 +291,29 @@ export const PAGE_TEMPLATES = {
   home: {
     title: 'Home', slug: '', blurb: 'The front door: a welcome, when to come and what to do next.',
     sections: [
-      HERO('You’re welcome here.', 'Whoever you are and wherever you’re coming from, there’s a place for you at {church}.', B('Plan your visit', '/plan-your-visit'), B('Find a campus', '/times-and-locations', 'secondary')),
+      HERO('Welcome to {church}', '[One or two sentences: who you are, where you meet and when.]', B('Plan your visit', '/plan-your-visit'), B('Find a campus', '/times-and-locations', 'secondary')),
       SEC('stack', 'light', [H('Sundays', 'l'), T('[Add your service times, for example: Sundays at 9:00 and 10:45 am, with the campus and address.]')], { template: 'times' }),
-      SEC('stack', 'alt', [COLS('1-1', [H('A church family for real life', 'l'), T('We’re a community of ordinary people learning to follow Jesus together. Come as you are, ask your questions and take your time. We’d love to meet you.')], [IMG()])], { template: 'welcome' }),
-      SEC('centered', 'brand', [H('New here? We’ll save you a seat.', 'l'), TL('Let us know you’re coming and someone will be looking out for you, to help with parking, kids and finding your way.'), B('Plan your visit', '/plan-your-visit')], { template: 'plan-your-visit' }),
-      SEC('stack', 'light', [H('Kids love it here, and parents can relax', 'l'), T('Safe, fun classes for every age while you enjoy the service.'), B('About kids', '/kids', 'secondary')], { template: 'kids' }),
-      SEC('stack', 'alt', [H('Watch the latest message', 'l'), B('Watch online', '/watch', 'secondary')], { template: 'watch' }),
-      CTA('See you Sunday', '[Add your next service, for example: This Sunday at 10:45 am.]', 'Plan your visit'),
+      SEC('stack', 'alt', [COLS('1-1', [H('Who we are', 'l'), T('[Two or three sentences about your church: how long you have met, who comes, and what a Sunday is like.]')], [IMG()])], { template: 'welcome' }),
+      SEC('centered', 'brand', [H('Visiting for the first time?', 'l'), TL('Tell us you’re coming and someone will meet you, show you where to park and help with kids.'), B('Plan your visit', '/plan-your-visit')], { template: 'plan-your-visit' }),
+      SEC('stack', 'light', [H('Kids on Sunday', 'l'), T('Classes run during the service. [Say which ages, and where to check in.]'), B('About kids', '/kids', 'secondary')], { template: 'kids' }),
+      SEC('stack', 'alt', [H('Watch online', 'l'), B('Watch online', '/watch', 'secondary')], { template: 'watch' }),
+      CTA('This Sunday', '[Add your next service, for example: Sunday at 10:45 am at the main campus.]', 'Plan your visit'),
     ],
   },
   'what-we-believe': {
     title: 'What we believe', slug: 'what-we-believe', blurb: 'A place for your church’s own words. We don’t write beliefs for you.',
     sections: [
-      HERO('What we believe', 'The things that shape who we are and how we live together.'),
+      HERO('What we believe', '[One sentence introducing what follows.]'),
       SEC('stack', 'light', [T('[Paste or write what your church believes here. If your current website has a beliefs page, you can copy it in.]')], { width: 'narrow' }),
-      CTA('Have questions? We’d love to talk.', 'Come and meet us, or get in touch.', 'Plan your visit'),
+      CTA('Questions about what we believe?', 'Visit on a Sunday, or get in touch.', 'Plan your visit'),
     ],
   },
   'plan-your-visit': {
     title: 'Plan your visit', slug: 'plan-your-visit', blurb: 'What to expect on a first Sunday.',
     sections: [
-      HERO('Plan your visit', 'Your first visit should feel easy. Here’s what to expect, and you can let us know you’re coming so we can say hello.'),
+      HERO('Plan your visit', 'What to expect on a Sunday, and how to tell us you’re coming.'),
       SEC('stack', 'light', [
-        COLS('1-1', [H('1. Find us', 'm'), T('[Add your campus addresses and a parking tip, for example “Park near the main entrance; guest spaces are marked”.]')], [H('2. Come on in', 'm'), T('Friendly people at the door will help you find your way, and there’s coffee waiting.')]),
+        COLS('1-1', [H('1. Find us', 'm'), T('[Add your campus addresses and a parking tip, for example “Park near the main entrance; guest spaces are marked”.]')], [H('2. Come on in', 'm'), T('[Say who greets people at the door and where to go first.]')]),
         COLS('1-1', [H('3. Bring the kids', 'm'), T('Check-in is quick, and kids head to classes made for their age. [Add one line about where to check in.]')], [H('4. Stay and say hello', 'm'), T('After the service, we’d love to meet you. [Add where guests can go, for example a welcome desk.]')]),
       ]),
       SEC('stack', 'alt', [
@@ -318,7 +323,7 @@ export const PAGE_TEMPLATES = {
         H('Is there something for my kids?', 'm'), T('Yes. [One line on ages and classes.]'),
         H('Do I have to do anything?', 'm'), T('Not at all. Come, sit back and take it in.'),
       ], { width: 'narrow' }),
-      SEC('centered', 'light', [H('Let us know you’re coming', 'l'), TL('We’ll keep an eye out for you and help with anything you need.'), T('[The plan-your-visit form goes here once forms are added to the website builder.]')], { template: 'plan-form' }),
+      SEC('centered', 'light', [H('Let us know you’re coming', 'l'), TL('Tell us when you’re coming and who is with you.'), T('[The plan-your-visit form goes here once forms are added to the website builder.]')], { template: 'plan-form' }),
     ],
   },
   'times-and-locations': {
@@ -332,70 +337,71 @@ export const PAGE_TEMPLATES = {
   campus: {
     title: '{campus}', slug: null, campus: true, blurb: 'One page for a campus: its welcome, times and address.',
     sections: [
-      HERO('{church} {campus}', 'Sundays at [times]. We’d love to see you.'),
-      SEC('stack', 'light', [COLS('1-1', [H('Welcome to {campus}', 'l'), T('[A few warm lines about this campus: the people, the building, what makes it home. Add your campus pastor’s photo and name.]')], [IMG()])]),
+      HERO('{church} {campus}', 'Sundays at [times].'),
+      SEC('stack', 'light', [COLS('1-1', [H('About the {campus} campus', 'l'), T('[A few plain lines about this campus: the building, the people, what a Sunday is like. Add your campus pastor’s photo and name.]')], [IMG()])]),
       SEC('stack', 'alt', [H('Find us', 'l'), T('[Address and parking]')], { template: 'find-us' }),
-      CTA('Coming this Sunday?', 'Let us know and we’ll be looking out for you.', 'Plan your visit'),
+      CTA('Coming this Sunday?', 'Tell us and we’ll look out for you.', 'Plan your visit'),
     ],
   },
   kids: {
     title: 'Kids', slug: 'kids', blurb: 'What kids’ ministry looks like, and how safe it is.',
     sections: [
-      HERO('Kids', 'Fun, safe and made just for them, so you can enjoy the service knowing they’re in good hands.'),
+      HERO('Kids', '[Which ages have classes, and when.]'),
       SEC('stack', 'light', [COLS('1-1-1',
         [H('Classes for every age', 'm'), T('[Describe your classes, for example: babies and toddlers, preschool, and elementary, with what a typical morning looks like.]')],
         [H('Easy check-in', 'm'), T('Checking in takes a minute. [Describe how it works at your church: where to go, what you’ll receive and how pick-up works.]')],
-        [H('Keeping kids safe', 'm'), T('Your child’s safety matters to us more than anything. [List the safety measures your church has in place, in your own words.]')])]),
-      CTA('Coming with kids this Sunday?', 'Let us know and we’ll help you get checked in.', 'Plan your visit'),
+        [H('Keeping kids safe', 'm'), T('[List the safety measures your church has in place, in your own words.]')])]),
+      CTA('Coming with kids this Sunday?', 'Tell us the ages and we’ll have check-in ready.', 'Plan your visit'),
     ],
   },
   ministries: {
     title: 'Ministries', slug: 'ministries', blurb: 'Ways to grow, belong and serve.',
     sections: [
-      HERO('Find your place', 'There’s more to church than Sunday. Here are some ways to grow, belong and serve.'),
+      HERO('Ministries', 'Ways to take part beyond Sunday.'),
       SEC('stack', 'light', [COLS('1-1-1',
         [H('[Ministry name]', 'm'), T('[One line about who it’s for and when it meets.]')],
         [H('[Ministry name]', 'm'), T('[One line about who it’s for and when it meets.]')],
         [H('[Ministry name]', 'm'), T('[One line about who it’s for and when it meets.]')])]),
-      SEC('stack', 'alt', [H('Groups', 'l'), T('Groups are smaller circles of people who meet to share life, pray and grow together.'), B('Ask about groups', '/contact', 'secondary')], { template: 'groups' }),
-      CTA('Not sure where to start?', 'Come on a Sunday and say hello.', 'Plan your visit'),
+      SEC('stack', 'alt', [H('Groups', 'l'), T('[Say what groups are, when they meet and how to join one.]'), B('Ask about groups', '/contact', 'secondary')], { template: 'groups' }),
+      CTA('Not sure where to start?', 'Visit on a Sunday and ask anyone.', 'Plan your visit'),
     ],
   },
   about: {
     title: 'About', slug: 'about', blurb: 'Your story and the people to meet.',
     sections: [
-      HERO('About {church}', 'Who we are, and the people you’ll meet.'),
+      HERO('About {church}', '[One sentence: who you are and who leads you.]'),
       SEC('stack', 'light', [H('Our story', 'l'), T('[Tell your church’s story in a few sentences: how it began and what you hope for your community.]')], { width: 'narrow' }),
       SEC('stack', 'alt', [H('Our team', 'l'), COLS('1-1-1', [IMG(), H('[Name]', 'm'), T('[Role]')], [IMG(), H('[Name]', 'm'), T('[Role]')], [IMG(), H('[Name]', 'm'), T('[Role]')])], { template: 'leadership' }),
-      CTA('We’d love to meet you', 'Come on a Sunday, or get in touch.', 'Plan your visit'),
+      CTA('Visit us', 'Come on a Sunday, or get in touch.', 'Plan your visit'),
     ],
   },
   contact: {
     title: 'Contact', slug: 'contact', blurb: 'How to reach the church.',
     sections: [
-      HERO('Get in touch', 'Questions, prayer requests or just want to say hello? We’d love to hear from you.'),
+      HERO('Contact', 'How to reach {church}.'),
       SEC('stack', 'light', [H('Where to find us', 'l'), T('[Campus name and address]', '[Phone]', '[Email]', '[Office hours]')], { width: 'narrow' }),
     ],
   },
   give: {
     title: 'Give', slug: 'give', blurb: 'Ways to give.',
     sections: [
-      HERO('Give', 'Thank you for your generosity. Your giving helps {church} serve our community and welcome new people every week.'),
-      SEC('centered', 'light', [H('Give online', 'l'), TL('Giving online is safe and takes a minute.'), B('Give online', '[Add the link to your giving page]')], { template: 'giving' }),
+      HERO('Give', '[Say what giving supports at {church}.]'),
+      SEC('centered', 'light', [H('Give online', 'l'), TL('Online giving is handled by [your giving provider].'), B('Give online', '[Add the link to your giving page]')], { template: 'giving' }),
       SEC('stack', 'alt', [H('Other ways to give', 'l'), { type: 'text', props: { body: [LIST('ul', 'Online, any time', 'In person on Sunday [where]', '[By post: address]')] }, style: {} }], { width: 'narrow' }),
     ],
   },
   watch: {
     title: 'Watch', slug: 'watch', blurb: 'Messages to watch online.',
     sections: [
-      HERO('Watch online', 'Join us live on Sundays, or catch up on recent messages.'),
+      HERO('Watch online', 'Live on Sundays at [time], and recent messages below.'),
       SEC('stack', 'light', [H('Recent messages', 'l'), T('[Your latest messages appear here once the message blocks are added to the website builder.]')]),
-      CTA('Even better in person', 'We’d love to see you on Sunday.', 'Plan your visit'),
+      CTA('Visit in person', 'Services are every Sunday.', 'Plan your visit'),
     ],
   },
 };
 // The set "Create my starter pages" builds (the campus page is made once per campus when there are two or more).
-export const STARTER_SET = ['home', 'what-we-believe', 'plan-your-visit', 'times-and-locations', 'kids', 'ministries', 'about', 'contact', 'give', 'watch'];
+// In the order the church's menu should show them (the page list follows it).
+export const STARTER_SET = ['home', 'plan-your-visit', 'times-and-locations', 'kids', 'ministries', 'about', 'watch', 'give', 'contact', 'what-we-believe'];
 
 // buildTemplate(id, { church, campus }) → a cleaned page document. Deterministic: ids are assigned in order.
 export function buildTemplate(id, vars = {}) {
@@ -407,3 +413,97 @@ export function buildTemplate(id, vars = {}) {
   return cleanDoc(doc).doc;
 }
 export const templateTitle = (id, vars = {}) => String(has(PAGE_TEMPLATES, id) ? PAGE_TEMPLATES[id].title : '').replace(/\{campus\}/g, () => vars.campus || 'Campus').replace(/\{church\}/g, () => vars.church || 'Church');
+
+// ---------------------------------------------------------------- words for the editor (W3)
+
+// Plain-English names for every field and choice, so the side panel can be drawn from the registry alone.
+// Keyed by block type, then prop or style name. `values` names the choices of an enum.
+export const FIELDS = {
+  heading: {
+    text: { label: 'Heading' }, eyebrow: { label: 'Small line above (optional)' },
+    size: { label: 'Size', values: { s: 'Small', m: 'Medium', l: 'Large', xl: 'Extra large' } },
+    align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  text: {
+    body: { label: 'Words', hint: 'Leave a blank line between paragraphs. Start a line with “- ” for a bullet or “1. ” for a numbered list, or “### ” for a small heading. **bold**, *italic* and [a link](https://example.org) work too.' },
+    size: { label: 'Size', values: { normal: 'Normal', lead: 'Large', small: 'Small' } },
+    align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  image: {
+    asset: { label: 'Picture' }, alt: { label: 'Describe the picture', hint: 'For people who can’t see it, for example “Families talking in the lobby after the service”.' },
+    decorative: { label: 'This picture is only decoration' }, caption: { label: 'Caption (optional)' }, link: { label: 'Where it goes (optional)' },
+    shape: { label: 'Shape', values: { auto: 'As it is', square: 'Square', '4-3': 'Landscape (4:3)', '16-9': 'Wide (16:9)', '3-4': 'Portrait (3:4)', circle: 'Circle' } },
+    align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  button: {
+    label: { label: 'Words on the button' }, link: { label: 'Where it goes', hint: 'A page on this site (like /kids), a web address starting with https://, mailto:, tel:, or #a-section.' },
+    kind: { label: 'Look', values: { main: 'Main button', secondary: 'Quieter button', text: 'Text link' } },
+    align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  divider: {
+    look: { label: 'Look', values: { line: 'A thin line', space: 'Just space' } },
+    size: { label: 'Size', values: { s: 'Small', m: 'Medium', l: 'Large' } },
+  },
+  columns: {
+    ratio: { label: 'Columns', values: { '1-1': 'Two, equal', '1-2': 'Two, narrow then wide', '2-1': 'Two, wide then narrow', '1-1-1': 'Three, equal', '1-1-1-1': 'Four, equal' } },
+    valign: { label: 'Line up', values: { top: 'At the top', center: 'In the middle' } },
+  },
+};
+export const SECTION_FIELDS = {
+  variant: { label: 'Layout', values: Object.fromEntries(Object.entries(SECTION_VARIANTS).map(([k, v]) => [k, v.label])) },
+  scheme: { label: 'Colours', values: SCHEMES },
+  space: { label: 'Space above and below', values: { s: 'Tight', m: 'Normal', l: 'Roomy' } },
+  width: { label: 'Width of the content', values: { narrow: 'Narrow', normal: 'Normal', wide: 'Wide', full: 'Full width' } },
+  anchor: { label: 'Jump-to name (optional)', hint: 'Lower-case letters, numbers and dashes. A button can then link to #this-name.' },
+};
+
+// A fresh block of one type, with the editor's starting words (no ids: the editor gives them).
+export const newBlock = (type) => {
+  const d = has(BLOCKS, type) ? BLOCKS[type].defaults : null;
+  return d ? { type, props: structuredClone(d.props), style: structuredClone(d.style) } : null;
+};
+
+// Ready-made sections the editor can add. Wording is plain; anything in [brackets] is for the church to fill in.
+export const SECTION_TEMPLATES = {
+  welcome: { category: 'Start here', label: 'Big welcome', hint: 'A large headline, one line under it and a button, on the brand colour. For the top of a page.',
+    section: HERO('[Your headline]', '[One sentence about who you are and who is welcome.]', B('Plan your visit', '/plan-your-visit')) },
+  'heading-text': { category: 'Basics', label: 'Heading and text', hint: 'A heading with a paragraph under it.',
+    section: SEC('stack', 'light', [H('A heading', 'l'), T('Write something here.')]) },
+  'text-picture': { category: 'About', label: 'Text beside a picture', hint: 'Words on one side, a picture on the other. They stack on a phone.',
+    section: SEC('stack', 'alt', [COLS('1-1', [H('A heading', 'l'), T('Write something here.')], [IMG()])]) },
+  'three-columns': { category: 'Basics', label: 'Three columns', hint: 'Three short pieces side by side, each with a heading and a few words.',
+    section: SEC('stack', 'light', [COLS('1-1-1', [H('First', 'm'), T('A few words.')], [H('Second', 'm'), T('A few words.')], [H('Third', 'm'), T('A few words.')])]) },
+  invitation: { category: 'Next steps', label: 'Invitation band', hint: 'A short, centred invitation with one button, on the brand colour.',
+    section: SEC('centered', 'brand', [H('[A short invitation]', 'l'), TL('[One or two sentences.]'), B('Plan your visit', '/plan-your-visit')]) },
+  'next-step': { category: 'Next steps', label: 'Next step', hint: 'A dark, centred band that points to one next step.',
+    section: CTA('[The next step]', '[One line that says what happens next.]', 'Plan your visit') },
+  blank: { category: 'Basics', label: 'Empty section', hint: 'Nothing in it yet; add blocks one at a time.', section: SEC('stack', 'light', []) },
+};
+// The groups the section picker shows, in order (design.md 5.3; empty groups are left out).
+export const SECTION_CATEGORIES = ['Start here', 'About', 'Next steps', 'Basics'];
+
+// A section's name in lists, the panel and the canvas: its kind and first heading (“Big welcome · Welcome to X”),
+// or “Section 3” when it has neither.
+export const sectionName = (sec, n) => {
+  const find = (blocks) => {
+    for (const b of blocks) {
+      if (b.type === 'heading' && b.props.text) return b;
+      if (b.type === 'columns') for (const c of b.props.cols) { const h = find(c); if (h) return h; }
+    }
+    return null;
+  };
+  const head = find(sec.blocks);
+  const words = head ? String(head.props.text).replace(/\s+/g, ' ').slice(0, 40) : '';
+  const kind = sec.variant === 'hero' ? 'Big welcome' : '';
+  return [kind, words].filter(Boolean).join(' · ') || `Section ${n + 1}`;
+};
+export const firstHeadingId = (sec) => {
+  const find = (blocks) => {
+    for (const b of blocks) {
+      if (b.type === 'heading' && b.props.text) return b.id;
+      if (b.type === 'columns') for (const c of b.props.cols) { const h = find(c); if (h) return h; }
+    }
+    return null;
+  };
+  return find(sec.blocks);
+};

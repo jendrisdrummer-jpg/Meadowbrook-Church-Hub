@@ -132,6 +132,7 @@ four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size 
   (not "Not sent"), Can serve at (not "Serves at"). Every NAV item has its own icon; give a new page
   one nothing else uses. `badge: 'connect'`, `badge: 'forms'` and `badge: 'media'` (videos that need a look) are reserved: they stay hidden
   until something calls `setBadge(kind, n)`.
+- **Website page editor (`.site-ed`, `public/js/website/`):** a bar (list toggle, page picker, `.seg` Laptop/Phone, Add a section, Undo and Redo as `.icon-btn`, a `.pill` save state, Preview), then three columns: the list of what is on the page (`.se-tree` rows, the selected one marked with `aria-current` and an accent edge), the canvas, and the panel (`.se-group` fieldsets of the usual `label.field` controls). The canvas is the church's own site drawn in a frame, so it is never styled with Hub tokens; its selection outline is a white ring inside a blue one so it shows on any colour. Below 900 px the editor is replaced by a short note.
 - **Phone bottom bar and More sheet (hub):** the bar is Home, My schedule, Chat, People (leaders
   and up) and **More**. More opens a `dialog.sheet` (native `<dialog>`, so focus is trapped,
   Escape closes it and focus returns to the button) built from `visibleNav()`, so it can never show

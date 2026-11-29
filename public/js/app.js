@@ -1,4 +1,5 @@
 // App shell: sign-in check, navigation, campus switcher and a small hash router.
+import { clearSiteDrafts } from './website/saver.js';
 import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
 import { setCourseLabels, courses } from './labels.js';
@@ -100,7 +101,7 @@ const ROUTES = [
   [/^\/media(?:\/(published|skipped|hidden|setup|podcast))?$/, 'media'],
   [/^\/media\/(\d+)$/, 'media-item'],
   [/^\/app-builder$/, 'appbuilder'],
-  [/^\/website$/, 'website'],
+  [/^\/website(?:\/(\d+))?$/, 'website'],
   [/^\/settings(?:\/(\w+))?$/, 'settings'],
   [/^\/feedback$/, 'feedback'],
   [/^\/help$/, 'help'],
@@ -305,6 +306,7 @@ function pickCampus(value) {
 // Everything the sidebar offers on a laptop, for the phone: the same visibleNav() groups (so what
 // someone can see never changes), minus what already sits on the bottom bar.
 async function signOut() {
+  try { clearSiteDrafts(window.localStorage); } catch { /* storage may be blocked */ }
   await fetch('/auth/logout', { method: 'POST', headers: { 'x-mb': '1' } }).catch(() => {});
   location.href = '/login';
 }
@@ -397,6 +399,7 @@ const PAGE_RULES = { studies: (me) => me.studies || can('staff'), 'take-attendan
 
 let renderSeq = 0;
 async function route() {
+  document.body.classList.remove('site-editing'); // the page editor sets this to give the page room
   const path = (location.hash.slice(1) || '/').split('?')[0];
   if (path !== '/feedback') state.lastPath = path; // so feedback says which page it was about
   const seq = ++renderSeq;

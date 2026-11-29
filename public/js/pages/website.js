@@ -6,7 +6,8 @@ import { state, setTitle } from '../app.js';
 const addressOf = (p) => (p.slug === '' ? 'Front page' : `/${p.slug}`);
 const previewUrl = (p) => `/site-preview${p.slug === '' ? '/' : `/${p.slug}`}`;
 
-export default async function website(el) {
+export default async function website(el, editId) {
+  if (editId) return (await import('../website/editor.js')).default(el, Number(editId));
   setTitle('Website', html`<button type="button" class="btn primary" data-add>${icon('plus')} Add a page</button>`);
   let pages, templates;
   try {
@@ -23,14 +24,15 @@ export default async function website(el) {
     <td data-label="Page"><b>${p.title}</b><br><span class="muted small">${addressOf(p)}${p.campus ? ` · ${p.campus}` : ''}</span></td>
     <td data-label="Last saved" class="small muted">${p.draft_at ? fmtUtcDate(p.draft_at) : ''}</td>
     <td style="text-align:right;white-space:nowrap">
+      <a class="btn small se-edit-link" href="#/website/${p.id}">${icon('edit')} Edit<span class="sr-only"> ${p.title}</span></a>
       <a class="btn small" href="${previewUrl(p)}" target="_blank" rel="noopener">${icon('globe')} Open<span class="sr-only"> ${p.title} in a new tab</span></a>
       <button type="button" class="btn small ghost" data-edit="${p.id}">Details<span class="sr-only"> for ${p.title}</span></button>
-      ${p.slug === '' ? '' : html`<button type="button" class="btn small ghost danger" data-delete="${p.id}">Delete<span class="sr-only"> ${p.title}</span></button>`}
+      ${p.slug === '' ? html`<span class="btn small ghost se-slot" aria-hidden="true">Delete</span>` : html`<button type="button" class="btn small ghost danger" data-delete="${p.id}">Delete<span class="sr-only"> ${p.title}</span></button>`}
     </td></tr>`;
 
   mount(el, html`
-    <p class="muted" style="margin-top:-6px">This is where the church’s public website will be built. For now you can create starter pages, open each one to see how it looks,
-      and rename or remove pages. Nothing is public: these pages can only be seen here, by people with the Edit the website switch. The page editor is the next step.</p>
+    <p class="muted" style="margin-top:-6px">This is where the church’s public website will be built. Create starter pages, then press Edit to change a page: pick a section or a block, change its words and look in the panel, and watch the page change.
+      Everything saves by itself. Nothing is public yet: these pages can only be seen here, by people with the Edit the website switch.</p>
     ${live.length ? html`<div class="card table-scroll"><table class="list stack-sm"><thead><tr><th scope="col">Page</th><th scope="col">Last saved</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${live.map(row)}</tbody></table></div>`
       : html`<div class="card stack" style="max-width:640px;margin:24px auto;text-align:center">

@@ -47,7 +47,9 @@ img { max-width: 100%; height: auto; }
 .b-text p, .b-text ul, .b-text ol { margin: 0 0 0.9em; } .b-text h3, .b-text h4 { margin: 1.2em 0 0.4em; line-height: 1.25; }
 .b-text ul, .b-text ol { padding-left: 1.3em; }
 .b-text.tx-lead { font-size: 1.25rem; line-height: 1.5; color: var(--c-text); } .b-text.tx-small { font-size: 0.9375rem; color: var(--c-muted); }
-.b-button { display: flex; flex-wrap: wrap; gap: 12px; }
+.b-button { display: flex; flex-wrap: wrap; gap: 12px; align-self: flex-start; max-width: 100%; }
+.b-button.al-center, .sec.v-centered .b-button { align-self: center; }
+.sec.v-centered .b-button.al-left { align-self: flex-start; }
 .sec .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 24px; border-radius: var(--btn-radius); font: 700 1rem/1.2 var(--f-body); text-decoration: none; border: 2px solid transparent; }
 .sec a.btn-main, .sec .btn-main { background: var(--c-primary); color: var(--c-on-primary); }
 .sec a.btn-secondary, .sec .btn-secondary { background: transparent; color: var(--c-text); border-color: var(--c-line); }

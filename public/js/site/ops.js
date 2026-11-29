@@ -1,0 +1,252 @@
+// Every change the editor can make to a page document, as small pure functions: document in, new document
+// out (the old one is never touched, so undo is just keeping the old one). No DOM, no clock, no randomness:
+// new ids are the next free ones, so tests and the browser agree. The server still runs cleanDoc on every
+// save; these keep the editor's own copy tidy and say plainly why something can't be done (OpError).
+import { has, LIMITS, BLOCKS, SECTION_TEMPLATES, SECTION_VARIANTS, SCHEMES, SPACES, WIDTHS, COLUMN_RATIOS, newBlock, freshId, countBlocks } from './registry.js';
+
+export class OpError extends Error {}
+
+const clone = (v) => structuredClone(v);
+
+// ---------------------------------------------------------------- finding things
+
+export function collectIds(doc) {
+  const ids = new Set();
+  const walk = (blocks) => blocks.forEach((b) => { ids.add(b.id); if (b.type === 'columns') b.props.cols.forEach(walk); });
+  for (const s of doc.sections) { ids.add(s.id); walk(s.blocks); }
+  return ids;
+}
+
+// Where a section or block lives: { kind, section, si, list, index, block, parent, col }.
+// `list` is the array holding it (a section's blocks, one column's blocks, or the page's sections).
+export function locate(doc, id) {
+  for (let si = 0; si < doc.sections.length; si++) {
+    const section = doc.sections[si];
+    if (section.id === id) return { kind: 'section', section, si, list: doc.sections, index: si };
+    const find = (list, parent, col) => {
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        if (b.id === id) return { kind: 'block', section, si, list, index: i, block: b, parent, col };
+        if (b.type === 'columns') for (let c = 0; c < b.props.cols.length; c++) { const hit = find(b.props.cols[c], b, c); if (hit) return hit; }
+      }
+      return null;
+    };
+    const hit = find(section.blocks, null, null);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// Everything that can be selected, in reading order: for Tab and Shift+Tab.
+export function order(doc) {
+  const out = [];
+  const walk = (blocks) => blocks.forEach((b) => { out.push(b.id); if (b.type === 'columns') b.props.cols.forEach(walk); });
+  for (const s of doc.sections) { out.push(s.id); walk(s.blocks); }
+  return out;
+}
+
+// What Esc selects: a block's container (the columns block, or its section), a section's nothing.
+export function parentId(doc, id) {
+  const at = locate(doc, id);
+  if (!at || at.kind === 'section') return null;
+  return at.parent ? at.parent.id : at.section.id;
+}
+
+const blockWord = (b) => BLOCKS[b.type]?.label || 'Block';
+// A short name for announcements and lists: “Heading “Welcome”” or “Section 2”.
+export function describe(doc, id) {
+  const at = locate(doc, id);
+  if (!at) return '';
+  if (at.kind === 'section') return `Section ${at.si + 1}`;
+  const b = at.block;
+  const words = b.type === 'heading' ? b.props.text : b.type === 'button' ? b.props.label : '';
+  return words ? `${blockWord(b)} “${String(words).slice(0, 30)}”` : blockWord(b);
+}
+
+// ---------------------------------------------------------------- ids
+
+function stamp(node, used, isSection) {
+  const give = () => { const id = freshId(used); used.add(id); return id; };
+  const walk = (b) => { b.id = give(); if (b.type === 'columns') b.props.cols.forEach((c) => c.forEach(walk)); };
+  if (isSection) { node.id = give(); node.blocks.forEach(walk); } else walk(node);
+  return node;
+}
+
+const limitsCheck = (doc, extraBlocks = 0, extraSections = 0) => {
+  if (doc.sections.length + extraSections > LIMITS.sections) throw new OpError(`A page can hold ${LIMITS.sections} sections. Remove one first.`);
+  const total = doc.sections.reduce((n, s) => n + countBlocks(s.blocks), 0);
+  if (total + extraBlocks > LIMITS.blocksPerPage) throw new OpError(`A page can hold ${LIMITS.blocksPerPage} blocks. Remove some first.`);
+};
+
+// ---------------------------------------------------------------- sections
+
+// A new section from a ready-made one, at `index` (0 to the number of sections).
+export function addSection(doc, index, templateId) {
+  if (!has(SECTION_TEMPLATES, templateId)) throw new OpError('Please choose one of the sections.');
+  const t = SECTION_TEMPLATES[templateId];
+  const next = clone(doc);
+  const section = clone(t.section);
+  section.blocks = section.blocks.map((b) => hydrate(b));
+  limitsCheck(next, countBlocks(section.blocks), 1);
+  Object.assign(section, { space: section.space || 'm', width: section.width || 'normal', anchor: section.anchor || '' });
+  stamp(section, collectIds(next), true);
+  const at = Math.max(0, Math.min(next.sections.length, index));
+  next.sections.splice(at, 0, section);
+  return { doc: next, id: section.id };
+}
+
+// Template blocks may leave out props the block type has defaults for.
+function hydrate(b) {
+  const full = newBlock(b.type);
+  const out = { type: b.type, props: { ...full.props, ...b.props }, style: { ...b.style } };
+  if (b.type === 'columns') out.props.cols = (b.props.cols || []).map((c) => c.map(hydrate));
+  return out;
+}
+
+export function removeSection(doc, id) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'section') throw new OpError('That section isn’t on the page any more.');
+  const next = clone(doc);
+  next.sections.splice(at.si, 1);
+  return { doc: next };
+}
+
+export function duplicateSection(doc, id) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'section') throw new OpError('That section isn’t on the page any more.');
+  limitsCheck(doc, countBlocks(at.section.blocks), 1);
+  const next = clone(doc);
+  const copy = clone(at.section);
+  stamp(copy, collectIds(next), true);
+  if (copy.anchor) copy.anchor = '';
+  next.sections.splice(at.si + 1, 0, copy);
+  return { doc: next, id: copy.id };
+}
+
+export function moveSection(doc, id, delta) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'section') throw new OpError('That section isn’t on the page any more.');
+  const to = at.si + delta;
+  if (to < 0 || to >= doc.sections.length) return null;
+  const next = clone(doc);
+  const [s] = next.sections.splice(at.si, 1);
+  next.sections.splice(to, 0, s);
+  return { doc: next };
+}
+
+const SECTION_CHOICES = { variant: Object.keys(SECTION_VARIANTS), scheme: Object.keys(SCHEMES), space: SPACES, width: WIDTHS };
+export function setSection(doc, id, name, value) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'section') throw new OpError('That section isn’t on the page any more.');
+  if (name === 'anchor') value = String(value).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
+  else if (!has(SECTION_CHOICES, name) || !SECTION_CHOICES[name].includes(value)) throw new OpError('That choice isn’t available.');
+  const next = clone(doc);
+  next.sections[at.si][name] = value;
+  return { doc: next };
+}
+
+// ---------------------------------------------------------------- blocks
+
+// Adds a block of `type` to a section (at the end, or at `index`), or to one column of a columns block.
+export function addBlock(doc, containerId, type, { col = null, index = null } = {}) {
+  if (!has(BLOCKS, type)) throw new OpError('Please choose one of the blocks.');
+  const at = locate(doc, containerId);
+  if (!at) throw new OpError('That place isn’t on the page any more.');
+  const isColumns = at.kind === 'block';
+  if (isColumns && at.block.type !== 'columns') throw new OpError('Blocks can only be added to a section or a column.');
+  if (type === 'columns' && isColumns) throw new OpError('Columns can’t go inside columns.');
+  limitsCheck(doc, 1);
+  const next = clone(doc);
+  const target = locate(next, containerId);
+  const list = isColumns ? target.block.props.cols[col ?? 0] : target.section.blocks;
+  if (!list) throw new OpError('That column isn’t there.');
+  if (!isColumns && list.length >= LIMITS.blocksPerSection) throw new OpError(`A section can hold ${LIMITS.blocksPerSection} blocks.`);
+  const block = newBlock(type);
+  if (type === 'columns') block.props.cols = Array.from({ length: COLUMN_RATIOS[block.props.ratio] }, () => []);
+  stamp(block, collectIds(next), false);
+  list.splice(index == null ? list.length : Math.max(0, Math.min(list.length, index)), 0, block);
+  return { doc: next, id: block.id };
+}
+
+export function removeBlock(doc, id) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'block') throw new OpError('That block isn’t on the page any more.');
+  const next = clone(doc);
+  const t = locate(next, id);
+  t.list.splice(t.index, 1);
+  return { doc: next, parent: parentId(doc, id) };
+}
+
+export function duplicateBlock(doc, id) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'block') throw new OpError('That block isn’t on the page any more.');
+  limitsCheck(doc, countBlocks([at.block]));
+  if (at.list.length >= LIMITS.blocksPerSection && !at.parent) throw new OpError(`A section can hold ${LIMITS.blocksPerSection} blocks.`);
+  const next = clone(doc);
+  const t = locate(next, id);
+  const copy = clone(t.block);
+  stamp(copy, collectIds(next), false);
+  t.list.splice(t.index + 1, 0, copy);
+  return { doc: next, id: copy.id };
+}
+
+// Up or down one place among its neighbours (inside the same section or column).
+export function moveBlock(doc, id, delta) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'block') throw new OpError('That block isn’t on the page any more.');
+  const to = at.index + delta;
+  if (to < 0 || to >= at.list.length) return null;
+  const next = clone(doc);
+  const t = locate(next, id);
+  const [b] = t.list.splice(t.index, 1);
+  t.list.splice(to, 0, b);
+  return { doc: next };
+}
+
+// To the end of another section ("Move to section…"), or into a column of a columns block.
+export function moveBlockTo(doc, id, containerId, col = null) {
+  const at = locate(doc, id);
+  const dest = locate(doc, containerId);
+  if (!at || at.kind !== 'block' || !dest) throw new OpError('That place isn’t on the page any more.');
+  const intoColumns = dest.kind === 'block';
+  if (intoColumns && (dest.block.type !== 'columns' || at.block.type === 'columns' || containerId === id)) throw new OpError('That block can’t go there.');
+  const next = clone(doc);
+  const from = locate(next, id);
+  const [b] = from.list.splice(from.index, 1);
+  const to = locate(next, containerId);
+  const list = intoColumns ? to.block.props.cols[col ?? 0] : to.section.blocks;
+  if (!list) throw new OpError('That column isn’t there.');
+  if (!intoColumns && list.length >= LIMITS.blocksPerSection) throw new OpError(`A section can hold ${LIMITS.blocksPerSection} blocks.`);
+  list.push(b);
+  return { doc: next };
+}
+
+export function setProp(doc, id, name, value) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'block') throw new OpError('That block isn’t on the page any more.');
+  const defs = BLOCKS[at.block.type].props;
+  const kind = has(defs, name) ? defs[name] : null;
+  if (!kind || kind.k === 'cols') throw new OpError('That can’t be changed here.');
+  const next = clone(doc);
+  const b = locate(next, id).block;
+  b.props[name] = value;
+  if (b.type === 'columns' && name === 'ratio' && COLUMN_RATIOS[value]) {
+    // Fewer columns: what was in the extra ones joins the last, so nothing is lost. More: empty ones are added.
+    const want = COLUMN_RATIOS[value];
+    const cols = b.props.cols;
+    while (cols.length > want) cols[cols.length - 2].push(...cols.pop());
+    while (cols.length < want) cols.push([]);
+  }
+  return { doc: next };
+}
+
+export function setStyle(doc, id, name, value) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'block') throw new OpError('That block isn’t on the page any more.');
+  const defs = BLOCKS[at.block.type].styles;
+  const kind = has(defs, name) ? defs[name] : null;
+  if (!kind || !kind.values.includes(value)) throw new OpError('That choice isn’t available.');
+  const next = clone(doc);
+  locate(next, id).block.style[name] = value;
+  return { doc: next };
+}

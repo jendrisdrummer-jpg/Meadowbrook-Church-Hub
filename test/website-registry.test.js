@@ -218,7 +218,7 @@ test('starter pages: all build, stay small, carry no doctrine and use only real 
 
 // ---------------------------------------------------------------- the renderer
 
-const ALLOWED_ATTRS = ['class', 'href', 'target', 'rel', 'src', 'srcset', 'sizes', 'alt', 'loading', 'role', 'aria-label', 'aria-hidden', 'id', 'data-sid', 'data-bid', 'data-field'];
+const ALLOWED_ATTRS = ['data-label', 'class', 'href', 'target', 'rel', 'src', 'srcset', 'sizes', 'alt', 'loading', 'role', 'aria-label', 'aria-hidden', 'id', 'data-sid', 'data-bid', 'data-field'];
 const XSS = ['<script>alert(1)</script>', '"><img src=x onerror=alert(1)>', "'; alert(1); //", '</h1><script>x</script>', '<svg onload=alert(1)>', '&lt;b&gt;', '${7*7}', '{{7*7}}'];
 
 test('renderer: every kind of text comes out inert', () => {
@@ -236,7 +236,7 @@ test('renderer: every kind of text comes out inert', () => {
     assert.ok(!/<svg/i.test(html), x);
     // Every real tag carries only attributes the renderer itself writes (escaped text can't make a tag or an attribute).
     for (const tag of html.matchAll(/<([a-z0-9]+)((?:\s[^>]*)?)>/g)) {
-      for (const a of tag[2].matchAll(/\s([a-z-]+)(?==)/g)) assert.ok(ALLOWED_ATTRS.includes(a[1]), `${x}: ${tag[0]}`);
+      for (const a of tag[2].replace(/="[^"]*"/g, '=""').matchAll(/\s([a-z-]+)(?==)/g)) assert.ok(ALLOWED_ATTRS.includes(a[1]), `${x}: ${tag[0]}`);
     }
     if (x.includes('<')) assert.ok(html.includes('&lt;'), x);
   }
@@ -276,11 +276,15 @@ test('renderer: edit attributes appear only in edit mode', () => {
   const doc = buildTemplate('home', { church: 'X' });
   const plain = renderPage(doc).html;
   const edit = renderPage(doc, {}, {}, { edit: true }).html;
-  assert.ok(!/data-(sid|bid|field)/.test(plain));
+  assert.ok(!/data-(sid|bid|field|label)/.test(plain));
   assert.match(edit, /data-sid="[a-z0-9]+"/);
   assert.match(edit, /data-bid="[a-z0-9]+"/);
   assert.match(edit, /data-field="text"/);
-  assert.equal(edit.replace(/ data-(sid|bid|field)="[^"]*"/g, ''), plain, 'edit mode adds those attributes and nothing else');
+  assert.match(edit, /data-label="Big welcome · Welcome to X"/);
+  assert.match(renderPage(cleanDoc({ sections: [{ blocks: [] }, { blocks: [] }] }).doc, {}, {}, { edit: true }).html, /data-label="Section 2"/, 'no heading and no kind: “Section N”');
+  assert.match(renderPage(buildTemplate('kids', { church: 'X' }), {}, {}, { edit: true }).html, /data-label="Classes for every age"/, 'a section is named by its first heading');
+  assert.match(edit, /data-label="Heading"/);
+  assert.equal(edit.replace(/ data-(sid|bid|field|label)="[^"]*"/g, ''), plain, 'edit mode adds those attributes and nothing else');
 });
 
 test('renderer: heading levels never skip, with one H1 per page', () => {
