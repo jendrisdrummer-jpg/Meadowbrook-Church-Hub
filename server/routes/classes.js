@@ -99,17 +99,20 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     db.prepare("UPDATE class_progress SET state = 'done', method = ?, done_at = ? WHERE enrolment_id = ? AND step_id = ?").run(method, stamp(), enrolmentId, step.id);
   }
 
-  // The class is complete when every step still in it is done. Written once; revoking is staff's call.
-  function checkComplete(enrolment, req) {
+  // The class is complete when every step still in it is done. Written once while it stands (a revoked
+  // completion doesn't count, so finishing the steps again earns a new one). Inside a transaction, pass
+  // `after` to collect the notice and send it once the transaction has committed.
+  function checkComplete(enrolment, req, after) {
     const cls = db.prepare('SELECT * FROM classes WHERE id = ?').get(enrolment.class_id);
     const list = steps(cls.id);
     if (!list.length) return false;
     const done = db.prepare("SELECT step_id FROM class_progress WHERE enrolment_id = ? AND state = 'done'").all(enrolment.id).map((x) => x.step_id);
     if (!list.every((s) => done.includes(s.id))) return false;
-    if (db.prepare('SELECT 1 FROM class_completions WHERE class_id = ? AND person_id = ?').get(cls.id, enrolment.person_id)) return false;
+    if (db.prepare('SELECT 1 FROM class_completions WHERE class_id = ? AND person_id = ? AND revoked_at IS NULL').get(cls.id, enrolment.person_id)) return false;
     db.prepare("INSERT INTO class_completions (class_id, person_id, completed_at, method) VALUES (?, ?, ?, 'steps')").run(cls.id, enrolment.person_id, classToday(db, cls, now));
     if (req) audit(db, req, 'class.complete', { class_id: cls.id, person_id: enrolment.person_id, method: 'steps' });
-    announceDone(cls, enrolment.person_id);
+    if (after) after.push([cls, enrolment.person_id]);
+    else announceDone(cls, enrolment.person_id);
     return true;
   }
   function announceDone(cls, personId) {
@@ -404,6 +407,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     });
     const completed = [];
     const toTell = [];
+    const finished = [];
     tx(db, () => {
       for (const e of enrolments) {
         const row = getRow(e.id, step.id);
@@ -427,9 +431,10 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
             settle(e.id, step);
           } else db.prepare('DELETE FROM class_progress WHERE enrolment_id = ? AND step_id = ?').run(e.id, step.id);
         }
-        if (checkComplete(e, req)) completed.push(e.person_id);
+        if (checkComplete(e, req, finished)) completed.push(e.person_id);
       }
     });
+    for (const [c, pid] of finished) announceDone(c, pid);
     for (const pid of toTell) {
       notify(db, accountsOf(pid), { kind: 'class', title: `A make-up is ready for ${step.title}`, body: 'Watch the recording and take the test whenever you can.', url: `/#/classes/${cls.id}`, app_url: `/app/#/classes/${cls.id}/${step.id}`, data: { class_id: cls.id } });
     }

@@ -404,3 +404,24 @@ test('quiz tries and finishing a class are written to the audit log; question nu
   assert.match(row.detail, /"score":/);
   assert.ok(db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'class.complete'").get().n >= 1, 'a class finished by its steps is audited');
 });
+
+test('a revoked completion is earned again by finishing the steps again, announced once, never two live ones', async () => {
+  const live = () => db.prepare('SELECT * FROM class_completions WHERE class_id = ? AND person_id = 101 AND revoked_at IS NULL').all(A);
+  const told = () => db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND title = 'You finished Life Group Training'").get(ids.p1).n;
+  const [first] = live();
+  assert.ok(first, 'earned through the steps earlier');
+  const toldBefore = told();
+  assert.equal((await api('north', 'POST', `/classes/${A}/completions/${first.id}/revoke`, {})).status, 200);
+  assert.equal(live().length, 0);
+  // Finishing the last step again (the quiz can be retaken) records a new completion.
+  await api('p1', 'POST', `/me/classes/${A}/steps/${S3}/quiz`, { answers: allRight(5) });
+  const again = live();
+  assert.equal(again.length, 1, 'one new live completion');
+  assert.notEqual(again[0].id, first.id);
+  assert.equal(again[0].method, 'steps');
+  assert.equal(told(), toldBefore + 1, 'announced once');
+  await api('p1', 'POST', `/me/classes/${A}/steps/${S3}/quiz`, { answers: allRight(5) });
+  assert.equal(live().length, 1, 'never two live completions');
+  assert.equal(told(), toldBefore + 1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM class_completions WHERE class_id = ? AND person_id = 101').get(A).n, 2, 'the revoked row is kept');
+});
