@@ -339,6 +339,14 @@ folders later), domains are in settings, no host names in code. Certificates and
 ## 9. Security review points (new public surface)
 
 `security-specialist` reviews W2, W8, W9 and W11 before they merge, and the whole at W13.
+
+**Standing rules from the W1 security review (apply to every later step):** public rendering uses an allow-list of
+public data only (named guest-safe columns, never `SELECT *`); a strict sanitiser, with rich text only through the
+run model and every string escaped; links limited to `https:` or site-relative paths (plus `mailto:`, `tel:` and
+`#anchor` as in `cleanLink`); no inline SVG and no uploaded HTML or SVG. Every editing and publishing route sits
+behind `requireSiteEditor` and has a test for the `x-mb` header. Publishing is its own audited action
+(`site.publish`) and stores a version (`site_publishes`), so it can be rolled back.
+
 1. **Stored XSS.** No HTML is stored. `cleanDoc` on every save and publish; `render.js` escapes every string;
    rich text only through the run model; tests feed XSS payloads into every prop type.
 2. **Links.** `cleanLink` allows `https:`, `mailto:`, `tel:`, site paths `/...`, and `#anchor`; refuses

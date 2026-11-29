@@ -319,6 +319,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     const info = db.prepare("INSERT INTO users (email, role, person_id, campus_ids, finance, announce, attendance, app_editor, site_editor, studies, courses, life_groups, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'device')")
       .run(email, role, person, campusList(campusIds), b.finance ? 1 : 0, b.announce ? 1 : 0, b.attendance ? 1 : 0, b.app_editor ? 1 : 0, b.site_editor ? 1 : 0, b.studies ? 1 : 0, b.courses ? 1 : 0, b.life_groups ? 1 : 0);
     if (b.courses) audit(db, req, 'user.courses', { user_id: Number(info.lastInsertRowid), granted: true });
+    if (b.site_editor) audit(db, req, 'user.site_editor', { user_id: Number(info.lastInsertRowid), granted: true });
     if (b.life_groups) audit(db, req, 'user.life_groups', { user_id: Number(info.lastInsertRowid), granted: true });
     audit(db, req, 'user.create', `${email} as ${b.role}${b.checkin ? ' + check-in' : ''}${b.attendance ? ' + attendance' : ''}${b.app_editor ? ' + edit the app' : ''}${b.site_editor ? ' + edit the website' : ''}${b.studies ? ' + Bible studies' : ''}${b.courses ? ' + course manager' : ''}${b.life_groups ? ' + small groups team' : ''}`);
     if (person) {
@@ -433,6 +434,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (['role', 'campus_ids', 'person_id', 'active'].some((k) => b[k] !== undefined)) closeStreams({ userId: u.id });
     // Granting or taking back the Bible studies coordinator switch gets its own line, easy to find.
     if (b.studies !== undefined && Boolean(b.studies) !== Boolean(u.studies)) audit(db, req, 'user.studies', { user_id: u.id, granted: b.studies });
+    // Edit the website: its own line for every real change (a re-sent, unchanged value writes nothing).
+    if (b.site_editor !== undefined && Boolean(b.site_editor) !== Boolean(u.site_editor)) audit(db, req, 'user.site_editor', { user_id: u.id, granted: b.site_editor });
     // Likewise the small groups team switch: every grant and removal has its own line.
     if (b.life_groups !== undefined && Boolean(b.life_groups) !== Boolean(u.life_groups)) audit(db, req, 'user.life_groups', { user_id: u.id, granted: b.life_groups });
     if (b.courses !== undefined && Boolean(b.courses) !== Boolean(u.courses)) audit(db, req, 'user.courses', { user_id: u.id, granted: b.courses });

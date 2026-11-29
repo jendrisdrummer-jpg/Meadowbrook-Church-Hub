@@ -76,7 +76,8 @@ test('an account switched off loses access at once; a deactivated one has none',
   const back = await api('admin', 'PATCH', `/users/${U.leaderFlag}`, { site_editor: true });
   assert.equal(back.status, 200);
   assert.equal((await api('leaderFlag', 'GET', '/site/status')).status, 200);
-  assert.notEqual((await api('gone', 'GET', '/site/status')).status, 200);
+  // A deactivated account cannot sign in at all, whatever its switch says.
+  assert.equal((await api('gone', 'GET', '/site/status')).status, 401);
 });
 
 test('an unrestricted admin grants the switch (create and edit); each change is audited', async () => {
@@ -133,8 +134,55 @@ test('the unrestricted admin sees the switch on the accounts list and the person
   assert.equal(p.account.site_editor, 1);
 });
 
-test('writes to the Website API still need the app header (CSRF guard)', async () => {
+test('changing the switch without the app header is refused (CSRF guard)', async () => {
   const res = await fetch(`${base}/api/users/${U.vol}`, { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: cookies.admin }, body: JSON.stringify({ site_editor: true }) });
   assert.equal(res.status, 403);
   assert.equal(flag(U.vol), 0);
+});
+
+test('the grant has its own audit line, once per real change, never for a re-sent value', async () => {
+  const n = () => audits('user.site_editor').length;
+  const start = n();
+  // A fresh account: create with the switch = one line; without it = none.
+  const made = await api('admin', 'POST', '/users', { email: 'audit-a@mb.org', role: 'volunteer', site_editor: true });
+  assert.equal(n(), start + 1);
+  assert.equal(JSON.parse(audits('user.site_editor').at(-1).detail).granted, true);
+  await api('admin', 'POST', '/users', { email: 'audit-b@mb.org', role: 'volunteer' });
+  assert.equal(n(), start + 1);
+  // Granting writes exactly one row; sending the same value again writes none.
+  assert.equal((await api('admin', 'PATCH', `/users/${U.appOnly}`, { site_editor: true })).status, 200);
+  assert.equal(n(), start + 2);
+  const last = JSON.parse(audits('user.site_editor').at(-1).detail);
+  assert.deepEqual(last, { user_id: U.appOnly, granted: true });
+  assert.equal((await api('admin', 'PATCH', `/users/${U.appOnly}`, { site_editor: true })).status, 200);
+  assert.equal(n(), start + 2);
+  // Taking it back is one more line.
+  assert.equal((await api('admin', 'PATCH', `/users/${U.appOnly}`, { site_editor: false })).status, 200);
+  assert.equal(n(), start + 3);
+  assert.equal(JSON.parse(audits('user.site_editor').at(-1).detail).granted, false);
+  // Other edits to the same account don't write one.
+  await api('admin', 'PATCH', `/users/${U.appOnly}`, { finance: true });
+  assert.equal(n(), start + 3);
+  assert.ok(made.data.id);
+});
+
+test('a campus-limited admin re-sending an unchanged switch gets 200 and nothing changes', async () => {
+  const before = audits('user.site_editor').length;
+  assert.equal((await api('north', 'PATCH', `/users/${U.vol}`, { site_editor: false })).status, 200);
+  assert.equal(flag(U.vol), 0);
+  assert.equal(audits('user.site_editor').length, before);
+});
+
+test('a campus-limited admin cannot delete an account that holds the switch', async () => {
+  assert.equal((await api('north', 'DELETE', `/users/${U.volFlag}`)).status, 403);
+  assert.ok(db.prepare('SELECT 1 FROM users WHERE id = ?').get(U.volFlag));
+});
+
+test('the person page says a flag holder is not editable for a campus-limited admin', async () => {
+  const person = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id) VALUES ('Sam', 'Holder', 1)").run().lastInsertRowid);
+  db.prepare('UPDATE users SET person_id = ? WHERE id = ?').run(person, U.northFlag);
+  const north = (await api('north', 'GET', `/people/${person}`)).data;
+  assert.equal(north.account.editable, false);
+  const all = (await api('admin', 'GET', `/people/${person}`)).data;
+  assert.equal(all.account.editable, true);
 });
