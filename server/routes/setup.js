@@ -213,19 +213,19 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     const limited = Boolean(req.user.campusIds);
     const reach = (u) => !limited || accountInReach(req.user, u);
     const q = str(req.query.q, 100).toLowerCase();
-    const rows = db.prepare(`SELECT u.id, u.email, u.role, u.person_id, u.campus_ids, u.active, u.last_login, u.created_at, u.finance, u.announce, u.attendance, u.app_editor, u.studies, u.courses, u.life_groups,
+    const rows = db.prepare(`SELECT u.id, u.email, u.role, u.person_id, u.campus_ids, u.active, u.last_login, u.created_at, u.finance, u.announce, u.attendance, u.app_editor, u.site_editor, u.studies, u.courses, u.life_groups,
         u.password_hash IS NOT NULL has_password, u.role_auto, p.first_name, p.last_name, p.campus_id person_campus_id
       FROM users u LEFT JOIN people p ON p.id = u.person_id
-      WHERE ${q ? "(lower(u.email) LIKE ? OR lower(p.first_name || ' ' || p.last_name) LIKE ?)" : "(u.role != 'volunteer' OR u.active = 0 OR u.finance = 1 OR u.announce = 1 OR u.attendance = 1 OR u.app_editor = 1 OR u.studies = 1 OR u.courses = 1 OR u.life_groups = 1)"}
+      WHERE ${q ? "(lower(u.email) LIKE ? OR lower(p.first_name || ' ' || p.last_name) LIKE ?)" : "(u.role != 'volunteer' OR u.active = 0 OR u.finance = 1 OR u.announce = 1 OR u.attendance = 1 OR u.app_editor = 1 OR u.site_editor = 1 OR u.studies = 1 OR u.courses = 1 OR u.life_groups = 1)"}
       ORDER BY u.role = 'volunteer', u.email LIMIT ${limited ? 5000 : 200}`).all(...(q ? [`%${q}%`, `%${q}%`] : []));
     const checkinIds = getSetting(db, 'checkin_user_ids', []);
     const volunteers = db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'volunteer' AND active = 1").get().n;
     const withEmail = db.prepare("SELECT COUNT(*) n FROM people WHERE archived = 0 AND email != ''").get().n;
     // Active accounts not linked to anyone in People: an admin links each one by hand.
     // (A campus-limited admin sees only the accounts they could manage, in all three lists.)
-    const unlinked = db.prepare(`SELECT id, email, role, last_login, created_at, link_requested_at, campus_ids, finance, announce, app_editor, studies FROM users
+    const unlinked = db.prepare(`SELECT id, email, role, last_login, created_at, link_requested_at, campus_ids, finance, announce, app_editor, site_editor, studies FROM users
       WHERE person_id IS NULL AND active = 1 ORDER BY link_requested_at IS NULL, link_requested_at DESC, created_at DESC LIMIT ${limited ? 5000 : 200}`).all()
-      .filter((u) => reach(u)).slice(0, 200).map(({ campus_ids: _c, finance: _f, announce: _a, app_editor: _e, studies: _s, ...u }) => {
+      .filter((u) => reach(u)).slice(0, 200).map(({ campus_ids: _c, finance: _f, announce: _a, app_editor: _e, site_editor: _w, studies: _s, ...u }) => {
         // The person with the same email, shown only when this admin could link to them (a hint; an admin always confirms).
         const sg = linkSuggestion(db, u);
         const { campus_id: sgCampus, ...suggestion } = sg || {};
@@ -317,7 +317,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (req.user.campusIds) {
       // A campus-limited admin can't make an admin or grant church-wide flags, and the new account
       // stays inside their campuses (it defaults to all of theirs).
-      if (role === 'admin' || b.finance || b.announce || b.app_editor || b.studies) throw new HttpError(403, WIDER_MSG);
+      if (role === 'admin' || b.finance || b.announce || b.app_editor || b.site_editor || b.studies) throw new HttpError(403, WIDER_MSG);
       if (campusIds === undefined) campusIds = [...req.user.campusIds];
       else {
         const l = campusList(campusIds);
@@ -328,11 +328,12 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (b.attendance) checkAttendanceCampuses(req, campusList(campusIds));
     if (b.life_groups) checkAttendanceCampuses(req, campusList(campusIds), 'runs groups at');
     if (b.courses) checkCourseCampuses(req, campusList(campusIds));
-    const info = db.prepare("INSERT INTO users (email, role, person_id, campus_ids, finance, announce, attendance, app_editor, studies, courses, life_groups, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'device')")
-      .run(email, role, person, campusList(campusIds), b.finance ? 1 : 0, b.announce ? 1 : 0, b.attendance ? 1 : 0, b.app_editor ? 1 : 0, b.studies ? 1 : 0, b.courses ? 1 : 0, b.life_groups ? 1 : 0);
+    const info = db.prepare("INSERT INTO users (email, role, person_id, campus_ids, finance, announce, attendance, app_editor, site_editor, studies, courses, life_groups, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'device')")
+      .run(email, role, person, campusList(campusIds), b.finance ? 1 : 0, b.announce ? 1 : 0, b.attendance ? 1 : 0, b.app_editor ? 1 : 0, b.site_editor ? 1 : 0, b.studies ? 1 : 0, b.courses ? 1 : 0, b.life_groups ? 1 : 0);
     if (b.courses) audit(db, req, 'user.courses', { user_id: Number(info.lastInsertRowid), granted: true });
+    if (b.site_editor) audit(db, req, 'user.site_editor', { user_id: Number(info.lastInsertRowid), granted: true });
     if (b.life_groups) audit(db, req, 'user.life_groups', { user_id: Number(info.lastInsertRowid), granted: true });
-    audit(db, req, 'user.create', `${email} as ${b.role}${b.checkin ? ' + check-in' : ''}${b.attendance ? ' + attendance' : ''}${b.app_editor ? ' + edit the app' : ''}${b.studies ? ' + Bible studies' : ''}${b.courses ? ' + course manager' : ''}${b.life_groups ? ' + small groups team' : ''}`);
+    audit(db, req, 'user.create', `${email} as ${b.role}${b.checkin ? ' + check-in' : ''}${b.attendance ? ' + attendance' : ''}${b.app_editor ? ' + edit the app' : ''}${b.site_editor ? ' + edit the website' : ''}${b.studies ? ' + Bible studies' : ''}${b.courses ? ' + course manager' : ''}${b.life_groups ? ' + small groups team' : ''}`);
     if (person) {
       audit(db, req, 'user.link', { user_id: Number(info.lastInsertRowid), person_id: person });
       // The dialogs always send a role; Volunteer (the default) isn't a hand choice of more access.
@@ -346,7 +347,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   // The rules for a campus-limited admin editing an account. Fields the dialog re-sends unchanged are
   // dropped (so they never error and never write); anything that would change is checked.
   function dropUnchanged(b, changed, keepCampus) {
-    for (const k of ['finance', 'announce', 'attendance', 'app_editor', 'studies', 'courses', 'life_groups', 'active', 'checkin', 'person_id']) if (!changed[k]) delete b[k];
+    for (const k of ['finance', 'announce', 'attendance', 'app_editor', 'site_editor', 'studies', 'courses', 'life_groups', 'active', 'checkin', 'person_id']) if (!changed[k]) delete b[k];
     if (!changed.campus_ids && !keepCampus) delete b.campus_ids;
   }
   function scopePatch(req, u, b) {
@@ -357,6 +358,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       finance: b.finance !== undefined && Boolean(b.finance) !== Boolean(u.finance),
       announce: b.announce !== undefined && Boolean(b.announce) !== Boolean(u.announce),
       app_editor: b.app_editor !== undefined && Boolean(b.app_editor) !== Boolean(u.app_editor),
+      site_editor: b.site_editor !== undefined && Boolean(b.site_editor) !== Boolean(u.site_editor),
       studies: b.studies !== undefined && Boolean(b.studies) !== Boolean(u.studies),
       life_groups: b.life_groups !== undefined && Boolean(b.life_groups) !== Boolean(u.life_groups), // allowed inside their campuses; checked in PATCH
       attendance: b.attendance !== undefined && Boolean(b.attendance) !== Boolean(u.attendance), // allowed inside their campuses; checked in PATCH
@@ -370,7 +372,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       if (Object.values(changed).some(Boolean)) throw new HttpError(403, SELF_MSG);
     } else {
       if (!accountInReach(req.user, loadAccount(u.id))) throw new HttpError(403, OUT_MSG);
-      if (b.role === 'admin' || changed.finance || changed.announce || changed.app_editor || changed.studies) throw new HttpError(403, WIDER_MSG);
+      if (b.role === 'admin' || changed.finance || changed.announce || changed.app_editor || changed.site_editor || changed.studies) throw new HttpError(403, WIDER_MSG);
       if (changed.campus_ids && (wantCampus === null || !within(JSON.parse(wantCampus), C))) throw new HttpError(403, WIDER_MSG);
       if (['leader', 'staff'].includes(b.role ?? u.role)) {
         const ids = changed.campus_ids ? JSON.parse(wantCampus) : u.campus_ids ? JSON.parse(u.campus_ids) : null;
@@ -404,6 +406,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (b.announce !== undefined) b.announce = Boolean(b.announce);
     if (b.attendance !== undefined) b.attendance = Boolean(b.attendance);
     if (b.app_editor !== undefined) b.app_editor = Boolean(b.app_editor);
+    if (b.site_editor !== undefined) b.site_editor = Boolean(b.site_editor);
     if (b.studies !== undefined) b.studies = Boolean(b.studies);
     if (b.courses !== undefined) b.courses = Boolean(b.courses);
     if (b.life_groups !== undefined) b.life_groups = Boolean(b.life_groups);
@@ -416,7 +419,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     // Same for the small groups team switch: it reaches only the campuses on the account.
     const willRunGroups = b.life_groups !== undefined ? b.life_groups : Boolean(u.life_groups);
     if (willRunGroups && (b.life_groups === true && !u.life_groups || b.campus_ids !== undefined)) checkAttendanceCampuses(req, b.campus_ids !== undefined ? b.campus_ids : u.campus_ids, 'runs groups at');
-    updateFields(db, 'users', u.id, b, ['role', 'campus_ids', 'person_id', 'active', 'finance', 'announce', 'attendance', 'app_editor', 'studies', 'courses', 'life_groups']);
+    updateFields(db, 'users', u.id, b, ['role', 'campus_ids', 'person_id', 'active', 'finance', 'announce', 'attendance', 'app_editor', 'site_editor', 'studies', 'courses', 'life_groups']);
     if (b.person_id !== undefined && b.person_id !== u.person_id) {
       audit(db, req, b.person_id == null ? 'user.unlink' : 'user.link', { user_id: u.id, person_id: b.person_id, from_person_id: u.person_id });
     }
@@ -443,6 +446,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (['role', 'campus_ids', 'person_id', 'active'].some((k) => b[k] !== undefined)) closeStreams({ userId: u.id });
     // Granting or taking back the Bible studies coordinator switch gets its own line, easy to find.
     if (b.studies !== undefined && Boolean(b.studies) !== Boolean(u.studies)) audit(db, req, 'user.studies', { user_id: u.id, granted: b.studies });
+    // Edit the website: its own line for every real change (a re-sent, unchanged value writes nothing).
+    if (b.site_editor !== undefined && Boolean(b.site_editor) !== Boolean(u.site_editor)) audit(db, req, 'user.site_editor', { user_id: u.id, granted: b.site_editor });
     // Likewise the small groups team switch: every grant and removal has its own line.
     if (b.life_groups !== undefined && Boolean(b.life_groups) !== Boolean(u.life_groups)) audit(db, req, 'user.life_groups', { user_id: u.id, granted: b.life_groups });
     if (b.courses !== undefined && Boolean(b.courses) !== Boolean(u.courses)) audit(db, req, 'user.courses', { user_id: u.id, granted: b.courses });

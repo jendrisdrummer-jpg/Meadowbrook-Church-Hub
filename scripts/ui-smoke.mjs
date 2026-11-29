@@ -40,12 +40,12 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
-  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church']];
+  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church'], ['siteeditor', 'siteeditor@meadowbrook.church']];
 // The sidebar each role should see, in order (the demo admin has the announce flag). Rules: min role per item, Giving needs the Finance flag, Announcements the announce flag.
 const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
 // The run sets the church's own word for small groups (Settings → Church), so every screen shows it.
@@ -59,9 +59,11 @@ const NAV_WANT = {
   coursemgr: [...EVERYDAY, GROUPS, 'Courses', 'Services'],
   // A volunteer-level account with the small groups team switch: the groups page, and nothing else extra.
   groupsteam: [...EVERYDAY, GROUPS, 'Services'],
+  // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
+  siteeditor: [...EVERYDAY, GROUPS, 'Services', 'Website'],
   leader: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
   staff: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
-  admin: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Kids Check-in', 'Check-in iPads'],
+  admin: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Website', 'Kids Check-in', 'Check-in iPads'],
 };
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
@@ -81,6 +83,7 @@ async function main() {
     db.prepare("INSERT INTO users (email, role) VALUES ('leader@meadowbrook.church', 'leader')").run();
     db.prepare("INSERT INTO users (email, role, finance) VALUES ('finance@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, studies) VALUES ('coordinator@meadowbrook.church', 'volunteer', 1)").run();
+    db.prepare("INSERT INTO users (email, role, site_editor) VALUES ('siteeditor@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, life_groups, campus_ids) VALUES ('groupsteam@meadowbrook.church', 'volunteer', 1, '[' || (SELECT campus_id FROM groups WHERE id = 1) || ']')").run();
     db.prepare("INSERT INTO settings (key, value) VALUES ('group_label', '\"Life group\"'), ('group_label_plural', '\"Life groups\"')").run();
     // A little Bible studies data, so the page and the person card are checked with real rows.
