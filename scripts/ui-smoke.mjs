@@ -192,6 +192,31 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/ (sidebar menu)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
+        // The website builder's pages (W2): make the starter pages, see the list, open a draft as a real web page.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website`);
+          await page.waitForSelector('[data-starter], table.list');
+          if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('table.list tbody tr'); }
+          const rows = await page.locator('table.list tbody tr').count();
+          if (rows < 10) problems.push(`the Website page lists ${rows} pages after creating the starter pages (want 10 or more)`);
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-pages.png`), fullPage: true });
+          await page.click('[data-edit]');
+          await page.waitForSelector('dialog[open] input[name=title]');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-details.png`) });
+          await page.click('dialog[open] [data-close]');
+          for (const slug of ['', 'plan-your-visit']) {
+            const resp = await page.goto(`${base}/site-preview/${slug}`);
+            await page.waitForSelector('main h1');
+            const info = await page.evaluate((vw) => ({ overflow: document.documentElement.scrollWidth - vw, h1: document.querySelectorAll('h1').length, small: [...document.querySelectorAll('main p, main li')].some((e) => parseFloat(getComputedStyle(e).fontSize) < 15) }), viewport.width);
+            if (resp.status() !== 200) problems.push(`preview /${slug} gave ${resp.status()}`);
+            if (info.h1 !== 1) problems.push(`preview /${slug} has ${info.h1} H1s`);
+            if (info.overflow > 2) problems.push(`preview /${slug} scrolls sideways by ${info.overflow}px at ${size} size`);
+            if (info.small) problems.push(`preview /${slug} has text under 15px`);
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-preview-${slug || 'home'}.png`), fullPage: true });
+          }
+          results.push({ area: 'hub', page: '/website (pages and preview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-preview-home.png` });
+        }
         // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
         if (who === 'groupsteam' && only !== 'app') {
           problems = [];

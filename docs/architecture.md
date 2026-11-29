@@ -48,6 +48,8 @@ header, `html`/`mount`, icons, dialogs, toasts, dates, `chips`, `pickPerson`), `
 | `media.js` / `mux.js` / `podcast.js` | YouTube sync (channel or messages playlist; each new video placed In the app / Not in the app / Needs a look) and live detection. `mux.js` and `podcast.js` are dormant (the church doesn’t use Mux; no staff screen). |
 | `backup.js` | Encrypted nightly backups to the disk and Google Drive. |
 | `classes.js` | Rules for Classes that need no request: marking a quiz, whether a make-up is open, how fast video credit may grow, question checks. Pure, so tests use fixed dates. |
+| `site/preview.js` | The website builder’s draft preview (`/site-preview/<address>`): renders one page’s draft with the shared renderer, for the website team only (see [security.md](security.md)). The public site and host switch arrive in later steps ([plan](plans/website/plan.md)). |
+| `../public/js/site/` | `registry.js` (block types, section options, limits, starter pages, `cleanDoc`, `cleanLink`; pure) and `render.js` (`renderPage(doc, globals, data, opts)`; pure, escapes everything), imported by the server and, later, the editor, so there is one renderer and one validator. `../public/js/escape.js` is the escaping core of the `html` tag, shared with `lib.js`. `../public/site/site.css` is the default theme. |
 | `csv.js` | CSV parsing/writing for imports and exports. |
 | `checkin-events.js` | The kids' check-in record: `recordEvent` (closed `ACTIONS` list, actor taken from the request, detail capped), called inside the same `tx()` as the change it records. |
 

@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (47 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (48 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -106,6 +106,13 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 | `class_enrolments` → classes (RESTRICT), people (CASCADE) | One row per class and person; `removed_at` is a soft removal. |
 | `class_progress` → enrolments (CASCADE), steps (RESTRICT) | One row per enrolment and step: `state` started/done, `method` (attended, absent, makeup, watched, passed, manual), video `position_sec`/`max_sec`/`duration_sec`/`watched`, quiz `score` (best percent)/`attempts`/`passed`, `makeup_notified_at`. **Quiz answers are not stored.** |
 | `class_completions` → classes (RESTRICT), people (CASCADE) | Append-only history: `completed_at` (church date), `method` steps/manual, `by_user`, `note` (why, for a manual one), `revoked_at`/`revoked_by` (soft). |
+
+### Website builder (migration 48)
+| Table | Purpose |
+|---|---|
+| `site_pages` → campuses (SET NULL), users (SET NULL) | One row per page: `slug` (UNIQUE; `''` is the home page; lower-case a-z0-9 and `-`, one `/` at most; first segments such as `api`, `app`, `uploads` are reserved in code), `title`, optional `campus_id`, small JSON `nav` and `seo`, `draft` (the page document, JSON, rebuilt by `cleanDoc` on every save, 300 KB at most), `draft_rev` (bumped on each save; an older copy can’t overwrite), `published` and `published_at` (empty until the Publish step), `deleted_at` (soft delete; the address stays taken). |
+| `site_publishes` → users (SET NULL) | What each Publish replaced, so a publish can be rolled back. Empty until the Publish step. |
+| `site_assets` → users (SET NULL) | The picture library (name, size, description). Empty until the pictures step; a page can only name a picture that has a row here. |
 
 ### Giving (Finance permission only)
 | Table | Purpose |

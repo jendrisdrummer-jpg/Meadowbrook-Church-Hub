@@ -1,0 +1,44 @@
+// "/site-preview/<address>": a page's DRAFT drawn as a real web page, for the people who build the site.
+// It lives on the Hub's own host, needs a signed-in account with the Edit the website switch (admins
+// included), is never indexed, and loads no scripts. The same renderer will draw the public site.
+import { Router } from 'express';
+import { canEditSite } from '../auth.js';
+import { getSetting } from '../db.js';
+import { html, raw } from '../../public/js/escape.js';
+import { renderPage } from '../../public/js/site/render.js';
+import { isSlug } from '../../public/js/site/registry.js';
+
+// Stylesheet only from this site, pictures from this site, nothing else; and only the Hub may frame it.
+const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+function document(title, body, ribbon) {
+  return html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>${title}</title><link rel="stylesheet" href="/site/site.css"></head>
+<body><a class="skip" href="#main">Skip to the page</a><div class="preview-ribbon" role="note">Preview, not public <span>${ribbon}</span></div>
+<main id="main">${raw(body)}</main></body></html>`.toString();
+}
+
+export default function previewRoutes(db) {
+  const r = Router();
+  const send = (res, status, page) => {
+    res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP, 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' }).send(page);
+  };
+  const note = (title, line) => `<section class="sec scheme-light sp-l"><div class="sec-in"><h1>${title}</h1><p>${line}</p></div></section>`;
+
+  r.get(/^\/site-preview(?:\/(.*))?$/, (req, res) => {
+    // Plain words, no page content, for anyone who isn't allowed.
+    if (!req.user) return send(res, 401, document('Please sign in', note('Please sign in', 'Sign in to the Hub, then open this page again.'), ''));
+    if (!canEditSite(req.user)) return send(res, 403, document('No access', note('This page is for the website team', 'Ask an admin for the Edit the website switch.'), ''));
+    let slug;
+    try { slug = decodeURIComponent(req.params[0] ?? '').replace(/\/+$/, '').toLowerCase(); } catch { slug = null; }
+    const row = slug != null && (slug === '' || isSlug(slug)) ? db.prepare('SELECT * FROM site_pages WHERE slug = ? AND deleted_at IS NULL').get(slug) : null;
+    const church = String(getSetting(db, 'church_name', '') || 'Church');
+    if (!row) return send(res, 404, document('Page not found', note('That page isn’t here', 'There is no page at this address yet. Add it from the Website page in the Hub.'), church));
+    let doc;
+    try { doc = JSON.parse(row.draft); } catch { doc = { v: 1, sections: [] }; }
+    const { html: body } = renderPage(doc, { name: church }, {}, { base: '/site-preview' });
+    send(res, 200, document(`${row.title} · ${church}`, body, `Draft of “${row.title}”`));
+  });
+  return r;
+}

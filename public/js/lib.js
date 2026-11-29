@@ -33,26 +33,9 @@ export const put = (url, body) => api('PUT', url, body);
 export const del = (url, body) => api('DELETE', url, body);
 
 // ---------------------------------------------------------------- safe HTML
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
-
-class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
-export const raw = (s) => new Raw(s);
-
-// Tagged template: interpolations are escaped unless wrapped in raw() or produced by html``.
-export function html(strings, ...values) {
-  let out = strings[0];
-  values.forEach((v, i) => {
-    out += render(v) + strings[i + 1];
-  });
-  return new Raw(out);
-}
-function render(v) {
-  if (v instanceof Raw) return v.s;
-  if (Array.isArray(v)) return v.map(render).join('');
-  if (v === false || v == null) return '';
-  return esc(v);
-}
+// The escaping core lives in escape.js (shared with the website renderer on the server).
+import { esc, raw, html, render } from './escape.js';
+export { esc, raw, html };
 
 export function mount(el, content) {
   el.innerHTML = render(content);
