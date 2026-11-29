@@ -567,6 +567,7 @@ These answer or refine the table above. Where one changes the plan, the change i
    site. Modelled on `app_editor`: admins grant it, church-wide (a campus-limited admin can't give or take it),
    audited, and admins who cover every campus always have it. **29 Nov: campus-limited admins need the switch** too (the owner's decision on the review's M1); only an unrestricted admin can grant it. Whoever has it can also publish. **Built in W1** (migration, `requireSiteEditor`,
    Settings → Accounts switch, Website page and menu item). Domains and the preview key stay admin-only, no campus limit (W8).
+   **29 Nov: anyone with the switch edits every page**, campus pages and shared pages alike: there is no per-campus limit for editors.
 3. **Fonts (D4): self-hosted free (SIL OFL) fonts only for now.** The font source may change later, so everything that
    names a font family or its files goes through one module (`FONTS` in `public/js/site/registry.js`, plus the one
    function that builds `@font-face` and preloads). No font host appears anywhere else in code, CSS or the CSP. [W6]

@@ -75,6 +75,12 @@ export const BLOCKS = {
 // ---------------------------------------------------------------- small checks
 
 const CONTROL = /[\x00-\x1f\x7f-\x9f\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2066}-\u{2069}\u{feff}]/gu;
+// Same, but a line break survives (rich text keeps its \n).
+const CONTROL_KEEP_NL = /[\x00-\x09\x0b-\x1f\x7f-\x9f\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2066}-\u{2069}\u{feff}]/gu;
+// Own-property lookups only: a stored type, layout or colour named constructor or __proto__ is simply unknown.
+export const has = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key);
+// Bytes as stored (a 3-byte character counts 3), the same in Node and the browser.
+export const byteLength = (s) => new TextEncoder().encode(s).length;
 export const cleanText = (s, max) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(CONTROL, '').trim().slice(0, max);
 
 // A link is kept only when it is one of: https:, mailto:, tel:, a path on this site, or an #anchor.
@@ -129,7 +135,7 @@ export function cleanRich(v, note = () => {}) {
     const out = [];
     for (const r of Array.isArray(list) ? list.slice(0, LIMITS.richRuns) : []) {
       if (!r || typeof r !== 'object') continue;
-      const t = String(r.t ?? '').replace(CONTROL, '').replace(/\r\n?/g, '\n').slice(0, Math.min(LIMITS.runText, Math.max(0, budget)));
+      const t = String(r.t ?? '').replace(/\r\n?/g, '\n').replace(CONTROL_KEEP_NL, '').slice(0, Math.min(LIMITS.runText, Math.max(0, budget)));
       if (!t) continue;
       budget -= t.length;
       const run = { t };
@@ -178,7 +184,7 @@ export function cleanDoc(input, ctx = {}) {
   let total = 0;
 
   const cleanBlock = (b, inColumns) => {
-    if (!b || typeof b !== 'object' || !BLOCKS[b.type]) { note('Something we don’t recognise was removed.'); return null; }
+    if (!b || typeof b !== 'object' || !has(BLOCKS, b.type)) { note('Something we don’t recognise was removed.'); return null; }
     if (total >= LIMITS.blocksPerPage) { note(`A page can hold ${LIMITS.blocksPerPage} blocks, so the rest were left out.`); return null; }
     const def = BLOCKS[b.type];
     if (b.type === 'columns' && inColumns) { note('Columns can’t go inside columns, so they were removed.'); return null; }
@@ -194,7 +200,7 @@ export function cleanDoc(input, ctx = {}) {
       else if (kind.k === 'enum') props[name] = kind.values.includes(v) ? v : def.defaults.props[name];
       else if (kind.k === 'bool') props[name] = v === true;
       else if (kind.k === 'cols') {
-        const want = COLUMN_RATIOS[props.ratio] || 2;
+        const want = has(COLUMN_RATIOS, props.ratio) ? COLUMN_RATIOS[props.ratio] : 2;
         const cols = Array.from({ length: want }, () => []);
         (Array.isArray(v) ? v : []).forEach((col, i) => {
           for (const child of Array.isArray(col) ? col.slice(0, LIMITS.blocksPerSection) : []) {
@@ -221,9 +227,9 @@ export function cleanDoc(input, ctx = {}) {
       const c = cleanBlock(b, false);
       if (c) blocks.push(c);
     }
-    const variant = SECTION_VARIANTS[s.variant] ? s.variant : 'stack';
+    const variant = has(SECTION_VARIANTS, s.variant) ? s.variant : 'stack';
     const sec = {
-      id: take(s.id), variant, scheme: SCHEMES[s.scheme] ? s.scheme : 'light',
+      id: take(s.id), variant, scheme: has(SCHEMES, s.scheme) ? s.scheme : 'light',
       space: SPACES.includes(s.space) ? s.space : 'm', width: WIDTHS.includes(s.width) ? s.width : 'normal',
       anchor: typeof s.anchor === 'string' && /^[a-z0-9-]{1,40}$/.test(s.anchor) ? s.anchor : '', blocks,
     };
@@ -393,11 +399,11 @@ export const STARTER_SET = ['home', 'what-we-believe', 'plan-your-visit', 'times
 
 // buildTemplate(id, { church, campus }) → a cleaned page document. Deterministic: ids are assigned in order.
 export function buildTemplate(id, vars = {}) {
+  if (!has(PAGE_TEMPLATES, id)) return null;
   const t = PAGE_TEMPLATES[id];
-  if (!t) return null;
   const fill = (v) => (typeof v === 'string' ? v.replace(/\{church\}/g, () => vars.church || 'our church').replace(/\{campus\}/g, () => vars.campus || 'our campus') : Array.isArray(v) ? v.map(fill) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v);
   const withDefaults = (b) => ({ ...b, props: { ...BLOCKS[b.type].defaults.props, ...b.props, ...(b.type === 'columns' ? { cols: b.props.cols.map((c) => c.map(withDefaults)) } : {}) } });
   const doc = fill({ v: 1, sections: t.sections.map((s) => ({ ...s, blocks: s.blocks.map(withDefaults) })) });
   return cleanDoc(doc).doc;
 }
-export const templateTitle = (id, vars = {}) => String(PAGE_TEMPLATES[id]?.title ?? '').replace(/\{campus\}/g, () => vars.campus || 'Campus').replace(/\{church\}/g, () => vars.church || 'Church');
+export const templateTitle = (id, vars = {}) => String(has(PAGE_TEMPLATES, id) ? PAGE_TEMPLATES[id].title : '').replace(/\{campus\}/g, () => vars.campus || 'Campus').replace(/\{church\}/g, () => vars.church || 'Church');

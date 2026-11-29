@@ -189,10 +189,10 @@ test('rename, change the address, menu and search details; the home page address
   const id = pageBySlug('kids').id;
   const r = await api('volFlag', 'PATCH', `/site/pages/${id}`, { title: 'Kids and families' });
   assert.equal(r.data.title, 'Kids and families');
-  assert.deepEqual(audits('site.page').at(-1).d, { action: 'rename', id, from: 'Kids', to: 'Kids and families' });
+  assert.deepEqual(audits('site.page').at(-1).d, { action: 'update', id, changed: { title: { from: 'Kids', to: 'Kids and families' } } });
   const s = await api('volFlag', 'PATCH', `/site/pages/${id}`, { slug: 'children' });
   assert.equal(s.data.slug, 'children');
-  assert.deepEqual(audits('site.page').at(-1).d, { action: 'slug', id, from: 'kids', to: 'children' });
+  assert.deepEqual(audits('site.page').at(-1).d, { action: 'update', id, changed: { slug: { from: 'kids', to: 'children' } } });
   assert.equal((await api('volFlag', 'PATCH', `/site/pages/${id}`, { slug: 'about-us' })).status, 409);
   assert.equal((await api('volFlag', 'PATCH', `/site/pages/${id}`, { slug: 'api' })).status, 400);
   assert.equal((await api('volFlag', 'PATCH', `/site/pages/${id}`, { slug: '' })).status, 400, 'only the home page has the front address');
@@ -205,6 +205,18 @@ test('rename, change the address, menu and search details; the home page address
   assert.equal(d.data.seo.title.length, 160);
   assert.deepEqual(Object.keys(d.data.seo).sort(), ['description', 'noindex', 'title']);
   assert.equal(d.data.seo.noindex, true);
+  // One audit line for the whole PATCH, listing every field that changed (and nothing when nothing did).
+  const n = audits('site.page').length;
+  const multi = await api('volFlag', 'PATCH', `/site/pages/${id}`, { title: 'Kids again', campus_id: 1, nav: { label: 'Kids!' } });
+  assert.equal(multi.status, 200);
+  assert.equal(audits('site.page').length, n + 1);
+  const line = audits('site.page').at(-1).d;
+  assert.equal(line.action, 'update');
+  assert.deepEqual(Object.keys(line.changed).sort(), ['campus_id', 'nav', 'title']);
+  assert.deepEqual(line.changed.campus_id, { from: null, to: 1 });
+  await api('volFlag', 'PATCH', `/site/pages/${id}`, { title: 'Kids again', campus_id: 1 });
+  assert.equal(audits('site.page').length, n + 1, 'nothing changed, nothing audited');
+  await api('volFlag', 'PATCH', `/site/pages/${id}`, { title: 'Kids and families', campus_id: null });
   const kept = await api('volFlag', 'PATCH', `/site/pages/${id}`, { seo: { description: 'New' } });
   assert.equal(kept.data.seo.title.length, 160, 'a partial change keeps the rest');
 });
@@ -388,4 +400,46 @@ test('the site stylesheet is a plain public file; nothing else of the builder is
   assert.equal(css.status, 200);
   assert.match(css.headers.get('content-type'), /text\/css/);
   for (const url of ['/api/site/pages', '/api/site/templates']) assert.equal((await fetch(base + url)).status, 401, url);
+});
+
+test('names like constructor and __proto__ are just unknown: a template, a block, a layout, a colour', async () => {
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    const r = await api('admin', 'POST', '/site/pages', { title: 'Odd', template: name });
+    assert.equal(r.status, 400, name);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM site_pages WHERE title = 'Odd'").get().n, 0);
+  }
+  const id = pageBySlug('children').id;
+  const rev = pageBySlug('children').draft_rev;
+  const r = await api('admin', 'PUT', `/site/pages/${id}/draft`, { rev, doc: { v: 1, sections: [{ variant: 'constructor', scheme: '__proto__', blocks: [{ type: 'constructor', props: {} }, { type: '__proto__' }, { type: 'toString' }, { type: 'columns', props: { ratio: 'constructor', cols: [[]] } }] }] } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.doc.sections[0].variant, 'stack');
+  assert.equal(r.data.doc.sections[0].scheme, 'light');
+  assert.deepEqual(r.data.doc.sections[0].blocks.map((b) => b.type), ['columns']);
+});
+
+test('the 300 KB limit counts bytes, not characters', async () => {
+  const id = pageBySlug('children').id;
+  const rev = pageBySlug('children').draft_rev;
+  const before = pageBySlug('children').draft;
+  // About 150,000 three-byte characters in the document: 150 KB of characters but over 300 KB of bytes once
+  // the run is at its text limit several times over.
+  const run = { t: '\u4e2d'.repeat(LIMITS.runText) };
+  const body = { k: 'p', runs: [run] };
+  const doc = { v: 1, sections: [{ blocks: Array.from({ length: 30 }, () => ({ type: 'text', props: { body: [body, body, body] } })) }] };
+  const bytes = Buffer.byteLength(JSON.stringify(doc));
+  assert.ok(bytes > LIMITS.docBytes && JSON.stringify(doc).length < LIMITS.docBytes * 1.2, `${bytes}`);
+  const r = await api('admin', 'PUT', `/site/pages/${id}/draft`, { rev, doc });
+  assert.equal(r.status, 413);
+  assert.equal(pageBySlug('children').draft, before);
+  // A cleaned document that is over the limit in bytes is refused too, not stored.
+  const dense = { v: 1, sections: Array.from({ length: 6 }, () => ({ blocks: Array.from({ length: 5 }, () => ({ type: 'text', props: { body: [{ k: 'p', runs: [{ t: '\u4e2d'.repeat(600) }] }] } })) })) };
+  const ok = await api('admin', 'PUT', `/site/pages/${id}/draft`, { rev, doc: dense });
+  assert.ok([200, 413].includes(ok.status));
+  assert.ok(Buffer.byteLength(pageBySlug('children').draft) <= LIMITS.docBytes);
+});
+
+test('the preview page is sandboxed: no scripts, no same-origin, links may open in a new tab', async () => {
+  const csp = (await preview('admin', '/site-preview/')).headers.get('content-security-policy');
+  assert.match(csp, /sandbox allow-popups allow-popups-to-escape-sandbox/);
+  assert.ok(!/allow-same-origin|allow-scripts/.test(csp), csp);
 });

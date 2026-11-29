@@ -9,7 +9,7 @@ import { renderPage } from '../../public/js/site/render.js';
 import { isSlug } from '../../public/js/site/registry.js';
 
 // Stylesheet only from this site, pictures from this site, nothing else; and only the Hub may frame it.
-const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox";
 
 function document(title, body, ribbon) {
   return html`<!doctype html>

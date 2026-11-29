@@ -7,7 +7,7 @@ import { requireSiteEditor } from '../auth.js';
 import { getSetting } from '../db.js';
 import { HttpError, bad, notFound, int, str, audit } from '../http.js';
 import {
-  LIMITS, PAGE_TEMPLATES, STARTER_SET, cleanDoc, cleanText, buildTemplate, templateTitle, slugProblem, slugify,
+  LIMITS, PAGE_TEMPLATES, byteLength, STARTER_SET, cleanDoc, cleanText, buildTemplate, templateTitle, slugProblem, slugify,
 } from '../../public/js/site/registry.js';
 
 const MAX_ROWS = 200; // live and deleted pages together, so the list is always complete
@@ -55,7 +55,7 @@ export default function websiteRoutes(db) {
   };
   const draftJson = (doc) => {
     const out = JSON.stringify(doc);
-    if (out.length > LIMITS.docBytes) throw tooBig();
+    if (byteLength(out) > LIMITS.docBytes) throw tooBig();
     return out;
   };
 
@@ -86,8 +86,8 @@ export default function websiteRoutes(db) {
   r.post('/site/pages', requireSiteEditor, (req, res) => {
     const b = req.body || {};
     const template = str(b.template, 40) || 'blank';
+    if (!Object.hasOwn(PAGE_TEMPLATES, template)) throw bad('Please choose one of the starter pages.');
     const t = PAGE_TEMPLATES[template];
-    if (!t) throw bad('Please choose one of the starter pages.');
     const campus = campusOrNull(b.campus_id);
     if (t.campus && !campus) throw bad('Please choose which campus this page is for.');
     const title = cleanText(b.title, LIMITS.title) || templateTitle(template, { church: church(), campus: campus ? campus.short_name || campus.name : '' });
@@ -150,8 +150,11 @@ export default function websiteRoutes(db) {
     if (b.seo !== undefined) next.seo = cleanSeo(b.seo, next.seo);
     db.prepare('UPDATE site_pages SET title = ?, slug = ?, campus_id = ?, nav = ?, seo = ? WHERE id = ?')
       .run(next.title, next.slug, next.campus_id, JSON.stringify(next.nav), JSON.stringify(next.seo), p.id);
-    if (next.slug !== p.slug) audit(db, req, 'site.page', { action: 'slug', id: p.id, from: p.slug, to: next.slug });
-    else if (next.title !== p.title) audit(db, req, 'site.page', { action: 'rename', id: p.id, from: p.title, to: next.title });
+    // One line for the whole change: what each changed field was and became.
+    const was = { title: p.title, slug: p.slug, campus_id: p.campus_id, nav: parse(p.nav, {}), seo: parse(p.seo, {}) };
+    const changed = {};
+    for (const k of Object.keys(was)) if (JSON.stringify(was[k]) !== JSON.stringify(next[k])) changed[k] = { from: was[k], to: next[k] };
+    if (Object.keys(changed).length) audit(db, req, 'site.page', { action: 'update', id: p.id, changed });
     res.json(shape(db.prepare('SELECT * FROM site_pages WHERE id = ?').get(p.id)));
   });
 
@@ -184,7 +187,7 @@ export default function websiteRoutes(db) {
     const rev = int(b.rev, 'Version');
     if (rev == null) throw bad('Please send the version you started from.');
     if (!b.doc || typeof b.doc !== 'object' || Array.isArray(b.doc)) throw bad('There is nothing to save.');
-    if (JSON.stringify(b.doc).length > LIMITS.docBytes) throw tooBig();
+    if (byteLength(JSON.stringify(b.doc)) > LIMITS.docBytes) throw tooBig();
     const { doc, problems } = cleanDoc(b.doc, ctx());
     const json = draftJson(doc);
     const out = db.prepare("UPDATE site_pages SET draft = ?, draft_rev = draft_rev + 1, draft_at = datetime('now'), draft_by = ? WHERE id = ? AND draft_rev = ?").run(json, req.user.id, p.id, rev);

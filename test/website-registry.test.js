@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  LIMITS, BLOCKS, PAGE_TEMPLATES, STARTER_SET, cleanDoc, cleanLink, cleanRich, buildTemplate, publishWarnings, slugProblem, slugify, isSlug, RESERVED_SLUGS,
+  LIMITS, BLOCKS, PAGE_TEMPLATES, has, byteLength, templateTitle, STARTER_SET, cleanDoc, cleanLink, cleanRich, buildTemplate, publishWarnings, slugProblem, slugify, isSlug, RESERVED_SLUGS,
 } from '../public/js/site/registry.js';
 import { renderPage } from '../public/js/site/render.js';
 import { contrast } from '../public/js/contrast.js';
@@ -143,6 +143,32 @@ test('rich text: only the small model survives, links are filtered, never HTML',
   const big = cleanRich(Array.from({ length: 200 }, () => ({ k: 'p', runs: [{ t: 'x'.repeat(2000) }] })));
   assert.ok(big.length <= LIMITS.richNodes);
   assert.ok(big.reduce((n, p) => n + p.runs.reduce((m, r) => m + r.t.length, 0), 0) <= LIMITS.richText);
+});
+
+test('own properties only: constructor, toString and __proto__ are unknown, never a crash', () => {
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    const { doc } = cleanDoc({ sections: [{ variant: name, scheme: name, blocks: [{ type: name, props: {} }, { type: 'columns', props: { ratio: name, cols: [] } }] }] });
+    assert.equal(doc.sections[0].variant, 'stack', name);
+    assert.equal(doc.sections[0].scheme, 'light', name);
+    assert.deepEqual(doc.sections[0].blocks.map((b) => b.type), ['columns'], name);
+    assert.equal(doc.sections[0].blocks[0].props.cols.length, 2, name);
+    assert.equal(buildTemplate(name), null, name);
+    assert.equal(templateTitle(name), '', name);
+    assert.equal(has(BLOCKS, name), false, name);
+  }
+  assert.equal(has(BLOCKS, 'heading'), true);
+  assert.equal(has(BLOCKS, 42), false);
+});
+
+test('bytes are counted as stored', () => {
+  assert.equal(byteLength('abc'), 3);
+  assert.equal(byteLength(String.fromCharCode(0x4e2d)), 3);
+  assert.equal(byteLength(String.fromCodePoint(0x1f600)), 4);
+});
+
+test('rich text keeps a line break inside a run; other control characters go', () => {
+  const t = cleanRich([{ k: 'p', runs: [{ t: `one${ch(13, 10)}two${ch(10)}three${ch(7)}${ch(0)}four` }] }]);
+  assert.equal(t[0].runs[0].t, 'one\ntwo\nthreefour');
 });
 
 test('pictures: only a name the site knows is kept', () => {
