@@ -77,11 +77,14 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   app.use(loadUser(db));
   app.use(requireAppHeader);
 
-  // Public and quick: the database answers and is at the schema this code expects. No details.
+  // Public and quick: the database answers and is at least at the schema this code expects. No
+  // details. A newer database (code rolled back after a migration ran) still passes: migrations
+  // are additive, the old code ignores the new tables, and a strict match would make every
+  // rollback fail Render's health check.
   app.get('/healthz', (_req, res) => {
     try {
       db.prepare('SELECT 1').get();
-      if (db.prepare('PRAGMA user_version').get().user_version !== SCHEMA_VERSION) throw new Error('schema');
+      if (db.prepare('PRAGMA user_version').get().user_version < SCHEMA_VERSION) throw new Error('schema');
       res.json({ ok: true });
     } catch {
       res.status(503).json({ ok: false, reason: 'database' });

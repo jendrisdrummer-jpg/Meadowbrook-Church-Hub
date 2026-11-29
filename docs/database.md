@@ -96,7 +96,7 @@ Merging two people moves their `study_people`, `study_completions` (and the teac
 | `connect_cards` → people | Cards guests fill in from the app. |
 
 ### Courses (code name: classes; migration 44)
-The feature was built as Classes and shown as **Courses**; tables and routes keep the `class_` names. What a church calls them is two settings, `course_label` ("Course") and `course_label_plural` ("Courses"), not columns. Migration 44 follows 41 (Bible studies), 42 and 43 (indexes); it was first written as 40 and renumbered when merged onto milestone-1. It also adds `users.courses` (INTEGER, default 0): the "Course managers" switch (added to 44 while 44 was unshipped, so no 45).
+The feature was built as Classes and shown as **Courses**; tables and routes keep the `class_` names. What a church calls them is two settings, `course_label` ("Course") and `course_label_plural` ("Courses"), not columns. Migration 44 follows 41 (Bible studies), 42 and 43 (indexes); it was first written as 40 and renumbered when merged onto milestone-1. It also adds `users.courses` (INTEGER, default 0): the "Course managers" switch (added to 44 while 44 was unshipped, so no 45). An optional `classes` settings value can override the defaults `pass_pct` (80), `watch_pct` (90) and `quiz_attempts_per_hour` (20) (`server/classes.js`); nothing in the UI sets it yet.
 
 | Table | Purpose |
 |---|---|
