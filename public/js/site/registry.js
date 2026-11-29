@@ -296,7 +296,7 @@ export const PAGE_TEMPLATES = {
       SEC('stack', 'alt', [COLS('1-1', [H('Who we are', 'l'), T('[Two or three sentences about your church: how long you have met, who comes, and what a Sunday is like.]')], [IMG()])], { template: 'welcome' }),
       SEC('centered', 'brand', [H('Visiting for the first time?', 'l'), TL('Tell us you’re coming and someone will meet you, show you where to park and help with kids.'), B('Plan your visit', '/plan-your-visit')], { template: 'plan-your-visit' }),
       SEC('stack', 'light', [H('Kids on Sunday', 'l'), T('Classes run during the service. [Say which ages, and where to check in.]'), B('About kids', '/kids', 'secondary')], { template: 'kids' }),
-      SEC('stack', 'alt', [H('Watch online', 'l'), B('Watch online', '/watch', 'secondary')], { template: 'watch' }),
+      SEC('stack', 'alt', [H('Latest messages', 'l'), B('Watch online', '/watch', 'secondary')], { template: 'watch' }),
       CTA('This Sunday', '[Add your next service, for example: Sunday at 10:45 am at the main campus.]', 'Plan your visit'),
     ],
   },

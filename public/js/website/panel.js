@@ -11,6 +11,14 @@ const meta = (type, name) => (has(FIELDS, type) && has(FIELDS[type], name) ? FIE
 
 const choices = (values) => Object.entries(values).map(([value, label]) => ({ value, label }));
 
+// A section's line in the list: its first heading (calm, no kind), or "Section N".
+const sectionHeading = (s, n) => {
+  const id = firstHeadingId(s);
+  const find = (bl) => { for (const b of bl) { if (b.id === id) return b; if (b.type === 'columns') for (const c of b.props.cols) { const h = find(c); if (h) return h; } } return null; };
+  const h = id ? find(s.blocks) : null;
+  return h ? String(h.props.text).replace(/\s+/g, ' ').slice(0, 60) : `Section ${n + 1}`;
+};
+
 // A block's line in the lists: its kind, with the words that tell two of the same kind apart. A section's first
 // heading is already in the section's own name, so it shows as just “Heading”.
 export function blockTitle(b, hideWords = false) {
@@ -27,7 +35,7 @@ export function outline(doc, selected) {
       ${b.type === 'columns' ? html`<ul class="se-tree">${b.props.cols.map((c, i) => html`<li><span class="se-col" style="--depth:${depth + 1}">Column ${i + 1}</span><ul class="se-tree">${blockRows(c, depth + 2, firstHead)}</ul></li>`)}</ul>` : ''}
     </li>`);
   return html`<ul class="se-tree">${doc.sections.map((s, n) => html`<li>
-      <button type="button" class="se-row se-sec" data-act="select" data-id="${s.id}" style="--depth:0" ${s.id === selected ? raw('aria-current="true"') : ''}>${n + 1} · ${sectionName(s, n)}</button>
+      <button type="button" class="se-row se-sec" data-act="select" data-id="${s.id}" style="--depth:0" ${s.id === selected ? raw('aria-current="true"') : ''}>${n + 1}. ${sectionHeading(s, n)}</button>
       <ul class="se-tree">${blockRows(s.blocks, 1, firstHeadingId(s))}</ul>
     </li>`)}</ul>`;
 }
@@ -133,7 +141,8 @@ const SKETCH = {
   'text-picture': S(`${line(10, 50, 18, 5)}${line(10, 54, 31)}${line(10, 48, 39)}${line(10, 52, 47)}<rect x="66" y="10" width="46" height="52" rx="4" stroke-width="2"/><path d="m70 54 14-16 10 10 6-6 8 12" stroke-width="2"/>`),
   'three-columns': S([8, 47, 86].map((x) => `${line(x, x + 24, 18, 4)}${line(x, x + 26, 32)}${line(x, x + 22, 40)}${line(x, x + 24, 48)}`).join('')),
   invitation: S(`<rect x="3" y="8" width="114" height="56" rx="5" fill="currentColor" fill-opacity=".14" stroke-width="1.5"/>${line(32, 88, 24, 5)}${line(24, 96, 35)}<rect x="46" y="44" width="28" height="10" rx="5" stroke-width="2"/>`),
-  'next-step': S(`<rect x="3" y="8" width="114" height="56" rx="5" fill="currentColor" fill-opacity=".34" stroke-width="1.5"/>${line(36, 84, 26, 5)}${line(28, 92, 37)}<rect x="46" y="45" width="28" height="9" rx="4.5" stroke-width="2"/>`),
+  // A dark band with light lines, so it looks different from the Invitation band beside it.
+  'next-step': S(`<rect x="3" y="8" width="114" height="56" rx="5" fill="currentColor" fill-opacity=".85" stroke-width="1.5"/><g style="stroke:var(--panel)">${line(36, 84, 26, 5)}${line(28, 92, 37)}<rect x="46" y="45" width="28" height="9" rx="4.5" stroke-width="2"/></g>`),
   blank: S('<rect x="6" y="8" width="108" height="56" rx="5" stroke-width="2" stroke-dasharray="5 5"/>'),
 };
 

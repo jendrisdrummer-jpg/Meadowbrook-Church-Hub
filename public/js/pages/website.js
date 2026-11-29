@@ -31,8 +31,7 @@ export default async function website(el, editId) {
     </td></tr>`;
 
   mount(el, html`
-    <p class="muted" style="margin-top:-6px">This is where the church’s public website will be built. Create starter pages, then press Edit to change a page: pick a section or a block, change its words and look in the panel, and watch the page change.
-      Everything saves by itself. Nothing is public yet: these pages can only be seen here, by people with the Edit the website switch.</p>
+    <p class="muted" style="margin-top:-6px">This is where the church’s public website will be built. <span class="se-only-wide">Create starter pages, then press Edit to change a page: pick a section or a block, change its words and look in the panel, and watch the page change. Everything saves by itself.</span><span class="se-only-narrow">You can look at each page here with Open. To change a page, use a laptop or tablet.</span> Nothing is public yet: these pages can only be seen here, by people with the Edit the website switch.</p>
     ${live.length ? html`<div class="card table-scroll"><table class="list stack-sm"><thead><tr><th scope="col">Page</th><th scope="col">Last saved</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${live.map(row)}</tbody></table></div>`
       : html`<div class="card stack" style="max-width:640px;margin:24px auto;text-align:center">

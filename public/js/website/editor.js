@@ -13,7 +13,7 @@ import { createSaver } from './saver.js';
 import { outline, pagePanel, sectionPanel, blockPanel, pageOptions, sectionChoices } from './panel.js';
 
 const LAPTOP = 1100;
-const MIN_SCALE = 0.6; // below this the page would be too small to read: the canvas scrolls sideways instead
+const MIN_SCALE = 0.6; // below this the laptop-width page would be too small to read: the phone view is shown instead
 const PHONE = 390;
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 const sameDoc = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -60,7 +60,7 @@ export default async function editor(el, pageId) {
         <button type="button" class="btn" data-act="add-section">${icon('plus')} Add a section</button>
         <button type="button" class="icon-btn" data-act="undo" aria-label="Undo" title="Undo (Ctrl+Z)">${icon('undo')}</button>
         <button type="button" class="icon-btn" data-act="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">${icon('redo')}</button>
-        <span class="pill" data-save role="status">Saved</span>
+        <span class="se-save" data-save role="status"></span>
         <button type="button" class="btn" data-act="preview">${icon('external')} Preview</button>
       </div>
     </div>
@@ -94,10 +94,11 @@ export default async function editor(el, pageId) {
   });
   function drawSave(state, info = {}) {
     if (!alive()) return;
+    // Plain text with a small icon, not a button-sized pill.
     const pill = $b('[data-save]');
-    const words = { saved: ['Saved', 'good'], waiting: ['Saving…', ''], saving: ['Saving…', ''], retrying: ['Not saved. Trying again…', 'warn'], conflict: ['Not saved', 'bad'], rejected: ['Not saved', 'bad'] }[state];
-    pill.textContent = words[0];
-    pill.className = `pill ${words[1]}`;
+    const words = { saved: ['Saved', 'good', 'check'], waiting: ['Saving…', '', 'clock'], saving: ['Saving…', '', 'clock'], retrying: ['Not saved. Trying again…', 'warn', 'alert'], conflict: ['Not saved', 'bad', 'alert'], rejected: ['Not saved', 'bad', 'alert'] }[state];
+    mount(pill, html`${icon(words[2], 'ic small-ic')} ${words[0]}`);
+    pill.className = `se-save ${words[1]}`;
     const banner = $b('[data-banner]');
     if (state === 'conflict') {
       mount(banner, html`<div class="alert bad se-alert" role="alert"><span>Someone else changed this page. Reload to see their changes; yours are kept on this computer.</span> <button type="button" class="btn small" data-act="reload">Reload the page</button></div>`);
@@ -144,6 +145,14 @@ export default async function editor(el, pageId) {
     const wrap = $b('[data-wrap]');
     const w = stage.clientWidth;
     const h = stage.clientHeight - 2;
+    // Not enough room for a readable laptop-width page: show the phone view instead (and say why on the Laptop button).
+    const fits = w - 2 >= LAPTOP * MIN_SCALE;
+    const laptopBtn = $b('[data-device="laptop"]');
+    laptopBtn.disabled = !fits;
+    laptopBtn.title = fits ? '' : 'There isn’t room for the laptop view at this width. Close the list or use a wider window.';
+    if (!fits && S.device === 'laptop') { S.device = 'phone'; S.autoPhone = true; }
+    else if (fits && S.autoPhone) { S.device = 'laptop'; S.autoPhone = false; }
+    $$('[data-device]', el).forEach((x) => { const on = x.dataset.device === S.device; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
     if (S.device === 'phone') {
       const ph = Math.min(844, h);
       S.scale = 1;
@@ -152,7 +161,7 @@ export default async function editor(el, pageId) {
       frame.style.cssText = `width:${PHONE}px;height:${ph - 2}px;transform:none`;
     } else {
       // A laptop-width page, scaled down to fit but never below a readable size (then the canvas scrolls sideways).
-      const scale = Math.max(MIN_SCALE, Math.min(1, (w - 2) / LAPTOP));
+      const scale = Math.min(1, (w - 2) / LAPTOP);
       S.scale = scale;
       wrap.classList.remove('phone');
       wrap.style.cssText = `width:${Math.round(LAPTOP * scale) + 2}px;height:${Math.round(h)}px`;
@@ -212,8 +221,12 @@ export default async function editor(el, pageId) {
     if (!prev) return;
     S.undoToast?.remove(); // an undo has put back what the toast offered
     S.undoToast = null;
+    const had = new Set(ops.order(S.doc));
     S.doc = prev;
     if (S.selected && !ops.locate(S.doc, S.selected)) S.selected = null;
+    // Something came back (an undone removal): select it (its section first), instead of dropping to "This page".
+    const back = ops.order(S.doc).filter((id) => !had.has(id));
+    if (back.length) S.selected = back.find((id) => ops.locate(S.doc, id).kind === 'section') ?? back[0];
     saver.change(S.doc);
     drawAll();
     announce(redo ? 'Change redone.' : 'Change undone.');
@@ -374,6 +387,7 @@ export default async function editor(el, pageId) {
     if (!b) return;
     if (b.dataset.device) {
       S.device = b.dataset.device;
+      S.autoPhone = false;
       $$('[data-device]', el).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
       layoutStage();
       drawFrame(); // the same page and selection, drawn again at the new size
@@ -383,4 +397,5 @@ export default async function editor(el, pageId) {
   });
   $b('[data-page]').addEventListener('change', async (e) => { try { await saver.flush(); } catch { /* kept in this browser */ } go(`/website/${e.target.value}`); });
   drawUndo();
+  drawSave('saved');
 }
