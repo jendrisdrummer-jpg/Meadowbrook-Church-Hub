@@ -57,7 +57,7 @@ export default async function group(el, id) {
     const search = debounce(async () => {
       const v = q.value.trim();
       // Staff can search from two letters; group leaders need three (the server's rule).
-      const min = g.can_staff ? 2 : 3;
+      const min = g.can_finder_short ? 2 : 3;
       if (v.length < min) {
         if (!v) return hide();
         mount(list, html`<div class="muted small" style="padding:8px 10px">Keep typing… (${min} letters or more)</div>`);

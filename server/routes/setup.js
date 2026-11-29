@@ -142,7 +142,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       if (k === 'video_minutes_limit' && !(Number.isInteger(v) && v >= 0 && v <= 10_000_000)) throw bad('The limit is a number of minutes (0 turns video calls off).');
       setSetting(db, k, k === 'workspace_domain' ? str(v).toLowerCase().replace(/^@/, '') : k.startsWith('group_label') ? v.trim() : v);
     }
-    audit(db, req, 'settings.update', Object.keys(req.body || {}).join(','));
+    // What a church calls small groups is worth seeing in the log, so those two keys carry their new values.
+    audit(db, req, 'settings.update', Object.keys(req.body || {}).map((k) => (k.startsWith('group_label') && k in SETTINGS ? `${k}=${String(req.body[k]).trim()}` : k)).join(','));
     res.json({ ok: true });
   });
 

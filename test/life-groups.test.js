@@ -48,7 +48,7 @@ async function api(who, method, url, body) {
   const res = await fetch(base + '/api' + url, { method, headers: { 'content-type': 'application/json', 'x-mb': '1', ...(who ? { cookie: cookies[who] } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, data: res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text() };
 }
-const audits = (action) => db.prepare('SELECT user_id, detail FROM audit_log WHERE action = ?').all(action).map((r) => ({ ...r, detail: JSON.parse(r.detail) }));
+const audits = (action) => db.prepare('SELECT user_id, detail FROM audit_log WHERE action = ? ORDER BY id').all(action).map((r) => ({ ...r, detail: JSON.parse(r.detail) }));
 
 test('migration 44: users.life_groups exists and is off for everyone at first', () => {
   assert.ok(SCHEMA_VERSION >= 44);
@@ -70,10 +70,10 @@ test('a volunteer with the switch runs groups: create, leader, members, archive,
   assert.equal((await api('team', 'PATCH', `/groups/${gid}`, { name: 'Tuesday night' })).data.name, 'Tuesday night');
 
   // Find people (names and photos only), add a member and a leader, change leadership.
-  const found = await api('team', 'GET', `/groups/${gid}/candidates?q=mi`);
+  const found = await api('team', 'GET', `/groups/${gid}/candidates?q=mia`);
   assert.deepEqual(found.data.map((p) => p.id), [P.mem]);
   assert.deepEqual(Object.keys(found.data[0]).sort(), ['first_name', 'id', 'last_name', 'nickname', 'photo']);
-  assert.ok(!(await api('team', 'GET', `/groups/${gid}/candidates?q=ki`)).data.length, 'children aren’t offered');
+  assert.ok(!(await api('team', 'GET', `/groups/${gid}/candidates?q=kit`)).data.length, 'children aren’t offered');
   assert.equal((await api('team', 'PUT', `/groups/${gid}/members/${P.mem}`, {})).status, 200);
   assert.equal((await api('team', 'PUT', `/groups/${gid}/members/${P.lead}`, { is_leader: true })).status, 200);
   assert.equal((await api('team', 'PUT', `/groups/${gid}/members/${P.kid}`, {})).status, 400, 'adults only');
@@ -108,7 +108,7 @@ test('without the switch a volunteer is refused', async () => {
   assert.equal((await api('vol', 'POST', '/groups', { name: 'Nope', campus_id: 1 })).status, 403);
   assert.equal((await api('vol', 'PATCH', `/groups/${gid}`, { name: 'Hijack' })).status, 403);
   assert.equal((await api('vol', 'GET', `/groups/${gid}`)).status, 403);
-  assert.equal((await api('vol', 'GET', `/groups/${gid}/candidates?q=mi`)).status, 403);
+  assert.equal((await api('vol', 'GET', `/groups/${gid}/candidates?q=mia`)).status, 403);
   assert.equal((await api('vol', 'PUT', `/groups/${gid}/members/${P.mem}`, {})).status, 403);
   assert.equal((await api('vol', 'DELETE', `/groups/${gid}/members/${P.mem}`)).status, 403);
   const list = await api('vol', 'GET', '/groups');
@@ -128,7 +128,7 @@ test('a team volunteer limited to one campus cannot touch another campus’s gro
   assert.equal((await api('team', 'GET', `/groups/${south}`)).status, 403);
   assert.equal((await api('team', 'PATCH', `/groups/${south}`, { name: 'Hijack' })).status, 403);
   assert.equal((await api('team', 'PUT', `/groups/${south}/members/${P.mem}`, {})).status, 403);
-  assert.equal((await api('team', 'GET', `/groups/${south}/candidates?q=mi`)).status, 403);
+  assert.equal((await api('team', 'GET', `/groups/${south}/candidates?q=mia`)).status, 403);
   assert.equal((await api('team', 'POST', '/groups', { name: 'Not here', campus_id: 2 })).status, 403);
   assert.equal((await api('team', 'POST', '/groups', { name: 'Church-wide' })).status, 403, 'a campus-limited account can’t make church-wide groups');
   const mine = await api('team', 'POST', '/groups', { name: 'North group', campus_id: 1 });
@@ -245,6 +245,65 @@ test('the church’s own name for small groups: default, setting, validation, an
   assert.match((await api('admin', 'POST', `/chats/${chat}/members`, { person_ids: [P.mem] })).data.error ?? '', /life group/);
   // It is audited like any setting.
   assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'settings.update' AND detail LIKE '%group_label%'").get());
+  await api('admin', 'PATCH', '/settings', { group_label: 'Small group', group_label_plural: 'Small groups' });
+});
+
+test('flag-only accounts keep the leader limits: three letters, 60 searches an hour, 30 adds a day; staff are exempt', async () => {
+  const gid = (await api('admin', 'POST', '/groups', { name: 'Limits', campus_id: 1 })).data.id;
+  // A fresh team account, so earlier tests' searches don't count.
+  const uid = Number(db.prepare("INSERT INTO users (email, role, campus_ids, life_groups) VALUES ('team2@mb.org', 'volunteer', '[1]', 1)").run().lastInsertRowid);
+  startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies.team2 = v.split(';')[0]; } }, uid);
+  assert.deepEqual((await api('team2', 'GET', `/groups/${gid}/candidates?q=mi`)).data, [], 'two letters aren’t enough');
+  assert.equal((await api('team2', 'GET', `/groups/${gid}/candidates?q=mia`)).data.length, 1);
+  assert.equal((await api('admin', 'GET', `/groups/${gid}/candidates?q=mi`)).data.length, 1, 'real staff may search from two letters');
+  assert.equal((await api('team2', 'GET', `/groups/${gid}`)).data.can_finder_short, false);
+  // 60 searches an hour in all (one is already used), then 429. Staff are never limited.
+  let last;
+  for (let i = 0; i < 59; i++) last = await api('team2', 'GET', `/groups/${gid}/candidates?q=mia`);
+  assert.equal(last.status, 200);
+  assert.equal((await api('team2', 'GET', `/groups/${gid}/candidates?q=mia`)).status, 429);
+  for (let i = 0; i < 65; i++) last = await api('admin', 'GET', `/groups/${gid}/candidates?q=mia`);
+  assert.equal(last.status, 200);
+  // 30 adds a day, counted from the audit log.
+  const ids = [];
+  for (let i = 0; i < 31; i++) ids.push(Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id, household_role) VALUES (?, 'Bulk', 1, 'adult')").run(`Bulk${i}`).lastInsertRowid));
+  for (const id of ids.slice(0, 30)) assert.equal((await api('team2', 'PUT', `/groups/${gid}/members/${id}`, {})).status, 200);
+  assert.equal((await api('team2', 'PUT', `/groups/${gid}/members/${ids[30]}`, {})).status, 429);
+  assert.equal((await api('admin', 'PUT', `/groups/${gid}/members/${ids[30]}`, {})).status, 200, 'staff are unaffected');
+  // Leaders can still be made by the team: that power is theirs, only the rate limits are shared.
+  assert.equal((await api('team2', 'PUT', `/groups/${gid}/members/${ids[0]}`, { is_leader: true })).status, 200);
+});
+
+test('roster contact details are for adults only', async () => {
+  const gid = (await api('team', 'POST', '/groups', { name: 'Adults only', campus_id: 1 })).data.id;
+  await api('team', 'PUT', `/groups/${gid}/members/${P.mem2}`, {});
+  assert.ok((await api('team', 'GET', `/groups/${gid}`)).data.roster[0].email);
+  db.prepare("UPDATE people SET household_role = 'child' WHERE id = ?").run(P.mem2);
+  const row = (await api('team', 'GET', `/groups/${gid}`)).data.roster[0];
+  assert.equal(row.email, null);
+  assert.equal(row.phone, null);
+  assert.equal((await api('admin', 'GET', `/groups/${gid}`)).data.roster[0].email, null, 'staff get the same rule');
+  db.prepare("UPDATE people SET household_role = 'adult' WHERE id = ?").run(P.mem2);
+});
+
+test('renaming or moving a group is audited, and the log carries the church’s group names', async () => {
+  const gid = (await api('team', 'POST', '/groups', { name: 'Before', campus_id: 1 })).data.id;
+  const count = () => audits('group.update').length;
+  const n = count();
+  assert.equal((await api('team', 'PATCH', `/groups/${gid}`, { description: 'Only the blurb' })).status, 200);
+  assert.equal((await api('team', 'PATCH', `/groups/${gid}`, { name: 'Before', campus_id: 1 })).status, 200);
+  assert.equal(count(), n, 'a change to the description, or no change, isn’t a rename or move');
+  assert.equal((await api('team', 'PATCH', `/groups/${gid}`, { name: 'After' })).status, 200);
+  assert.deepEqual(audits('group.update').at(-1).detail, { group_id: gid, from: { name: 'Before', campus_id: 1 }, to: { name: 'After', campus_id: 1 } });
+  assert.equal(audits('group.update').at(-1).user_id, U.team);
+  assert.equal((await api('teamboth', 'PATCH', `/groups/${gid}`, { campus_id: 2 })).status, 200);
+  assert.deepEqual(audits('group.update').at(-1).detail, { group_id: gid, from: { name: 'After', campus_id: 1 }, to: { name: 'After', campus_id: 2 } });
+  // The settings audit line names the new group labels.
+  await api('admin', 'PATCH', '/settings', { group_label: 'Connect group', group_label_plural: 'Connect groups', church_name: 'Meadowbrook Church' });
+  const line = db.prepare("SELECT detail FROM audit_log WHERE action = 'settings.update' ORDER BY id DESC LIMIT 1").get().detail;
+  assert.match(line, /group_label=Connect group/);
+  assert.match(line, /group_label_plural=Connect groups/);
+  assert.match(line, /church_name(,|$)/, 'other settings still list only their names');
   await api('admin', 'PATCH', '/settings', { group_label: 'Small group', group_label_plural: 'Small groups' });
 });
 
