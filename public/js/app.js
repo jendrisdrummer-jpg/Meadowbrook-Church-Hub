@@ -20,6 +20,8 @@ const NAV = [
     { path: '/groups', label: 'Groups', icon: 'groups', min: 'volunteer' },
     // Coordinators (the Bible studies switch) and staff. The server checks the same rule on every request.
     { path: '/studies', label: 'Bible studies', icon: 'book', min: 'volunteer', studies: true },
+    // Staff, and anyone staff named as a manager of at least one class (they see only their own classes).
+    { path: '/classes', label: 'Classes', icon: 'book', min: 'volunteer', classes: true },
   ] },
   { group: 'Services', items: [
     { path: '/services', label: 'Services', icon: 'calendar', min: 'volunteer' },
@@ -78,6 +80,7 @@ const ROUTES = [
   [/^\/groups$/, 'groups'],
   [/^\/groups\/(\d+)$/, 'group'],
   [/^\/studies$/, 'studies'],
+  [/^\/classes(?:\/(\d+)(?:\/(\w+)(?:\/(\d+))?)?)?$/, 'classes'],
   [/^\/services$/, 'services'],
   [/^\/services\/(\d+)$/, 'service'],
   [/^\/schedule$/, 'schedule'],
@@ -100,7 +103,7 @@ const ROUTES = [
   [/^\/help$/, 'help'],
 ];
 
-export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '' };
+export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '', managesClasses: false };
 
 // The church's own logo (the app icon from Settings → Church) in the sidebar corner; the first letter
 // of the church name on the brand colour when no icon has been uploaded.
@@ -153,6 +156,8 @@ async function boot() {
     return;
   }
   [state.campuses, state.settings] = await Promise.all([get('/campuses'), get('/settings')]);
+  // Below staff, the Classes page is only for people named as a class manager.
+  if (!can('staff')) state.managesClasses = (await get('/classes').catch(() => [])).length > 0;
   const saved = Number(localStorage.getItem('mb.campus')) || null;
   state.campusId = visibleCampuses().some((c) => c.id === saved) ? saved : (visibleCampuses().length === 1 ? visibleCampuses()[0].id : null);
   $('[data-church]').textContent = state.settings.church_name;
@@ -252,7 +257,7 @@ document.addEventListener('click', (e) => {
 // The pages this account can open. Finance pages are for accounts with the Finance permission,
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
 const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...HELP_LINKS.filter((n) => can(n.min))];
-const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff'))) })).filter((g) => g.items.length);
+const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff')) && (!n.classes || can('staff') || state.managesClasses)) })).filter((g) => g.items.length);
 
 function drawChrome() {
   const groups = visibleNav();
@@ -378,7 +383,7 @@ document.addEventListener('click', (e) => {
 
 // Pages whose forms must not open by URL for people the server would refuse anyway (the server guards
 // hold; this just shows the normal refusal instead of a form or an error).
-const PAGE_RULES = { studies: (me) => me.studies || can('staff'), 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, announcements: (me) => me.announce || can('admin') };
+const PAGE_RULES = { studies: (me) => me.studies || can('staff'), 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, announcements: (me) => me.announce || can('admin'), classes: () => can('staff') || state.managesClasses };
 
 let renderSeq = 0;
 async function route() {
