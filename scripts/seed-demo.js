@@ -108,11 +108,17 @@ tx(db, () => {
   needs[north].push([prod[0], 1], [prod[1], 1], [prod[2], 1]);
   needs[south].push([prod[0], 1], [prod[1], 1]);
 
-  // A small group at North (its chat is made too); the demo volunteer is a member.
-  const grp = ins('groups', { name: 'Tuesday Bible Study', description: 'Romans, Tuesdays at 7 pm', campus_id: north });
-  ins('chats', { kind: 'smallgroup', group_id: grp, name: 'Tuesday Bible Study' });
-  adults.filter((p) => p.campus === north).slice(0, 5).forEach((p, i) => ins('group_members', { group_id: grp, person_id: p.id, is_leader: i === 0 ? 1 : 0 }));
-  db.prepare('INSERT OR IGNORE INTO group_members (group_id, person_id) VALUES (?, ?)').run(grp, volunteer.id);
+  // Small groups (made-up): the church's three kinds, a description that mentions the devotion, and one group of each
+  // kind at North (each gets its chat). The demo volunteer is in the first.
+  setSetting(db, 'group_types', ['Serve', 'Growth', 'Social']);
+  setSetting(db, 'group_intro', 'Groups are for connecting with others in smaller groups, doing life together. Serve groups look for ways to serve our community, Growth groups are book clubs and Bible studies, and Social groups simply enjoy things together, like disc golf, paintball or craft night. Every group includes a devotion to keep it spiritual.');
+  const northAdults = adults.filter((p) => p.campus === north);
+  [['Tuesday Bible Study', 'Romans, Tuesdays at 7 pm', 'Growth', 0], ['Neighborhood Serve Crew', 'Yard help and meals for neighbors, one Saturday a month', 'Serve', 5], ['Disc Golf Friends', 'Nine holes and a short devotion, every other Friday', 'Social', 10]].forEach(([name, description, group_type, from], n) => {
+    const grp = ins('groups', { name, description, campus_id: north, group_type });
+    ins('chats', { kind: 'smallgroup', group_id: grp, name });
+    northAdults.slice(from, from + 5).forEach((p, i) => ins('group_members', { group_id: grp, person_id: p.id, is_leader: i === 0 ? 1 : 0 }));
+    if (n === 0) db.prepare('INSERT OR IGNORE INTO group_members (group_id, person_id) VALUES (?, ?)').run(grp, volunteer.id);
+  });
 
   // Repeating services, starting six Sundays ago.
   const firstSunday = daysFrom(-new Date().getDay() - 42);

@@ -1221,6 +1221,12 @@ const MIGRATIONS = [
   `
   ALTER TABLE users ADD COLUMN life_groups INTEGER NOT NULL DEFAULT 0;
   `,
+  // 46: group types. groups.group_type is one of the church's own type names (setting group_types), or ''
+  // for no type. Not a foreign key: a church can later drop a type and existing groups keep what they had.
+  // (claude/website-w1 also uses 46; whichever merges second is renumbered.)
+  `
+  ALTER TABLE groups ADD COLUMN group_type TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

@@ -10,7 +10,7 @@ import { closeStreams } from '../live.js';
 import { revokeCheckin } from './checkin.js';
 import { syncLeaderAccessFor } from './teams.js';
 import { linkSuggestion } from '../link-suggestion.js';
-import { GROUP_LABEL, GROUP_LABEL_PLURAL } from '../group-label.js';
+import { GROUP_LABEL, GROUP_LABEL_PLURAL, GROUP_INTRO, MAX_GROUP_TYPES, MAX_GROUP_TYPE_LENGTH, MAX_GROUP_INTRO, cleanGroupTypes, cleanGroupIntro } from '../group-label.js';
 import { COURSE_DEFAULTS, cleanLabel } from '../classes.js';
 
 export default function setupRoutes(db, { uploadDir } = {}) {
@@ -104,6 +104,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     church_name: 'Meadowbrook Church',
     group_label: GROUP_LABEL,                  // what this church calls small groups (singular and plural)
     group_label_plural: GROUP_LABEL_PLURAL,
+    group_types: [],                           // this church's kinds of group (empty = none, and the type choice is hidden)
+    group_intro: GROUP_INTRO,                  // the church's own words at the top of the groups page
     brand_color: '#135fd1',
     workspace_domain: '',
     sign_in_policy: 'anyone',
@@ -137,6 +139,16 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       if (typeof v !== typeof SETTINGS[k] || Array.isArray(v) !== Array.isArray(SETTINGS[k])) throw bad(`Invalid value for ${k}.`);
       if (k === 'sign_in_policy' && !SIGN_IN_POLICIES.includes(v)) throw bad('Unknown sign-in option.');
       if ((k === 'group_label' || k === 'group_label_plural') && !(v.trim() && v.trim().length <= 30)) throw bad('Give the name up to 30 letters, for example “Small group” and “Small groups”.');
+      if (k === 'group_types') {
+        const types = cleanGroupTypes(v);
+        if (!types) throw bad(`Give up to ${MAX_GROUP_TYPES} types, each up to ${MAX_GROUP_TYPE_LENGTH} letters and none twice, for example “Serve, Growth, Social”.`);
+        setSetting(db, k, types); continue;
+      }
+      if (k === 'group_intro') {
+        const text = cleanGroupIntro(v);
+        if (text.length > MAX_GROUP_INTRO) throw bad(`Keep the description to ${MAX_GROUP_INTRO} letters or fewer.`);
+        setSetting(db, k, text || GROUP_INTRO); continue; // blank puts the default back
+      }
       if (k === 'brand_color' && !/^#[0-9a-f]{6}$/i.test(v)) throw bad('Colours look like #135fd1.');
       if (k === 'plan_edit_role' && !['leader', 'staff', 'admin'].includes(v)) throw bad('Unknown option.');
       if (k === 'reminder_hours' && !(Number.isInteger(v) && v >= 0 && v <= 168)) throw bad('Reminders can go out up to 168 hours (a week) ahead, or 0 for none.');
@@ -147,7 +159,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       setSetting(db, k, k === 'workspace_domain' ? str(v).toLowerCase().replace(/^@/, '') : k.startsWith('group_label') ? v.trim() : v);
     }
     // What a church calls small groups is worth seeing in the log, so those two keys carry their new values.
-    audit(db, req, 'settings.update', Object.keys(req.body || {}).map((k) => (k.startsWith('group_label') && k in SETTINGS ? `${k}=${String(req.body[k]).trim()}` : k)).join(','));
+    audit(db, req, 'settings.update', Object.keys(req.body || {}).map((k) => (k.startsWith('group_label') && k in SETTINGS ? `${k}=${String(req.body[k]).trim()}` : k === 'group_types' && Array.isArray(req.body[k]) ? `${k}=${req.body[k].map((t) => String(t).trim()).join('|').slice(0, 300)}` : k)).join(','));
     res.json({ ok: true });
   });
 

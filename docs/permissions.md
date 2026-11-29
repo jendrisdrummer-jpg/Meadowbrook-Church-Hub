@@ -147,6 +147,8 @@ leaders, staff and admins in. Leader access can also come **automatically** from
 | Create, edit, archive small groups, set their leaders, and add or remove members (at their campuses) | Only with the **small groups team** flag (any role; needs a campus list on a church with more than one campus) | | ✓ | ✓ |
 | See members’ email and phone on a small group’s roster | Only with the **small groups team** flag, and only for members at the account’s campuses (or with no campus) | | ✓ | ✓ |
 | Rename small groups for the whole church (Settings → Church: “Life groups”, “Connect groups”…) | | | | ✓ (every campus) |
+| Set the church’s group types and the groups-page description (Settings → Church) | | | | ✓ (every campus) |
+| Choose a group’s type when creating or editing it | Only with the **small groups team** flag | | ✓ | ✓ |
 | See people, teams, attendance; run check-in; add families; connect cards | | ✓ | ✓ | ✓ |
 | Start chat groups; schedule their teams; edit orders of service and songs | | ✓ | ✓ | ✓ |
 | Edit people, households, services, rooms, templates; schedule any team | | | ✓ | ✓ |
