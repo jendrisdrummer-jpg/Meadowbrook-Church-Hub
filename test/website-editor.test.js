@@ -458,3 +458,16 @@ test('editor source: restoring over someone else’s newer draft asks first and 
   assert.match(src, /keepAssetNames: true/);
   assert.match(src, /userId: state\.me\?\.id/);
 });
+
+test('editor source: no room for a readable laptop page means the phone view; undo selects what it brings back; the save state starts drawn', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../public/js/website/editor.js', import.meta.url), 'utf8');
+  assert.match(src, /const fits = w - 2 >= LAPTOP \* MIN_SCALE/);
+  assert.match(src, /if \(!fits && S\.device === 'laptop'\) \{ S\.device = 'phone'; S\.autoPhone = true; \}/);
+  assert.match(src, /laptopBtn\.disabled = !fits/);
+  assert.match(src, /const scale = Math\.min\(1, \(w - 2\) \/ LAPTOP\)/, 'a laptop page that fits is never forced below 0.6 and never needs a sideways scroll');
+  assert.match(src, /const back = ops\.order\(S\.doc\)\.filter\(\(id\) => !had\.has\(id\)\)/);
+  assert.match(src, /drawSave\('saved'\);\n\}/);
+  const css = fs.readFileSync(new URL('../public/site/edit.css', import.meta.url), 'utf8');
+  assert.ok(!/\[data-bid\]\.is-selected::before/.test(css), 'blocks carry no name tag on the canvas');
+});

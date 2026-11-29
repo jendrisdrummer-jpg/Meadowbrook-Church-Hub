@@ -267,7 +267,7 @@ async function main() {
             await page.click('[data-device="phone"]');
             await page.waitForTimeout(500);
             await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-phone.png') });
-            await page.waitForFunction(() => document.querySelector('[data-save]').textContent === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the page did not say Saved'));
+            await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the page did not say Saved'));
             await page.reload();
             await page.waitForSelector('.site-ed');
             await fr.locator('h1').first().waitFor();

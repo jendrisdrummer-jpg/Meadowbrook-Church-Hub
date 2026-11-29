@@ -792,7 +792,7 @@ belief or doctrine.
 - Who we are: **"Who we are"** / "[Two or three sentences about your church: how long you have met, who comes, and what a Sunday is like.]"
 - Plan your visit band: **"Visiting for the first time?"** / "Tell us you’re coming and someone will meet you, show you where to park and help with kids." / [Plan your visit]
 - Kids band: **"Kids on Sunday"** / "Classes run during the service. [Say which ages, and where to check in.]" / [About kids]
-- Latest message: **"Watch online"** / [Watch online]
+- Latest message: **"Latest messages"** / [Watch online]
 - CTA: **"This Sunday"** / "{next service line}" / [Plan your visit]
 
 **What we believe**

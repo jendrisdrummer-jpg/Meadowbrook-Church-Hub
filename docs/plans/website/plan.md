@@ -683,10 +683,19 @@ The theme and variants step should settle these before anything is shown as the 
 ### W3 art-director fixes (29 November 2026)
 
 The Hub's sidebar steps aside on `#/website/<id>` (laptop widths) and the page sits straight on the background, never
-scaled below 0.6 (it scrolls sideways instead); outlines and name tags are sized for the scale (the editor sends it to the
+scaled below 0.6 (where there isn't room, the editor shows the Phone view instead and the Laptop button says why); outlines and name tags are sized for the scale (the editor sends it to the
 frame); a section is named by its kind and first heading everywhere; the picker has a sketch per layout under design 5.3's
 headings; the page list is in menu order with Home first; starter copy says what a page is rather than selling it
 (and nothing church-specific: `{church}` and `[brackets]` only).
+
+### W3 polish (29 November 2026)
+
+Where a readable laptop-width page doesn't fit (under about 660 px of room: a tablet, or a narrow window with the list open)
+the editor opens the Phone view and the Laptop button explains why; it returns to Laptop when there is room. Only sections
+carry a name tag on the canvas (the panel names a selected block). The picker lets a lone card span the row and draws the
+Next step sketch as a dark band. Undo selects what it restores. "Watch online" is no longer both the heading and the button
+in the starter Home page. The save state is plain text with an icon. The pages-list intro says "use a laptop or tablet to
+change a page" below 700 px, where Edit is hidden. Section rows in the list show just the first heading.
 
 ## Steps
 
