@@ -43,11 +43,13 @@ import formRoutes from './routes/forms.js';
 import meRoutes from './routes/me.js';
 import studyRoutes from './routes/studies.js';
 import websiteRoutes from './routes/website.js';
+import classRoutes from './routes/classes.js';
 import { sendReminders } from './notify.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS || path.join(root, 'data', 'uploads'), now } = {}) {
+// now: the clock (tests pass a fixed one); classes work out "today" from it.
+export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS || path.join(root, 'data', 'uploads'), now = () => new Date() } = {}) {
   const app = express();
   app.disable('x-powered-by');
   // Behind a cloud load balancer / tunnel, trust its X-Forwarded-Proto so cookies are marked Secure.
@@ -76,11 +78,14 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   app.use(loadUser(db));
   app.use(requireAppHeader);
 
-  // Public and quick: the database answers and is at the schema this code expects. No details.
+  // Public and quick: the database answers and is at least at the schema this code expects. No
+  // details. A newer database (code rolled back after a migration ran) still passes: migrations
+  // are additive, the old code ignores the new tables, and a strict match would make every
+  // rollback fail Render's health check.
   app.get('/healthz', (_req, res) => {
     try {
       db.prepare('SELECT 1').get();
-      if (db.prepare('PRAGMA user_version').get().user_version !== SCHEMA_VERSION) throw new Error('schema');
+      if (db.prepare('PRAGMA user_version').get().user_version < SCHEMA_VERSION) throw new Error('schema');
       res.json({ ok: true });
     } catch {
       res.status(503).json({ ok: false, reason: 'database' });
@@ -122,6 +127,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(studyRoutes(db, { now }));
   api.use(meRoutes(db));
   api.use(websiteRoutes());
+  api.use(classRoutes(db, { now }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
 

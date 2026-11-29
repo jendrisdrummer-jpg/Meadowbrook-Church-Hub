@@ -1,6 +1,7 @@
 // Admin settings: church, campuses, check-in & attendance, sign-in & accounts, and the people import.
 import { api, get, post, patch, put, del, html, mount, icon, dialog, formData, exclusiveCampusBoxes, options, toast, fail, displayName, pickPerson, chips, confirm, fmtUtcDate } from '../lib.js';
-import { state, setTitle, go, campusName, applyTheme, drawBrandMark } from '../app.js';
+import { state, setTitle, go, campusName, applyTheme, drawBrandMark, drawChrome, groupWords, refreshCourseLabels } from '../app.js';
+import { course, coursesLc } from '../labels.js';
 import { gradeLabel } from '../checkin-rules.js';
 import { backups } from './settings-backups.js';
 import { brandWarnings, suggestShade } from '../contrast.js';
@@ -37,11 +38,25 @@ async function church(panel) {
   const [s, video] = await Promise.all([get('/settings'), get('/calls/usage').catch(() => null)]);
   mount(panel, html`<form class="card stack" style="max-width:640px">
     <label class="field">Church name<input type="text" name="church_name" value="${s.church_name}" required></label>
+    <div class="field"><span>What you call small groups</span>
+      <div class="row" style="gap:12px;flex-wrap:wrap">
+        <label class="field" style="flex:1;min-width:140px">One<input type="text" name="group_label" value="${s.group_label}" required maxlength="30" placeholder="Small group"></label>
+        <label class="field" style="flex:1;min-width:140px">Many<input type="text" name="group_label_plural" value="${s.group_label_plural}" required maxlength="30" placeholder="Small groups"></label></div>
+      <span class="muted small">Shown in the menu, page titles, Help and the church app, for example “Life group” and “Life groups”.</span></div>
     <div class="field"><span>Brand colour</span>
       <div class="color-row"><input type="color" name="brand_color" aria-label="Brand colour" value="${s.brand_color}"><code data-hex>${s.brand_color}</code>
         <button type="button" class="btn small ghost" data-reset>Reset</button></div>
       <div data-contrast class="stack" aria-live="polite"></div>
       <span class="muted small">Used for buttons, links and highlights everywhere, including check-in and the sign-in page.</span></div>
+    <div class="row end"><button class="btn primary">Save</button></div>
+  </form>
+  <form class="card stack" style="max-width:640px" data-courses>
+    <h2 style="margin:0">What we call courses</h2>
+    <p class="muted small" style="margin:0">Training with sessions, videos and quizzes (the Courses page in the menu and My courses in the church app). Use your church’s own word if you like: for example “Class” and “Classes”.</p>
+    <div class="grid two">
+      <label class="field">One<input type="text" name="course_label" value="${s.course_label}" maxlength="30" placeholder="Course"></label>
+      <label class="field">Many<input type="text" name="course_label_plural" value="${s.course_label_plural}" maxlength="30" placeholder="Courses"></label>
+    </div>
     <div class="row end"><button class="btn primary">Save</button></div>
   </form>
   <form class="card stack" style="max-width:640px" data-app>
@@ -75,6 +90,16 @@ async function church(panel) {
   vform.onsubmit = async (e) => {
     e.preventDefault();
     try { await save({ video_minutes_limit: Math.max(0, Math.round(Number(vform.video_minutes_limit.value) || 0)) }); church(panel); } catch (err) { fail(err); }
+  };
+  const names = panel.querySelector('[data-courses]');
+  names.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await save({ course_label: names.course_label.value, course_label_plural: names.course_label_plural.value }); // blank puts the default back
+      Object.assign(state.settings, await get('/settings'));
+      refreshCourseLabels();
+      church(panel);
+    } catch (err) { fail(err); }
   };
   const app = panel.querySelector('[data-app]');
   app.onsubmit = async (e) => {
@@ -119,6 +144,7 @@ async function church(panel) {
     try {
       await save(formData(form));
       document.querySelector('[data-church]').textContent = state.settings.church_name;
+      drawChrome(); // the menu uses the church's word for small groups
     } catch (err) { fail(err); }
   };
 }
@@ -373,7 +399,7 @@ async function accounts(panel, q = '') {
     ${users.length ? '' : html`<tr><td colspan="5" class="muted">${q ? 'No accounts match.' : 'No one has more than volunteer access yet.'}</td></tr>`}
     ${users.map((u) => html`<tr class="click" data-id="${u.id}"><td>${u.email}${u.active ? '' : html` <span class="pill bad">Disabled</span>`}</td>
       <td>${u.first_name ? `${u.first_name} ${u.last_name}` : html`<span class="pill warn">Not linked</span>`}</td>
-      <td><span class="pill">${u.role}</span>${u.finance ? html` <span class="pill info">Finance</span>` : ''}${u.announce ? html` <span class="pill info">Announcements</span>` : ''}${u.attendance ? html` <span class="pill info">Attendance</span>` : ''}${u.studies ? html` <span class="pill info">Bible studies</span>` : ''}${u.app_editor ? html` <span class="pill info">Edit the app</span>` : ''}${u.site_editor ? html` <span class="pill info">Edit the website</span>` : ''}${u.checkin && !['staff', 'admin'].includes(u.role) ? html` <span class="pill info">Check-in</span>` : ''}</td><td class="small muted">${u.campus_ids ? u.campus_ids.map(campusName).join(', ') : 'All'}</td>
+      <td><span class="pill">${u.role}</span>${u.finance ? html` <span class="pill info">Finance</span>` : ''}${u.announce ? html` <span class="pill info">Announcements</span>` : ''}${u.attendance ? html` <span class="pill info">Attendance</span>` : ''}${u.studies ? html` <span class="pill info">Bible studies</span>` : ''}${u.life_groups ? html` <span class="pill info">${groupWords().many} team</span>` : ''}${u.courses ? html` <span class="pill info">${course()} managers</span>` : ''}${u.app_editor ? html` <span class="pill info">Edit the app</span>` : ''}${u.site_editor ? html` <span class="pill info">Edit the website</span>` : ''}${u.checkin && !['staff', 'admin'].includes(u.role) ? html` <span class="pill info">Check-in</span>` : ''}</td><td class="small muted">${u.campus_ids ? u.campus_ids.map(campusName).join(', ') : 'All'}</td>
       <td class="small muted">${u.last_login ? fmtUtcDate(u.last_login) : 'Never'}</td></tr>`)}
     </tbody></table></div></div>
   <div class="card" style="margin-top:14px" data-unlinked>
@@ -415,6 +441,8 @@ async function accounts(panel, q = '') {
         <label class="check"><input type="checkbox" name="site_editor" ${u.site_editor ? 'checked' : ''} ${limited ? 'disabled' : ''}> <span><b>Edit the website</b>: can open the Website page and build and publish the church’s public website. Admins always can.</span></label>
         <label class="check"><input type="checkbox" name="attendance" ${u.attendance ? 'checked' : ''}> <span><b>Attendance</b>: can take attendance (roll call, families, new guests, headcounts) at the campuses ticked above, and nothing else. Leaders and above already can. Needs a campus ticked.</span></label>
         <label class="check"><input type="checkbox" name="studies" ${u.studies ? 'checked' : ''} ${limited ? 'disabled' : ''}> <span><b>Bible studies coordinator</b>: sees every Bible study, who is waiting for a teacher and the approved materials, and matches people with teachers. Gets a notice when someone asks for a study. Staff and admins already can.</span></label>
+        <label class="check"><input type="checkbox" name="life_groups" ${u.life_groups ? 'checked' : ''}> <span><b>${groupWords().many} team</b>: sees all ${groupWords().many.toLowerCase()} at the campuses ticked above, makes and edits them, sets leaders, adds and removes members, and sees members’ phone numbers and emails. Nothing else: no teams, no People, no notes or medical details. Needs a campus ticked.</span></label>
+        <label class="check"><input type="checkbox" name="courses" ${u.courses ? 'checked' : ''}> <span><b>${course()} managers</b>: can create and edit ${coursesLc()} at the campuses ticked above, enrol people, name managers, take attendance and see progress and scores, and nothing else in the Hub. Staff and admins already can. Needs a campus ticked, or All campuses for ${coursesLc()} that belong to the whole church.</span></label>
         <label class="check"><input type="checkbox" name="checkin" ${u.checkin ? 'checked' : ''}> <span><b>Kids’ check-in</b>: a leader can open check-in and the family list (children’s allergies and medical notes) on this account. For children’s ministry people only. Staff, admins and paired check-in iPads always can.</span></label>
         <div class="row"><span>Person: <b data-person>${personLabel || 'not linked'}</b></span><button type="button" class="btn small" data-link>Link to person…</button>${personId ? html`<button type="button" class="btn small ghost" data-unlink>Unlink</button>` : ''}</div>
         ${u.id ? html`<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Can sign in</label>` : ''}
@@ -437,7 +465,7 @@ async function accounts(panel, q = '') {
       },
       onSubmit: (f) => {
         const b = formData(f);
-        const body = { role: b.role, person_id: personId, finance: b.finance, announce: b.announce, app_editor: b.app_editor, site_editor: b.site_editor, studies: b.studies, attendance: b.attendance, checkin: b.checkin, campus_ids: b.all ? 'all' : [...f.querySelectorAll('[data-campus]:checked')].map((c) => Number(c.dataset.campus)) };
+        const body = { role: b.role, person_id: personId, finance: b.finance, announce: b.announce, app_editor: b.app_editor, site_editor: b.site_editor, studies: b.studies, life_groups: b.life_groups, courses: b.courses, attendance: b.attendance, checkin: b.checkin, campus_ids: b.all ? 'all' : [...f.querySelectorAll('[data-campus]:checked')].map((c) => Number(c.dataset.campus)) };
         if (limited) { delete body.finance; delete body.announce; delete body.app_editor; delete body.site_editor; delete body.studies; if (!campusTouched) delete body.campus_ids; } // disabled for them; the server refuses changes
         if (u.id) body.active = b.active;
         else body.email = b.email;

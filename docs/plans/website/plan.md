@@ -79,7 +79,7 @@ no public data (people photos are private to volunteers and up). See §11 and th
 
 ## 3. Data model (additive migrations, appended to `MIGRATIONS`)
 
-Numbers are illustrative; `database-engineer` assigns them across held branches. W1 uses migration 44 on `milestone-1` and is **renumbered after the Courses (44), Life groups (45) and Mux (46) branches merge** (all additive).
+Numbers are illustrative; `database-engineer` assigns them across held branches. W1 is migration **46** (after Courses 44 and Life groups 45); the held Mux PR #163 becomes 47, and W2's pages table is 47 or later (all additive).
 
 **M-a (PR W1): the switch.** `ALTER TABLE users ADD COLUMN site_editor INTEGER NOT NULL DEFAULT 0;`
 

@@ -84,6 +84,6 @@ The owner merged it after a fresh backup, and Checks were clean. Rollback: none 
 
 No migrations. The owner merged it after a fresh backup; Checks were clean. Rollback: none so far.
 
-Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, migration 44). The held child-safety stack renumbers when they merge.
+Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, written as migration 44; Courses took 44 and Life groups takes 45, and the website switch (W1, #172) takes 46, so it becomes 47). The held child-safety stack renumbers after them.
 
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).

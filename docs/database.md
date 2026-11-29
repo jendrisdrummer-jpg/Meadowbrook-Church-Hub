@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (44 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (46 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -36,7 +36,7 @@ Arrows show the main references.
 | `households` → campuses | Families: address, phone, notes. |
 | `people` → households, campuses | Everyone in the directory (names up to 100 characters; birthdate a real past date; email shaped like `x@y.z`): contact, birthdate, grade, status, photo, **allergies, medical notes**, sign-up/welcome dates. |
 | `household_pickups` → households | Who may pick up the kids. Only `people.household_id` (set null) and this table (cascade) point at `households`; the empty-families tool (Settings → Checks) reads the foreign keys from the schema, so it never removes a household anything still uses. |
-| `users` → people | Sign-in accounts: `role`, `campus_ids` (JSON or NULL = all), `finance`, `announce`, `attendance` (migration 36: may take attendance at its campuses), `studies` (migration 41: the Bible studies coordinator flag), `home_layout` (migration 39: JSON `{order:[cardId], hidden:[cardId]}`, one person's Customise Home choice; NULL = the standard Home), `app_editor` (migration 38: may open the App Builder and save the app; admins always can; off for everyone at first), `site_editor` (migration 44: may open the Website page and, in later steps, build and publish the church website; admins always can; off for everyone at first), `role_auto` (leader via team), `password_hash`, `notify` prefs, `theme` (`light`, `dark` or `device`; new accounts start as `device`, and migration 37 moved accounts still on the old `light` default to `device`), `link_requested_at` (an unlinked account last asked the office to link it). One account per person: index `users_person_unique` (unique where `person_id` is set) is created at startup by `ensureAccountLinkIndex` in `db.js` only when no duplicates exist, not by a migration (see [account-links.md](account-links.md)). |
+| `users` → people | Sign-in accounts: `role`, `campus_ids` (JSON or NULL = all), `finance`, `announce`, `courses` (migration 44: the Course managers switch), `attendance` (migration 36: may take attendance at its campuses), `studies` (migration 41: the Bible studies coordinator flag), `life_groups` (migration 45: the small groups team flag; may run small groups at its campuses and see members’ phone and email, nothing else; off for everyone at first), `home_layout` (migration 39: JSON `{order:[cardId], hidden:[cardId]}`, one person's Customise Home choice; NULL = the standard Home), `app_editor` (migration 38: may open the App Builder and save the app; admins always can; off for everyone at first), `site_editor` (migration 46: may open the Website page and, in later steps, build and publish the church website; admins always can; off for everyone at first), `role_auto` (leader via team), `password_hash`, `notify` prefs, `theme` (`light`, `dark` or `device`; new accounts start as `device`, and migration 37 moved accounts still on the old `light` default to `device`), `link_requested_at` (an unlinked account last asked the office to link it). One account per person: index `users_person_unique` (unique where `person_id` is set) is created at startup by `ensureAccountLinkIndex` in `db.js` only when no duplicates exist, not by a migration (see [account-links.md](account-links.md)). |
 | `sessions` → users | Sign-in sessions. `token` is the sha256 hex of the cookie value (never the cookie itself); rows from before hashing are converted on startup. Index `sessions_user` on `user_id` (migration 42). Expired rows are deleted once a day (`purgeStale` in `db.js`). |
 | `login_codes` | Hashed one-time email sign-in codes. Rows older than a day are deleted by the same daily job, except the newest row, so ids never go back (the sign-in cap compares them). |
 | `profile_fields`, `profile_values` → people | Custom profile fields (milestones, spiritual journey, classes) with a `visibility` of leader or staff. |
@@ -86,7 +86,7 @@ Merging two people moves their `study_people`, `study_completions` (and the teac
 | Table | Purpose |
 |---|---|
 | `chats`, `chat_members`, `chat_reads` | Team chats (members follow the roster) and groups. |
-| `groups`, `group_members` → people | **Small groups** (Bible study, home groups), separate from serving teams. `groups.campus_id` NULL = church-wide; `group_members.is_leader` marks the people who run the roster. A group never touches `users.role`. Each group has one chat: `chats.group_id` (unique), `chats.kind = 'smallgroup'`; its members are read live from `group_members` (no copy), so leaving the group leaves the chat. `chats.name` mirrors the group name for task and call cards. Migration 33. |
+| `groups`, `group_members` → people | **Small groups** (Bible study, home groups), separate from serving teams. `groups.campus_id` NULL = church-wide; `group_members.is_leader` marks the people who run the roster. A group never touches `users.role`. Each group has one chat: `chats.group_id` (unique), `chats.kind = 'smallgroup'`; its members are read live from `group_members` (no copy), so leaving the group leaves the chat. `chats.name` mirrors the group name for task and call cards. Migration 33. The church’s name for them (“Life groups”…) is not in these tables: it is the settings `group_label` and `group_label_plural`. |
 | `messages` (+ `message_files`, `message_reactions`) | Messages with replies, mentions, files, reactions, task and call cards. **Private.** Indexes (migration 43): `messages_reply` on `reply_to` (only rows that are replies) and `message_files_message` on `message_id`, so deleting a group chat doesn’t scan every message and file. |
 | `calls` → chats | Video calls/meetings (Daily rooms). |
 | `tasks`, `task_items`, `task_comments` | Personal, team and chat tasks with checklists, comments, repeats. |
@@ -94,6 +94,18 @@ Merging two people moves their `study_people`, `study_completions` (and the teac
 | `push_subscriptions` → users, `guest_push` | Devices that allowed push (accounts and guests). Index `push_subscriptions_user` on `user_id` (migration 43). |
 | `announcements` | Congregation announcements (audience, schedule, reach). |
 | `connect_cards` → people | Cards guests fill in from the app. |
+
+### Courses (code name: classes; migration 44)
+The feature was built as Classes and shown as **Courses**; tables and routes keep the `class_` names. What a church calls them is two settings, `course_label` ("Course") and `course_label_plural` ("Courses"), not columns. Migration 44 follows 41 (Bible studies), 42 and 43 (indexes); it was first written as 40 and renumbered when merged onto milestone-1. It also adds `users.courses` (INTEGER, default 0): the "Course managers" switch (added to 44 while 44 was unshipped, so no 45). An optional `classes` settings value can override the defaults `pass_pct` (80), `watch_pct` (90) and `quiz_attempts_per_hour` (20) (`server/classes.js`); nothing in the UI sets it yet.
+
+| Table | Purpose |
+|---|---|
+| `classes` | Title, description, `campus_id` (NULL = church-wide), `archived`. Archived, never deleted, once anyone enrolled. |
+| `class_steps` → classes (CASCADE; only reachable for a class nobody joined) | `kind` session / video / quiz, `sort`, `body`; session: `starts_on` and an optional make-up (`makeup_video_id`, `makeup_video_sec`, `makeup_questions` JSON); video: `video_id` (YouTube) and `video_sec`; quiz: `questions` JSON `[{id, text, choices, correct}]`. `correct` is never sent to anyone but staff. `archived` retires a step that has history. |
+| `class_managers` → classes, users (both CASCADE) | Accounts staff named to see one class's roster and take its attendance. |
+| `class_enrolments` → classes (RESTRICT), people (CASCADE) | One row per class and person; `removed_at` is a soft removal. |
+| `class_progress` → enrolments (CASCADE), steps (RESTRICT) | One row per enrolment and step: `state` started/done, `method` (attended, absent, makeup, watched, passed, manual), video `position_sec`/`max_sec`/`duration_sec`/`watched`, quiz `score` (best percent)/`attempts`/`passed`, `makeup_notified_at`. **Quiz answers are not stored.** |
+| `class_completions` → classes (RESTRICT), people (CASCADE) | Append-only history: `completed_at` (church date), `method` steps/manual, `by_user`, `note` (why, for a manual one), `revoked_at`/`revoked_by` (soft). |
 
 ### Giving (Finance permission only)
 | Table | Purpose |
@@ -156,4 +168,5 @@ Where the sensitive data lives, so reviews know where to look (standards in
 | Pastoral / spiritual | `studies`, `study_people`, `study_requests` and `study_completions` (who studies with whom, and what they finished; coordinators and staff only, plus each person's own), `profile_values` (staff-visibility fields), `households.notes`, `connect_cards.message`, `form_responses.answers` (free text; may be pastoral or medical, staff-only) |
 | Giving | `gifts`, `recurring_gifts`, `giving_customers`, `statement_sends` |
 | Private communication | `messages`, `message_files`, `task_comments`, `notifications` |
+| Training records | `class_progress` (attendance, quiz scores), `class_completions` (including the staff's `note`), `class_enrolments`; visible to staff, that class's managers (not the note) and the person themselves |
 | Credentials | `users.password_hash`, `sessions` (hashed), `login_codes`, `checkin_devices.token_hash`, Drive refresh token in `settings` |
