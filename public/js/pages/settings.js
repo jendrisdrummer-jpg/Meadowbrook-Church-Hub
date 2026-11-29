@@ -1,6 +1,6 @@
 // Admin settings: church, campuses, check-in & attendance, sign-in & accounts, and the people import.
 import { api, get, post, patch, put, del, html, mount, icon, dialog, formData, exclusiveCampusBoxes, options, toast, fail, displayName, pickPerson, chips, confirm, fmtUtcDate } from '../lib.js';
-import { state, setTitle, go, campusName, applyTheme, drawBrandMark } from '../app.js';
+import { state, setTitle, go, campusName, applyTheme, drawBrandMark, refreshCourseLabels } from '../app.js';
 import { gradeLabel } from '../checkin-rules.js';
 import { backups } from './settings-backups.js';
 import { brandWarnings, suggestShade } from '../contrast.js';
@@ -44,6 +44,15 @@ async function church(panel) {
       <span class="muted small">Used for buttons, links and highlights everywhere, including check-in and the sign-in page.</span></div>
     <div class="row end"><button class="btn primary">Save</button></div>
   </form>
+  <form class="card stack" style="max-width:640px" data-courses>
+    <h2 style="margin:0">What we call courses</h2>
+    <p class="muted small" style="margin:0">Training with sessions, videos and quizzes (the Courses page in the menu and My courses in the church app). Use your church’s own word if you like: for example “Class” and “Classes”.</p>
+    <div class="grid two">
+      <label class="field">One<input type="text" name="course_label" value="${s.course_label}" maxlength="30" placeholder="Course"></label>
+      <label class="field">Many<input type="text" name="course_label_plural" value="${s.course_label_plural}" maxlength="30" placeholder="Courses"></label>
+    </div>
+    <div class="row end"><button class="btn primary">Save</button></div>
+  </form>
   <form class="card stack" style="max-width:640px" data-app>
     <h2 style="margin:0">App</h2>
     <p class="muted small" style="margin:0">People can install this site on their phone’s home screen (My schedule shows them how). These set how it looks there and when it reminds volunteers.</p>
@@ -75,6 +84,16 @@ async function church(panel) {
   vform.onsubmit = async (e) => {
     e.preventDefault();
     try { await save({ video_minutes_limit: Math.max(0, Math.round(Number(vform.video_minutes_limit.value) || 0)) }); church(panel); } catch (err) { fail(err); }
+  };
+  const names = panel.querySelector('[data-courses]');
+  names.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await save({ course_label: names.course_label.value, course_label_plural: names.course_label_plural.value }); // blank puts the default back
+      Object.assign(state.settings, await get('/settings'));
+      refreshCourseLabels();
+      church(panel);
+    } catch (err) { fail(err); }
   };
   const app = panel.querySelector('[data-app]');
   app.onsubmit = async (e) => {

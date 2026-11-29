@@ -41,8 +41,8 @@ const freePort = () => new Promise((resolve) => {
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/studies', '/attendance', '/services', '/schedule', '/songs',
   '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/stations', '/settings', '/settings/accounts', '/settings/checks',
-  '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1'];
-const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/4', '/classes/1/5'];
+  '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
+const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
   ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church']];
@@ -53,9 +53,9 @@ const NAV_WANT = {
   finance: [...EVERYDAY, 'Groups', 'Services', 'Giving'],
   // A volunteer-level account with the Bible studies coordinator switch: the page, and nothing else extra.
   coordinator: [...EVERYDAY, 'Groups', 'Bible studies', 'Services'],
-  leader: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Classes', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
-  staff: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Bible studies', 'Classes', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
-  admin: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Bible studies', 'Classes', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Kids Check-in', 'Check-in iPads'],
+  leader: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
+  staff: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
+  admin: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Kids Check-in', 'Check-in iPads'],
 };
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
@@ -94,7 +94,7 @@ async function main() {
     db.prepare("INSERT INTO checkin_devices (name, campus_id, token_hash, device) VALUES ('Kids hallway iPad', (SELECT MIN(id) FROM campuses), 'ui-smoke-token-hash', 'iPad (10th generation)')").run();
     // Long names, titles and emails, and repeating services: layouts that only broke on real phones.
     seedLongContent(db);
-    // The leader is named a manager of the demo class: the Classes menu appears for managers (and only for them below staff).
+    // The leader is named a manager of the demo course: the Courses menu appears for managers (and only for them below staff).
     db.prepare("INSERT INTO class_managers (class_id, user_id) SELECT 1, id FROM users WHERE email = 'leader@meadowbrook.church'").run();
     db.close();
   }

@@ -90,7 +90,7 @@ answers). Don't collect children's medical or safeguarding details in forms; che
 The hub doesn't delete responses automatically yet; if a form will collect sensitive information
 regularly, ask for automatic deletion first.
 
-## Classes
+## Courses (classes)
 
 | Who | May |
 |---|---|
@@ -99,7 +99,7 @@ regularly, ask for automatic deletion first.
 | The enrolled person (an account linked to a person) | See their own classes, do video and quiz steps and make-ups, see their own scores. |
 | Everyone else | Nothing: a class they don't run or aren't in is "not found". |
 
-No new account flag. The **Classes** menu item shows for staff and admins, and for anyone who manages at least one class. v1 does not give
+No new account flag. The **Courses** menu item shows for staff and admins, and for anyone who manages at least one course. This differs on purpose from Bible studies, Attendance and Finance, which are switches on an account (`users.studies` and so on, set in Settings → Accounts): a course manager is named **per course** by staff, so it reaches one course and nothing else, and a campus-limited admin can name managers only for courses at campuses they cover. Staff can't be left unable to see a course: they pass by role. Nothing in the account flags needed to change; if the owner wants one "Courses coordinator" switch like Bible studies, that is a separate decision. v1 does not give
 whoever assigned a person any extra view: only staff enrol, and staff already see everything. Team leaders see nothing of classes yet.
 The right quiz answers (`correct`) go to staff only. Make-up videos and tests are not sent to a person until their make-up is open. Playback is
 YouTube, so a class video is only as private as an Unlisted link (anyone with the address can watch); don't put anything confidential in one.

@@ -11,6 +11,22 @@ export const DEFAULTS = {
 };
 export const classSettings = (db) => ({ ...DEFAULTS, ...getSetting(db, 'classes', {}) });
 
+// What the church calls these: settings course_label ("Course") and course_label_plural ("Courses"),
+// edited in Settings → Church. Code, routes and tables keep the name "class"; only wording changes.
+export const COURSE_DEFAULTS = { course_label: 'Course', course_label_plural: 'Courses' };
+// A label typed by an admin: one short line. Blank means the default.
+export const cleanLabel = (v, fallback) => {
+  const t = String(v ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+  return t || fallback;
+};
+// Mid-sentence form: "Course" becomes "course", but a word with its own capitals ("TEAM") is left alone.
+export const lowerLabel = (w) => (/[A-Z]/.test(w.slice(1)) ? w : w.charAt(0).toLowerCase() + w.slice(1));
+export function courseLabels(db) {
+  const one = cleanLabel(getSetting(db, 'course_label', ''), COURSE_DEFAULTS.course_label);
+  const many = cleanLabel(getSetting(db, 'course_label_plural', ''), COURSE_DEFAULTS.course_label_plural);
+  return { one, many, oneLc: lowerLabel(one), manyLc: lowerLabel(many) };
+}
+
 export const MAX_QUESTIONS = 30;
 
 // The church's date for a class (its campus's time zone, or the first campus's), from the injected clock.

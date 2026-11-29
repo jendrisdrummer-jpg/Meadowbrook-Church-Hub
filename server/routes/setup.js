@@ -10,6 +10,7 @@ import { closeStreams } from '../live.js';
 import { revokeCheckin } from './checkin.js';
 import { syncLeaderAccessFor } from './teams.js';
 import { linkSuggestion } from '../link-suggestion.js';
+import { COURSE_DEFAULTS, cleanLabel } from '../classes.js';
 
 export default function setupRoutes(db, { uploadDir } = {}) {
   const r = Router();
@@ -112,6 +113,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     app_short_name: '',
     max_code_emails_per_hour: 200,             // server-wide ceiling on sign-in code emails
     video_minutes_limit: 9000,                 // Daily's free plan is 10,000 participant-minutes a month
+    course_label: COURSE_DEFAULTS.course_label,               // what this church calls a "class": Settings → Church
+    course_label_plural: COURSE_DEFAULTS.course_label_plural,
   };
 
   // Only admins see the server-wide code-email cap; knowing it helps no one else.
@@ -136,6 +139,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       if (k === 'schedule_role' && !['team_leaders', 'staff', 'admin'].includes(v)) throw bad('Unknown option.');
       if (k === 'max_code_emails_per_hour' && !(Number.isInteger(v) && v >= 1 && v <= 100_000)) throw bad('Use a whole number from 1 to 100,000.');
       if (k === 'video_minutes_limit' && !(Number.isInteger(v) && v >= 0 && v <= 10_000_000)) throw bad('The limit is a number of minutes (0 turns video calls off).');
+      if (k === 'course_label' || k === 'course_label_plural') { setSetting(db, k, cleanLabel(v, SETTINGS[k])); continue; } // blank puts the default back
       setSetting(db, k, k === 'workspace_domain' ? str(v).toLowerCase().replace(/^@/, '') : v);
     }
     audit(db, req, 'settings.update', Object.keys(req.body || {}).join(','));

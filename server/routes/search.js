@@ -3,6 +3,8 @@
 import { Router } from 'express';
 import { requireRole, campusFilter, rank } from '../auth.js';
 import { str } from '../http.js';
+import { courseLabels } from '../classes.js';
+import { staffManages } from './classes.js';
 
 const LIMIT = 6;
 
@@ -57,6 +59,15 @@ export default function searchRoutes(db) {
         AND (lower(title) LIKE ? ESCAPE '\\' OR lower(speaker) LIKE ? ESCAPE '\\' OR lower(series) LIKE ? ESCAPE '\\' OR lower(topics) LIKE ? ESCAPE '\\' OR lower(scripture) LIKE ? ESCAPE '\\')
         ORDER BY day DESC LIMIT ?`).all(like, like, like, like, like, LIMIT)
         .map((m) => ({ type: 'media', id: m.id, title: m.title, sub: [m.day, m.speaker, m.series].filter(Boolean).join(' · '), href: `/media/${m.id}` })));
+    }
+
+    // Courses (classes): the ones this account runs as staff, or manages by name. Others see none.
+    {
+      const managed = new Set(db.prepare('SELECT class_id FROM class_managers WHERE user_id = ?').all(req.user.id).map((m) => m.class_id));
+      add('courses', courseLabels(db).many, db.prepare(`SELECT c.id, c.title, c.campus_id, c.archived, ca.short_name campus FROM classes c LEFT JOIN campuses ca ON ca.id = c.campus_id
+        WHERE lower(c.title) LIKE ? ESCAPE '\\' ORDER BY c.archived, c.title LIMIT 50`).all(like)
+        .filter((c) => staffManages(req.user, c) || managed.has(c.id)).slice(0, LIMIT)
+        .map((c) => ({ type: 'course', id: c.id, title: c.title, sub: [c.campus || 'All campuses', c.archived ? 'Archived' : ''].filter(Boolean).join(' · '), icon: 'cap', href: `/classes/${c.id}` })));
     }
 
     // Tasks given to me or that I gave, still open.

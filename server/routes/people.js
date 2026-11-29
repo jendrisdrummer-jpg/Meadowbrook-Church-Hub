@@ -337,6 +337,17 @@ export default function peopleRoutes(db, { uploadDir }) {
       db.prepare("UPDATE study_requests SET status = 'closed', close_reason = 'duplicate', handled_at = datetime('now') WHERE person_id = ? AND status = 'waiting' AND id NOT IN (SELECT MIN(id) FROM study_requests WHERE person_id = ? AND status = 'waiting')").run(keep.id, keep.id);
       db.prepare(`UPDATE study_completions SET teacher_ids = (SELECT json_group_array(DISTINCT CASE WHEN value = ? THEN ? ELSE value END) FROM json_each(teacher_ids))
         WHERE EXISTS (SELECT 1 FROM json_each(study_completions.teacher_ids) WHERE value = ?)`).run(dup.id, keep.id, dup.id);
+      // Courses (classes): enrolments and finished records follow the kept person. A course both were in keeps the
+      // kept person's enrolment; the duplicate's progress fills only the steps the kept person hadn't started.
+      for (const e of db.prepare('SELECT id, class_id, removed_at FROM class_enrolments WHERE person_id = ?').all(dup.id)) {
+        const k = db.prepare('SELECT id, removed_at FROM class_enrolments WHERE class_id = ? AND person_id = ?').get(e.class_id, keep.id);
+        if (!k) { db.prepare('UPDATE class_enrolments SET person_id = ? WHERE id = ?').run(keep.id, e.id); continue; }
+        db.prepare('UPDATE OR IGNORE class_progress SET enrolment_id = ? WHERE enrolment_id = ?').run(k.id, e.id);
+        if (k.removed_at && !e.removed_at) db.prepare('UPDATE class_enrolments SET removed_at = NULL WHERE id = ?').run(k.id);
+        db.prepare('DELETE FROM class_enrolments WHERE id = ?').run(e.id);
+      }
+      db.prepare(`UPDATE class_completions SET person_id = ? WHERE person_id = ? AND (revoked_at IS NOT NULL
+        OR NOT EXISTS (SELECT 1 FROM class_completions k WHERE k.person_id = ? AND k.class_id = class_completions.class_id AND k.revoked_at IS NULL))`).run(keep.id, dup.id, keep.id);
       db.prepare('DELETE FROM assignments WHERE person_id = ?').run(dup.id);
       movedUsers.push(...db.prepare('SELECT id FROM users WHERE person_id = ?').all(dup.id).map((u) => u.id));
       db.prepare('UPDATE users SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);

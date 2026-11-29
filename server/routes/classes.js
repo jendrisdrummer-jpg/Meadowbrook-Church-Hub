@@ -17,7 +17,7 @@ import { notify } from '../notify.js';
 import { createLimiter } from '../ratelimit.js';
 import { fetchVideo } from '../media.js';
 import {
-  classSettings, classToday, cleanQuestions, forMember, grade, makeupOpen, hasMakeup, partsOf, stepSatisfied, applyPing, parseList, youtubeId,
+  courseLabels, classSettings, classToday, cleanQuestions, forMember, grade, makeupOpen, hasMakeup, partsOf, stepSatisfied, applyPing, parseList, youtubeId,
 } from '../classes.js';
 
 const KINDS = ['session', 'video', 'quiz'];
@@ -32,11 +32,12 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   const r = Router();
   const limits = createLimiter({ cap: 5000 }); // one per app, so a test or restart starts clean
   const stamp = () => now().toISOString();
+  const W = () => courseLabels(db); // the church's word for a class, in messages people read
 
   // ---------------------------------------------------------------- lookups and guards
   const loadClass = (id) => {
     const c = db.prepare('SELECT * FROM classes WHERE id = ?').get(int(id));
-    if (!c) throw notFound('That class');
+    if (!c) throw notFound(`That ${W().oneLc}`);
     return c;
   };
   const isManager = (user, classId) => Boolean(db.prepare('SELECT 1 FROM class_managers WHERE class_id = ? AND user_id = ?').get(classId, user.id));
@@ -44,7 +45,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   // Staff who run this class. Other campuses' classes aren't shown to be there at all.
   const staffClass = (req) => {
     const c = loadClass(req.params.id);
-    if (!canCampus(req.user, c.campus_id)) throw notFound('That class');
+    if (!canCampus(req.user, c.campus_id)) throw notFound(`That ${W().oneLc}`);
     if (!staffManages(req.user, c)) throw forbidden();
     return c;
   };
@@ -53,7 +54,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const c = loadClass(req.params.id);
     if (staffManages(req.user, c)) return { cls: c, staff: true };
     if (isManager(req.user, c.id)) return { cls: c, staff: false };
-    throw notFound('That class');
+    throw notFound(`That ${W().oneLc}`);
   };
   const loadStep = (cls, stepId) => {
     const s = db.prepare('SELECT * FROM class_steps WHERE id = ? AND class_id = ?').get(int(stepId), cls.id);
@@ -69,7 +70,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   };
   const myEnrolment = (req, classId) => {
     const e = db.prepare('SELECT * FROM class_enrolments WHERE class_id = ? AND person_id = ? AND removed_at IS NULL').get(classId, mine(req));
-    if (!e) throw notFound('That class');
+    if (!e) throw notFound(`That ${W().oneLc}`);
     return e;
   };
 
@@ -286,7 +287,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   // ---------------------------------------------------------------- the hub: people
   r.post('/classes/:id/enrol', requireRole('staff'), (req, res) => {
     const c = staffClass(req);
-    if (c.archived) throw bad('This class is archived. Bring it back before adding people.');
+    if (c.archived) throw bad(`This ${W().oneLc} is archived. Bring it back before adding people.`);
     const ids = [...new Set((Array.isArray(req.body?.person_ids) ? req.body.person_ids : []).map(Number))];
     if (!ids.length || ids.length > 100 || ids.some((n) => !Number.isInteger(n))) throw bad('Choose who to add (up to 100 at a time).');
     const people = ids.map((id) => {
@@ -311,7 +312,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const c = staffClass(req);
     const pid = int(req.params.personId);
     const done = db.prepare("UPDATE class_enrolments SET removed_at = datetime('now') WHERE class_id = ? AND person_id = ? AND removed_at IS NULL").run(c.id, pid).changes;
-    if (!done) throw notFound('That person in this class');
+    if (!done) throw notFound(`That person in this ${W().oneLc}`);
     audit(db, req, 'class.unenrol', { class: c.id, person: pid });
     res.json({ ok: true });
   });
@@ -347,7 +348,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
   // Open to staff and to this class's managers; every mark is in the audit log with who made it.
   r.post('/classes/:id/steps/:stepId/attendance', requireRole('volunteer'), (req, res) => {
     const { cls } = viewClass(req);
-    if (cls.archived) throw bad('This class is archived, so attendance can’t be changed.');
+    if (cls.archived) throw bad(`This ${W().oneLc} is archived, so attendance can’t be changed.`);
     const step = loadStep(cls, req.params.stepId);
     if (step.kind !== 'session' || step.archived) throw bad('Attendance is for in-person sessions.');
     const present = req.body?.present;
@@ -356,7 +357,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     if (!ids.length || ids.length > 500 || ids.some((n) => !Number.isInteger(n))) throw bad('Choose who to mark.');
     const enrolments = ids.map((pid) => {
       const e = db.prepare('SELECT * FROM class_enrolments WHERE class_id = ? AND person_id = ? AND removed_at IS NULL').get(cls.id, pid);
-      if (!e) throw bad('Someone you chose isn’t in this class.');
+      if (!e) throw bad(`Someone you chose isn’t in this ${W().oneLc}.`);
       return e;
     });
     const completed = [];
@@ -400,8 +401,8 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const note = required(req.body?.note, 'A note about why');
     const pid = int(req.body?.person_id, 'Person');
     const e = db.prepare('SELECT * FROM class_enrolments WHERE class_id = ? AND person_id = ? AND removed_at IS NULL').get(c.id, pid);
-    if (!e) throw bad('Add them to the class first.');
-    if (db.prepare('SELECT 1 FROM class_completions WHERE class_id = ? AND person_id = ? AND revoked_at IS NULL').get(c.id, pid)) throw new HttpError(409, 'They’ve already finished this class.');
+    if (!e) throw bad(`Add them to the ${W().oneLc} first.`);
+    if (db.prepare('SELECT 1 FROM class_completions WHERE class_id = ? AND person_id = ? AND revoked_at IS NULL').get(c.id, pid)) throw new HttpError(409, `They’ve already finished this ${W().oneLc}.`);
     const id = Number(db.prepare("INSERT INTO class_completions (class_id, person_id, completed_at, method, by_user, note) VALUES (?, ?, ?, 'manual', ?, ?)").run(c.id, pid, classToday(db, c, now), req.user.id, note.slice(0, 500)).lastInsertRowid);
     audit(db, req, 'class.complete_manual', { class: c.id, person: pid, completion: id });
     announceDone(c, pid);
@@ -483,7 +484,7 @@ export default function classRoutes(db, { now = () => new Date() } = {}) {
     const e = myEnrolment(req, cls.id);
     const s = loadStep(cls, req.params.stepId); // a step of another class is "not found" here
     if (s.archived) throw new HttpError(409, 'This step has been retired, so there’s nothing to do here.');
-    if (cls.archived) throw new HttpError(409, 'This class has finished, so it can’t be changed.');
+    if (cls.archived) throw new HttpError(409, `This ${W().oneLc} has finished, so it can’t be changed.`);
     let row = getRow(e.id, s.id);
     if (s.kind === 'session') {
       if (!makeupOpen(s, row, classToday(db, cls, now))) throw new HttpError(409, 'The make-up opens once you’ve been marked absent, or after the session date has passed.');

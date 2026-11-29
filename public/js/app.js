@@ -1,6 +1,7 @@
 // App shell: sign-in check, navigation, campus switcher and a small hash router.
 import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
+import { setCourseLabels, courses } from './labels.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
@@ -20,8 +21,8 @@ const NAV = [
     { path: '/groups', label: 'Groups', icon: 'groups', min: 'volunteer' },
     // Coordinators (the Bible studies switch) and staff. The server checks the same rule on every request.
     { path: '/studies', label: 'Bible studies', icon: 'book', min: 'volunteer', studies: true },
-    // Staff, and anyone staff named as a manager of at least one class (they see only their own classes).
-    { path: '/classes', label: 'Classes', icon: 'book', min: 'volunteer', classes: true },
+    // Courses (code name: classes; the label comes from Settings → Church). Staff, and anyone staff named as a manager of at least one (they see only their own).
+    { path: '/classes', label: 'Courses', icon: 'cap', min: 'volunteer', classes: true },
   ] },
   { group: 'Services', items: [
     { path: '/services', label: 'Services', icon: 'calendar', min: 'volunteer' },
@@ -156,7 +157,8 @@ async function boot() {
     return;
   }
   [state.campuses, state.settings] = await Promise.all([get('/campuses'), get('/settings')]);
-  // Below staff, the Classes page is only for people named as a class manager.
+  setCourseLabels(state.settings);
+  // Below staff, the Courses page is only for people named as a manager of one.
   if (!can('staff')) state.managesClasses = (await get('/classes').catch(() => [])).length > 0;
   const saved = Number(localStorage.getItem('mb.campus')) || null;
   state.campusId = visibleCampuses().some((c) => c.id === saved) ? saved : (visibleCampuses().length === 1 ? visibleCampuses()[0].id : null);
@@ -257,7 +259,11 @@ document.addEventListener('click', (e) => {
 // The pages this account can open. Finance pages are for accounts with the Finance permission,
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
 const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...HELP_LINKS.filter((n) => can(n.min))];
-const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff')) && (!n.classes || can('staff') || state.managesClasses)) })).filter((g) => g.items.length);
+const courseNav = (n) => (n.classes ? { ...n, label: courses() } : n);
+const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff')) && (!n.classes || can('staff') || state.managesClasses)) })).filter((g) => g.items.length);
+
+// Settings → Church changed what a course is called: redraw the menu with the new word.
+export function refreshCourseLabels() { setCourseLabels(state.settings); drawChrome(); }
 
 function drawChrome() {
   const groups = visibleNav();

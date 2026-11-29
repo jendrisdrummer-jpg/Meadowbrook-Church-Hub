@@ -31,7 +31,7 @@ handles push notifications. The member app can live at its own address (`MB_APP_
 Shared front-end modules worth knowing before writing UI: `lib.js` (api calls with the `x-mb`
 header, `html`/`mount`, icons, dialogs, toasts, dates, `chips`, `pickPerson`), `plan.js`
 (order-of-service timeline), `chat.js`, `tasks.js`, `give.js`, `myschedule.js`, `push.js`,
-`video.js` (YouTube and Mux players), `search.js`, `app-widgets.js` (shared with the server).
+`video.js` (YouTube and Mux players), `search.js`, `labels.js` (the church's word for Courses, from settings), `app-widgets.js` (shared with the server).
 
 ## Server layout (`server/`)
 

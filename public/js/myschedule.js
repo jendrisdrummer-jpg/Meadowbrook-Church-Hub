@@ -2,6 +2,7 @@
 // settings. Shared by the dashboard's My schedule page and the member app's Serve tab.
 import { get, post, patch, del, html, raw, mount, icon, fmtDate, fmtTime, dialog, formData, toast, toastAction, fail, today } from './lib.js';
 import { isIOS, isMobile, isInstalled, inShell, pushSupported, canPromptInstall, promptInstall, currentSubscription, enablePush, disablePush } from './push.js';
+import { courses } from './labels.js';
 
 const ROLES = ['volunteer', 'leader', 'staff', 'admin'];
 
@@ -120,7 +121,7 @@ export async function drawNotifyCard(box, { ui = 'hub', role = 'volunteer', appL
     announcement: 'Announcements from the church', media: 'When we go live, and new messages',
     scheduled: 'When I’m scheduled', reminder: 'Reminders before I serve',
     declined: 'When someone I scheduled or lead can’t make it', accepted: 'When someone I scheduled or lead accepts',
-    connect: 'New connect cards from guests', form: 'New responses to my forms', chat: 'New chat messages', task: 'Tasks: given to me, due soon, comments', call: 'Calls and meetings in my chats', account: 'Account links and notes from members to the office', study: 'New Bible study requests', class: 'Classes: finished, and make-ups ready', email: 'Also send me emails',
+    connect: 'New connect cards from guests', form: 'New responses to my forms', chat: 'New chat messages', task: 'Tasks: given to me, due soon, comments', call: 'Calls and meetings in my chats', account: 'Account links and notes from members to the office', study: 'New Bible study requests', class: `${courses()}: finished, and make-ups ready`, email: 'Also send me emails',
   };
   const atLeast = (r) => ROLES.indexOf(role) >= ROLES.indexOf(r);
   const kinds = Object.keys(labels).filter((k) => (['declined', 'accepted'].includes(k) ? atLeast('leader') : ['connect', 'form', 'account'].includes(k) ? atLeast('staff') : k === 'study' ? (atLeast('staff') || studies) : true) || (k === 'accepted' ? info.prefs[k] : info.prefs[k] === false));

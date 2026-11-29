@@ -126,12 +126,13 @@ Recording never makes a check-in or check-out fail or roll back: an oversized ev
 | `POST /public/connect` | Phone is required (400 “Please add a phone number so we can reach you.”) and needs 7 digits once formatting is stripped (400 “That phone number doesn’t look right. For example: 555-123-4567.”). Email stays optional but must look like one if given. `campus_id` must be a real campus: with several campuses a missing one is 400 “Please choose your campus.”, an unknown one 400 “That campus isn’t available. Please choose one from the list.”; with a single campus a missing one means that campus. |
 | `POST /people/:id/merge` | Moves more records to the kept person; see [database.md](database.md#merging-people). |
 
-### Classes (`routes/classes.js`)
+### Courses, a.k.a. classes (`routes/classes.js`)
 All writes need `x-mb: 1`. "Staff" = staff or admin whose campuses include the class's campus; a church-wide class
 (no campus) needs staff with no campus limit (403 otherwise; a class at another campus is 404). "Manager" = an account
 staff named for that class. Anyone else gets 404 for a class they don't run. Audited actions: `class.create`, `.update`,
 `.archive`, `.step.add`, `.step.update`, `.step.remove`, `.step.reorder`, `.manager.add`, `.manager.remove`, `.enrol`,
-`.unenrol`, `.attendance` (with the account that marked), `.complete_manual`, `.revoke`. Progress pings and quiz tries are **not** audited (too many).
+`.unenrol`, `.attendance` (with the account that marked), `.complete_manual`, `.revoke`, `.quiz` (score only, never answers) and `.complete` (finished by steps). Progress pings are **not** audited (too many).
+The church's word for a class is settings `course_label` / `course_label_plural` (admin `PATCH /settings`; blank restores the default; `<`, `>` and control characters are removed; 30 letters at most). `GET /settings` and the public `GET /app/config` return both. Messages in this section say "course" (or the church's word) where they used to say "class": e.g. “That course wasn’t found.” The route paths do not change. `GET /search` adds a `courses` group, only for staff who run a course and managers of it. `POST /people/:id/merge` moves a duplicate's course enrolments, progress and finished records to the kept person.
 
 | Route | Guard | Notes |
 |---|---|---|

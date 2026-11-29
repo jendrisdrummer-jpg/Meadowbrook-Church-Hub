@@ -17,6 +17,7 @@ import { helpList } from '../help-content.js';
 import { formPage } from './forms.js';
 import { myInfoPage } from './myinfo.js';
 import { myClassesList, classPage, stepPage } from './classes.js';
+import { setCourseLabels, coursesLc } from '../labels.js';
 import { loadThisWeek } from './thisweek.js';
 
 const $ = (s) => document.querySelector(s);
@@ -74,6 +75,7 @@ function setTitle(title, actions = '') {
 
 async function boot() {
   app = await get('/app/config');
+  setCourseLabels(app); // the church's word for classes (Settings → Church)
   if (previewGuest) app.user = null;
   applyTheme();
   if (!Number.isInteger(history.state?.idx)) history.replaceState({ ...history.state, idx }, '');
@@ -146,7 +148,7 @@ async function route() {
     if (parts[0] === 'classes') {
       backTo = parts[2] ? `#/classes/${parts[1]}` : parts[1] ? '#/classes' : '#/more';
       drawTabs('more');
-      setTitle('My classes');
+      setTitle(`My ${coursesLc()}`);
       if (!app.user) { location.href = signInHref(`/classes${parts[1] ? `/${parts[1]}` : ''}`); return; }
       if (parts[2]) return await stepPage(el, parts[1], parts[2], { setTitle });
       return await (parts[1] ? classPage(el, parts[1], { setTitle }) : myClassesList(el, { setTitle }));
@@ -493,7 +495,7 @@ async function more(el, tab, q) {
     ${app.user ? html`<div class="card app-card" data-notify></div>` : html`<div class="card" data-guest-push></div>`}
     <div class="card m-list">
       ${app.user ? html`<a href="#/my-info">${icon('user')}<span class="grow">My info</span></a>` : ''}
-      ${classes.length ? html`<a href="#/classes">${icon('book')}<span class="grow">My classes</span></a>` : ''}
+      ${classes.length ? html`<a href="#/classes">${icon('cap')}<span class="grow">My ${coursesLc()}</span></a>` : ''}
       ${app.user ? html`<a href="#/inbox">${icon('bell')}<span class="grow">Notifications</span></a>` : ''}
       ${app.user && app.giving ? html`<a href="#/giving">${icon('heart')}<span class="grow">My giving</span></a>` : ''}
       ${app.user && !chatTab()?.on ? html`<a href="#/chat">${icon('chat')}<span class="grow">Chat</span><span class="nav-badge hidden" data-badge="chat"></span></a>` : ''}
@@ -553,9 +555,10 @@ async function more(el, tab, q) {
 }
 
 // Short how-to guides for this person's role (the same words as the hub's Help page).
-function helpPage(el) {
+async function helpPage(el) {
   setTitle('Help');
-  mount(el, html`<div class="help-page"><p class="muted" style="margin-top:0">Quick steps for the things you’ll do most. Tap a heading to open it. Stuck? Ask the church office.</p>${helpList('app', app.user?.role || 'volunteer')}</div>`);
+  const enrolled = app.user ? (await get('/me/classes').catch(() => [])).length > 0 : false; // the courses guide is for people in one
+  mount(el, html`<div class="help-page"><p class="muted" style="margin-top:0">Quick steps for the things you’ll do most. Tap a heading to open it. Stuck? Ask the church office.</p>${helpList('app', app.user?.role || 'volunteer', { enrolled })}</div>`);
 }
 
 // My small groups, each opening its chat. Quietly absent when you're in none.

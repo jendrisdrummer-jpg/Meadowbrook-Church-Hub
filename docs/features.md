@@ -115,7 +115,8 @@ YouTube-first. Videos come into the app on their own (no approval inbox); staff 
 | Mux streaming, uploads to Mux, trimmed copies | **Dormant.** The church has never used Mux, so no staff screen offers it (no setup card, stream key, upload buttons, own-player card, simulcast or the own-player-only / keep-full-recordings settings). The server code (`mux.js`, the `/media/mux/*` and upload routes) stays intact and tested, and any existing `source = 'mux'` row still plays on Watch. | `mux.js` | none |
 | Podcast feed | **On hold.** The tab is gone. `/media/podcast` still answers staff, but the podcast can’t be turned on without Mux’s audio (“The podcast isn’t set up yet”), and `/podcast.xml` is 404 until then. **Later:** a podcast from uploaded audio files (MP3). No YouTube audio, per YouTube’s terms. | `podcast.js` | none |
 
-## Classes (new)
+## Courses (new; code name: classes)
+Shown as **Courses**. Admins can use their own word in Settings → Church ("What we call courses": a singular and a plural, defaults "Course" and "Courses"); it changes the menu, page titles, Help, search, error messages and the church app's "My courses". Routes, tables and `class_` code names stay as they are.
 Life Group Training and similar: an ordered list of steps that people do in person or on their phone.
 v1 is deliberately small. Later (not built): validity/expiry and renewal, join links, "read and accept" steps,
 a required class on a team (scheduling warning), CSV export, reminders, a Classes card on a person's page,
@@ -123,7 +124,7 @@ pastoral (staff-only) classes, a view for whoever assigned someone, and Mux sign
 
 | Feature | Status | Server | Hub / app |
 |---|---|---|---|
-| Classes with steps of three kinds: **session** (date, optional make-up recording and test), **video** (a YouTube link) and **quiz** (multiple choice, 80% to pass, unlimited tries). Staff create, edit, reorder and archive; a step with history is retired, never deleted | Needs more testing | `classes.js`, `routes/classes.js` (migration 40) | `pages/classes.js` (Classes in the menu) |
+| Courses with steps of three kinds: **session** (date, optional make-up recording and test), **video** (a YouTube link) and **quiz** (multiple choice, 80% to pass, unlimited tries). Staff create, edit, reorder and archive; a step with history is retired, never deleted | Needs more testing | `classes.js`, `routes/classes.js` (migration 44) | `pages/classes.js` (Courses in the menu) |
 | Enrol people (staff, by people search), remove (soft; history kept), **class managers** named per class by staff (any role): they see that class's roster with states and scores and take attendance, nothing else | Needs more testing | `routes/classes.js` | `pages/classes.js` (Roster, People, Managers tabs) |
 | Roster grid (people × steps), attendance for a session (Here / Absent per person, "Mark everyone here"), mark finished by hand with a note, undo | Needs more testing | `routes/classes.js` | `pages/classes.js` |
 | **Make-up**: someone marked absent (or whose session date has passed without being marked here) sees "Watch the recording and take the test"; doing both finishes the step. They get one "make-up is ready" notice per session | Needs more testing | `routes/classes.js` | `member/classes.js` |

@@ -1,7 +1,9 @@
-// Classes (Life Group Training and the like): staff build a class from steps, enrol people and see
-// how everyone is getting on. Class managers (named by staff) get the roster and attendance only.
-import { get, post, patch, del, html, mount, icon, options, toast, fail, confirm, dialog, formData, fmtDate, pickPerson, displayName, debounce } from '../lib.js';
+// Courses (code name: classes; Life Group Training and the like): staff build a course from steps, enrol
+// people and see how everyone is getting on. Managers (named by staff) get the roster and attendance only.
+// What the church calls them comes from Settings → Church (labels.js); routes and tables keep "class".
+import { get, post, patch, del, html, mount, icon, options, toast, toastAction, fail, confirm, dialog, formData, fmtDate, pickPerson, displayName, debounce } from '../lib.js';
 import { state, setTitle, go, visibleCampuses } from '../app.js';
+import { course, courses, courseLc, coursesLc, aCourse } from '../labels.js';
 
 const KIND = { session: 'Session', video: 'Video', quiz: 'Quiz' };
 const KIND_ICON = { session: 'calendar', video: 'play', quiz: 'check' };
@@ -15,16 +17,16 @@ export default async function classes(el, id, tab, stepId) {
 // ---------------------------------------------------------------- the list
 async function list(el) {
   const staff = state.me.role === 'staff' || state.me.role === 'admin';
-  setTitle('Classes', staff ? html`<button class="btn primary" data-new>${icon('plus')} New class</button>` : '');
+  setTitle(courses(), staff ? html`<button class="btn primary" data-new>${icon('plus')} New ${courseLc()}</button>` : '');
   const all = (await get('/classes')).filter((c) => !state.campusId || !c.campus_id || c.campus_id === state.campusId);
-  const row = (c) => html`<tr class="clickable" data-id="${c.id}">
-    <td><b>${c.title}</b><br><span class="muted small">${c.campus || 'All campuses'}${c.archived ? ' · Archived' : ''}</span></td>
+  const row = (c) => html`<tr class="click clickable" data-id="${c.id}">
+    <td><a href="#/classes/${c.id}"><b>${c.title}</b></a><br><span class="muted small">${c.campus || 'All campuses'}${c.archived ? ' · Archived' : ''}</span></td>
     <td>${c.steps} ${c.steps === 1 ? 'step' : 'steps'}</td>
     <td><b>${c.completed}</b> of ${c.enrolled} finished</td></tr>`;
-  mount(el, html`<p class="muted" style="margin-top:-6px">A class is a few steps: come to a session, watch a video, take a quiz. Add people, and see who has done what.</p>
-    ${all.length ? html`<div class="card table-scroll"><table class="list"><thead><tr><th>Class</th><th>Steps</th><th>Finished</th></tr></thead><tbody>${all.map(row)}</tbody></table></div>`
-      : html`<div class="card empty">${staff ? 'No classes yet. Make the first one with “New class”.' : 'You aren’t looking after any classes yet.'}</div>`}`);
-  const open = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) go(`/classes/${tr.dataset.id}`); };
+  mount(el, html`<p class="muted" style="margin-top:-6px">${aCourse().replace(/^./, (x) => x.toUpperCase())} is a few steps: come to a session, watch a video, take a quiz. Add people, and see who has done what.</p>
+    ${all.length ? html`<div class="card table-scroll"><table class="list stack-sm"><thead><tr><th scope="col">${course()}</th><th scope="col">Steps</th><th scope="col">Finished</th></tr></thead><tbody>${all.map(row)}</tbody></table></div>`
+      : html`<div class="card empty">${staff ? `No ${coursesLc()} yet. Make the first one with “New ${courseLc()}”.` : `You aren’t looking after any ${coursesLc()} yet.`}</div>`}`);
+  const open = (e) => { if (e.target.closest('a')) return; const tr = e.target.closest('tr[data-id]'); if (tr) go(`/classes/${tr.dataset.id}`); };
   el.onclick = open;
   document.querySelector('[data-actions] [data-new]')?.addEventListener('click', () => editClass(null).then((made) => made && go(`/classes/${made.id}`)));
 }
@@ -33,9 +35,9 @@ async function list(el) {
 function editClass(c) {
   const limited = Boolean(state.me.campusIds);
   return dialog({
-    title: c ? 'Class details' : 'New class',
-    submit: c ? 'Save' : 'Create class',
-    body: html`<label class="field">Name<input type="text" name="title" maxlength="140" required value="${c?.title || ''}" placeholder="Life Group Training"></label>
+    title: c ? `${course()} details` : `New ${courseLc()}`,
+    submit: c ? 'Save' : `Create ${courseLc()}`,
+    body: html`<label class="field">Name<input type="text" name="title" maxlength="140" required value="${c?.title || ''}" placeholder="Getting started"></label>
       <label class="field">A few kind words about it<textarea name="description" rows="3" maxlength="2000">${c?.description || ''}</textarea></label>
       <label class="field">Campus<select name="campus_id">${options(visibleCampuses().map((x) => ({ value: x.id, label: x.name })), c ? c.campus_id : limited ? state.campusId || state.me.campusIds[0] : '', limited ? {} : { blank: 'All campuses (church-wide)' })}</select></label>`,
     onSubmit: async (form) => {
@@ -51,13 +53,13 @@ function editClass(c) {
 async function classPage(el, id, tab, stepId) {
   let c;
   try { c = await get(`/classes/${id}`); } catch {
-    setTitle('Classes');
-    return mount(el, html`<div class="card empty">That class isn’t one you can open. <a href="#/classes">See your classes</a>.</div>`);
+    setTitle(courses());
+    return mount(el, html`<div class="card empty">That ${courseLc()} isn’t one you can open. <a href="#/classes">See your ${coursesLc()}</a>.</div>`);
   }
   const tabs = c.can_manage ? [['roster', 'Roster'], ['steps', 'Steps'], ['people', 'People'], ['managers', 'Managers'], ['details', 'Details']] : [['roster', 'Roster']];
   if (!tabs.some(([k]) => k === tab) && tab !== 'attendance') tab = 'roster';
-  setTitle(c.title, html`<a class="btn ghost" href="#/classes">All classes</a>`);
-  const frame = (inner) => html`${c.archived ? html`<div class="alert">This class is archived. People keep their records; nothing new can be added.</div>` : ''}
+  setTitle(c.title, html`<a class="btn ghost" href="#/classes">All ${coursesLc()}</a>`);
+  const frame = (inner) => html`${c.archived ? html`<div class="alert">This ${courseLc()} is archived. People keep their records; nothing new can be added.</div>` : ''}
     <div class="tabs">${tabs.map(([k, label]) => html`<a class="${tab === k ? 'on' : ''}" href="#/classes/${id}/${k}" style="text-decoration:none">${label}</a>`)}</div>${inner}`;
   const redraw = () => classPage(el, id, tab, stepId);
   if (tab === 'attendance') return attendance(el, c, stepId, frame);
@@ -83,14 +85,18 @@ function cell(s, g) {
 async function rosterTab(el, c, frame, redraw) {
   const r = await get(`/classes/${c.id}/roster`);
   const when = (s) => (s.starts_on ? fmtDate(s.starts_on, { month: 'short', day: 'numeric' }) : '');
-  const body = r.people.length ? html`<div class="card table-scroll"><table class="list class-roster"><thead><tr><th>Name</th>
-      ${r.steps.map((s) => html`<th>${s.title}<br><span class="muted small" style="text-transform:none;letter-spacing:0">${KIND[s.kind]}${when(s) ? ` · ${when(s)}` : ''}</span>${s.kind === 'session' ? html`<br><a class="small" href="#/classes/${c.id}/attendance/${s.id}" style="text-transform:none;letter-spacing:0">Take attendance</a>` : ''}</th>`)}
-      <th>Class</th></tr></thead>
-    <tbody>${r.people.map((p) => html`<tr><td><b>${p.name}</b></td>${r.steps.map((s) => html`<td>${cell(s, p.steps[s.id])}</td>`)}
-      <td>${p.completion ? html`<span class="pill good">${icon('check')} Finished</span>${r.can_manage ? html`<br><button class="btn small ghost" data-undo="${p.completion.id}" data-name="${p.name}">Undo</button>` : ''}`
-        : r.can_manage ? html`<button class="btn small ghost" data-finish="${p.person_id}" data-name="${p.name}">Mark finished</button>` : html`<span class="muted small">Not yet</span>`}</td></tr>`)}</tbody></table></div>
-    <p class="muted small">Scores and attendance are shown to staff and this class’s managers only.</p>`
-    : html`<div class="card empty">${r.can_manage ? 'No one is in this class yet. Add people on the People tab.' : 'No one has been added to this class yet.'}</div>`;
+  const sessions = r.steps.filter((s) => s.kind === 'session');
+  // On a phone the table's headings are hidden (stack-sm), so each step is named on its own cell (data-label) and attendance has its own row of buttons.
+  const take = sessions.length && r.people.length ? html`<div class="card stack"><b>Take attendance</b>
+      <div class="row">${sessions.map((s) => html`<a class="btn" href="#/classes/${c.id}/attendance/${s.id}">${icon('check')} ${s.title}${when(s) ? html` <span class="muted small">${when(s)}</span>` : ''}</a>`)}</div></div>` : '';
+  const body = r.people.length ? html`${take}<div class="card table-scroll"><table class="list class-roster stack-sm"><thead><tr><th scope="col">Name</th>
+      ${r.steps.map((s) => html`<th scope="col">${s.title}<br><span class="muted small" style="text-transform:none;letter-spacing:0">${KIND[s.kind]}${when(s) ? ` · ${when(s)}` : ''}</span></th>`)}
+      <th scope="col">${course()}</th></tr></thead>
+    <tbody>${r.people.map((p) => html`<tr><td><b>${p.name}</b></td>${r.steps.map((s) => html`<td data-label="${s.title}">${cell(s, p.steps[s.id])}</td>`)}
+      <td>${p.completion ? html`<span class="pill good">${icon('check')} Finished</span>${r.can_manage ? html` <button class="btn small ghost" data-undo="${p.completion.id}" data-name="${p.name}">Undo</button>` : ''}`
+        : r.can_manage ? html`<button class="btn small ghost" style="white-space:nowrap" data-finish="${p.person_id}" data-name="${p.name}">Mark finished</button>` : html`<span class="muted small">Not yet</span>`}</td></tr>`)}</tbody></table></div>
+    <p class="muted small">Scores and attendance are shown to staff and this ${courseLc()}’s managers only.</p>`
+    : html`<div class="card empty">${r.can_manage ? `No one is in this ${courseLc()} yet. Add people on the People tab.` : `No one has been added to this ${courseLc()} yet.`}</div>`;
   mount(el, frame(body));
   el.onclick = async (e) => {
     const f = e.target.closest('[data-finish]');
@@ -103,6 +109,7 @@ async function rosterTab(el, c, frame, redraw) {
       }
       if (u && await confirm('Undo finished?', `${u.dataset.name} will show as not finished again. The record of it stays.`, 'Undo', { danger: false })) {
         await post(`/classes/${c.id}/completions/${u.dataset.undo}/revoke`, {});
+        toast(`${u.dataset.name} is no longer marked as finished.`);
         redraw();
       }
     } catch (err) { fail(err); }
@@ -113,10 +120,20 @@ async function rosterTab(el, c, frame, redraw) {
 async function attendance(el, c, stepId, frame) {
   const r = await get(`/classes/${c.id}/roster`);
   const step = r.steps.find((s) => s.id === stepId && s.kind === 'session');
-  if (!step) return mount(el, frame(html`<div class="card empty">Pick a session from the roster to take attendance.</div>`));
+  if (!step) return mount(el, frame(html`<div class="card empty">Pick a session on the roster to take attendance.</div>`));
   const was = Object.fromEntries(r.people.map((p) => [p.person_id, p.steps[step.id]?.method === 'attended' ? true : p.steps[step.id]?.method === 'absent' ? false : null]));
   const now = { ...was };
-  setTitle(`${c.title}: ${step.title}`, html`<a class="btn ghost" href="#/classes/${c.id}/roster">Back to roster</a>`);
+  setTitle(`${c.title}: ${step.title}`, html`<a class="btn ghost" href="#/classes/${c.id}/roster" data-back>Back to roster</a>`);
+  const dirty = () => Object.keys(now).some((k) => now[k] !== was[k]);
+  // Marks aren't kept until Save, so leaving with taps not yet saved asks first (the Back button, and closing the tab).
+  const leave = (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } };
+  window.addEventListener('beforeunload', leave);
+  window.addEventListener('hashchange', () => window.removeEventListener('beforeunload', leave), { once: true });
+  document.querySelector('[data-actions] [data-back]')?.addEventListener('click', async (e) => {
+    if (!dirty()) return;
+    e.preventDefault();
+    if (await confirm('Leave without saving?', 'The attendance you marked here hasn’t been saved yet.', 'Leave', { danger: false })) go(`/classes/${c.id}/roster`);
+  });
   const draw = () => {
     const here = Object.values(now).filter((v) => v === true).length;
     mount(el, frame(html`<div class="card stack">
@@ -124,7 +141,7 @@ async function attendance(el, c, stepId, frame) {
         <button class="btn small" data-all>Mark everyone here</button></div>
       ${r.people.length ? html`<div class="att-list">${r.people.map((p) => html`<div class="att-row"><span class="grow"><b>${p.name}</b></span>
         <span class="seg" role="group" aria-label="${p.name}"><button type="button" data-set="${p.person_id}:true" aria-pressed="${now[p.person_id] === true}" class="${now[p.person_id] === true ? 'on' : ''}">Here</button><button type="button" data-set="${p.person_id}:false" aria-pressed="${now[p.person_id] === false}" class="${now[p.person_id] === false ? 'on' : ''}">Absent</button></span></div>`)}</div>`
-        : html`<p class="muted">No one is in this class yet.</p>`}
+        : html`<p class="muted">No one is in this ${courseLc()} yet.</p>`}
       <p class="muted small" style="margin:0">Anyone marked absent gets a note that their make-up is ready${step.has_makeup ? '' : ' (this session has no make-up set up yet, so staff will need to follow up)'}. Tap a choice again to clear it.</p>
       <div><button class="btn primary" data-save>Save attendance</button></div></div>`));
   };
@@ -161,7 +178,7 @@ async function stepsTab(el, c, frame, redraw) {
         <button class="icon-btn" data-edit="${s.id}" aria-label="Edit ${s.title}">${icon('edit')}</button><button class="icon-btn" data-del="${s.id}" aria-label="Remove ${s.title}">${icon('x')}</button></span>`}</div>`)
       : html`<p class="muted" style="margin:0">No steps yet. Add the first one below.</p>`}
     <div class="row"><button class="btn" data-add="session">${icon('calendar')} Add a session</button><button class="btn" data-add="video">${icon('play')} Add a video</button><button class="btn" data-add="quiz">${icon('check')} Add a quiz</button></div>
-    <p class="muted small" style="margin:0">People finish the class when every step is done. A step with history is retired, never lost.</p></div>`));
+    <p class="muted small" style="margin:0">People finish the ${courseLc()} when every step is done. A step with history is retired, never lost.</p></div>`));
   el.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -174,7 +191,7 @@ async function stepsTab(el, c, frame, redraw) {
       if (b.dataset.edit) { if (await stepDialog(c, null, steps.find((s) => s.id === Number(b.dataset.edit)))) redraw(); return; }
       if (b.dataset.del) {
         const s = steps.find((x) => x.id === Number(b.dataset.del));
-        if (await confirm('Remove this step?', `“${s.title}” will be taken out of the class. If anyone has already done it, it’s kept in the records.`, 'Remove')) { await del(`/classes/${c.id}/steps/${s.id}`); redraw(); }
+        if (await confirm('Remove this step?', `“${s.title}” will be taken out of the ${courseLc()}. If anyone has already done it, it’s kept in the records.`, 'Remove')) { await del(`/classes/${c.id}/steps/${s.id}`); redraw(); }
       }
     } catch (err) { fail(err); }
   };
@@ -258,19 +275,24 @@ async function peopleTab(el, c, frame, redraw) {
   el.onclick = async (e) => {
     try {
       if (e.target.closest('[data-add]')) {
-        const p = await pickPerson('Add a person to this class');
-        if (p) { const out = await post(`/classes/${c.id}/enrol`, { person_ids: [p.id] }); toast(out.added ? `${displayName(p)} was added.` : `${displayName(p)} is already in this class.`); redraw(); }
+        const p = await pickPerson(`Add a person to this ${courseLc()}`);
+        if (p) { const out = await post(`/classes/${c.id}/enrol`, { person_ids: [p.id] }); toast(out.added ? `${displayName(p)} was added.` : `${displayName(p)} is already in this ${courseLc()}.`); redraw(); }
       }
       const rm = e.target.closest('[data-remove]');
-      if (rm && await confirm('Remove from this class?', `${rm.dataset.name} will no longer see this class. Their progress is kept if they’re added again.`, 'Remove')) { await del(`/classes/${c.id}/enrolments/${rm.dataset.remove}`); redraw(); }
+      if (rm && await confirm(`Remove from this ${courseLc()}?`, `${rm.dataset.name} will no longer see this ${courseLc()}. Their progress is kept if they’re added again.`, 'Remove')) {
+        await del(`/classes/${c.id}/enrolments/${rm.dataset.remove}`);
+        // Adding them back restores their progress, so removing is easy to undo.
+        toastAction(`${rm.dataset.name} was removed.`, 'Undo', async () => { try { await post(`/classes/${c.id}/enrol`, { person_ids: [Number(rm.dataset.remove)] }); redraw(); } catch (err) { fail(err); } });
+        redraw();
+      }
     } catch (err) { fail(err); }
   };
 }
 
 // ---------------------------------------------------------------- managers
 function managersTab(el, c, frame, redraw) {
-  mount(el, frame(html`<div class="card stack"><div class="row"><b>Class managers</b><span class="spacer"></span><button class="btn primary" data-add>${icon('plus')} Add a manager</button></div>
-    <p class="muted small" style="margin:0">A manager (for example the Life Group leader) can see this class’s roster and scores and take attendance. They can’t add people or see any other class.</p>
+  mount(el, frame(html`<div class="card stack"><div class="row"><b>${course()} managers</b><span class="spacer"></span><button class="btn primary" data-add>${icon('plus')} Add a manager</button></div>
+    <p class="muted small" style="margin:0">A manager (for example a group leader) can see this ${courseLc()}’s roster and scores and take attendance. They can’t add people or see any other ${courseLc()}.</p>
     ${c.managers.length ? html`<table class="list pair"><tbody>${c.managers.map((m) => html`<tr><td><b>${m.name}</b><br><span class="muted small">${m.role}</span></td><td style="text-align:right"><button class="btn small ghost" data-remove="${m.id}" data-name="${m.name}">Remove</button></td></tr>`)}</tbody></table>`
       : html`<p class="muted" style="margin:0">No managers yet.</p>`}</div>`));
   el.onclick = async (e) => {
@@ -278,7 +300,7 @@ function managersTab(el, c, frame, redraw) {
       if (e.target.closest('[data-add]')) {
         let chosen;
         await dialog({
-          title: 'Add a class manager', submit: null,
+          title: `Add a ${courseLc()} manager`, submit: null,
           body: html`<input type="search" placeholder="Search by name" data-q><div class="picker-list" data-list><div class="muted small">Start typing…</div></div>`,
           onOpen: (d, close) => {
             const list = d.querySelector('[data-list]');
@@ -292,10 +314,10 @@ function managersTab(el, c, frame, redraw) {
             list.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-i]'); if (b) { chosen = rows[b.dataset.i]; close(chosen); } });
           },
         });
-        if (chosen) { await post(`/classes/${c.id}/managers`, { user_id: chosen.id }); toast(`${chosen.name} can now look after this class.`); redraw(); }
+        if (chosen) { await post(`/classes/${c.id}/managers`, { user_id: chosen.id }); toast(`${chosen.name} can now look after this ${courseLc()}.`); redraw(); }
       }
       const rm = e.target.closest('[data-remove]');
-      if (rm && await confirm('Remove this manager?', `${rm.dataset.name} will no longer see this class.`, 'Remove')) { await del(`/classes/${c.id}/managers/${rm.dataset.remove}`); redraw(); }
+      if (rm && await confirm('Remove this manager?', `${rm.dataset.name} will no longer see this ${courseLc()}.`, 'Remove')) { await del(`/classes/${c.id}/managers/${rm.dataset.remove}`); redraw(); }
     } catch (err) { fail(err); }
   };
 }
@@ -304,13 +326,13 @@ function managersTab(el, c, frame, redraw) {
 function detailsTab(el, c, frame, redraw) {
   mount(el, frame(html`<div class="card stack"><div><b>${c.title}</b><br><span class="muted">${c.campus || 'All campuses'}</span></div>${c.description ? html`<p style="margin:0;white-space:pre-line">${c.description}</p>` : ''}
     <div class="row"><button class="btn" data-edit>${icon('edit')} Change name or campus</button>
-      <button class="btn ${c.archived ? '' : 'danger'}" data-archive>${c.archived ? 'Bring this class back' : 'Archive this class'}</button></div>
-    <p class="muted small" style="margin:0">Archiving hides the class from people but keeps every record.</p></div>`));
+      <button class="btn ${c.archived ? '' : 'danger'}" data-archive>${c.archived ? `Bring this ${courseLc()} back` : `Archive this ${courseLc()}`}</button></div>
+    <p class="muted small" style="margin:0">Archiving hides the ${courseLc()} from people but keeps every record.</p></div>`));
   el.onclick = async (e) => {
     try {
       if (e.target.closest('[data-edit]') && await editClass(c)) redraw();
       if (e.target.closest('[data-archive]')) {
-        if (c.archived || await confirm('Archive this class?', 'People won’t see it any more, and no one can be added. All records are kept, and you can bring it back.', 'Archive')) {
+        if (c.archived || await confirm(`Archive this ${courseLc()}?`, 'People won’t see it any more, and no one can be added. All records are kept, and you can bring it back.', 'Archive')) {
           await post(`/classes/${c.id}/archive`, { archived: !c.archived });
           redraw();
         }

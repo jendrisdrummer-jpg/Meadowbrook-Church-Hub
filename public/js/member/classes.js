@@ -1,7 +1,10 @@
-// My classes in the member app: the steps of a class in order, the video player (YouTube, with
+// My courses (code name: classes) in the member app: the steps of a class in order, the video player (YouTube, with
 // progress reported as it plays), quizzes, and the make-up for a session someone missed.
 import { get, post, html, mount, icon, fail, fmtDate } from '../lib.js';
 import { mountPlayer } from '../video.js';
+import { courseLc, coursesLc } from '../labels.js';
+
+const myCourses = () => `My ${coursesLc()}`;
 
 const KIND_ICON = { session: 'calendar', video: 'play', quiz: 'check' };
 
@@ -17,15 +20,15 @@ const stateWords = (s) => ({
 }[s.state] || '');
 
 export async function myClassesList(el, { setTitle }) {
-  setTitle('My classes');
+  setTitle(myCourses());
   let list;
-  try { list = await get('/me/classes'); } catch (e) { return mount(el, html`<div class="m-empty">${icon('book')}<p>${e.message}</p></div>`); } // for example, an account the office hasn’t linked yet
-  mount(el, list.length ? html`<div class="card m-list">${list.map((c) => html`<a href="#/classes/${c.id}">${icon('book')}<span class="grow"><b>${c.title}</b><br>
+  try { list = await get('/me/classes'); } catch (e) { return mount(el, html`<div class="m-empty">${icon('cap')}<p>${e.message}</p></div>`); } // for example, an account the office hasn’t linked yet
+  mount(el, list.length ? html`<div class="card m-list">${list.map((c) => html`<a href="#/classes/${c.id}">${icon('cap')}<span class="grow"><b>${c.title}</b><br>
       <span class="muted small">${c.completed_at ? 'Finished' : `${c.done} of ${c.total} steps done`}</span>${c.total && !c.completed_at ? html`<span class="meter"><span style="width:${Math.round((100 * c.done) / c.total)}%"></span></span>` : ''}</span>${c.completed_at ? html`<span class="pill good">${icon('check')} Finished</span>` : ''}</a>`)}</div>`
-    : html`<div class="m-empty">${icon('book')}<p>You aren’t in any classes yet. When someone adds you, they’ll show here.</p></div>`);
+    : html`<div class="m-empty">${icon('cap')}<p>You aren’t in any ${coursesLc()} yet. When someone adds you, they’ll show here.</p></div>`);
 }
 
-const gone = (el) => mount(el, html`<div class="m-empty">${icon('book')}<p>We couldn’t find that class. It may not be one you’re in.</p><a class="btn" href="#/classes">My classes</a></div>`);
+const gone = (el) => mount(el, html`<div class="m-empty">${icon('cap')}<p>We couldn’t find that ${courseLc()}. It may not be one you’re in.</p><a class="btn" href="#/classes">${myCourses()}</a></div>`);
 
 export async function classPage(el, id, { setTitle }) {
   let c;
@@ -33,7 +36,7 @@ export async function classPage(el, id, { setTitle }) {
   setTitle(c.title);
   const done = c.steps.filter((s) => s.state === 'done').length;
   mount(el, html`<div class="card stack">${c.description ? html`<p style="margin:0;white-space:pre-line">${c.description}</p>` : ''}
-      ${c.completed_at ? html`<div class="alert good">${icon('check')} You finished this class. Thank you!</div>`
+      ${c.completed_at ? html`<div class="alert good">${icon('check')} You finished this ${courseLc()}. Thank you!</div>`
         : html`<div><b>${done} of ${c.steps.length} steps done</b><div class="meter"><span style="width:${c.steps.length ? Math.round((100 * done) / c.steps.length) : 0}%"></span></div></div>`}</div>
     <div class="card m-list">${c.steps.map((s) => html`<a href="#/classes/${id}/${s.id}">${icon(s.state === 'done' ? 'check' : KIND_ICON[s.kind])}<span class="grow"><b>${s.title}</b><br><span class="muted small">${stateWords(s)}</span></span>
       ${s.state === 'makeup' ? html`<span class="pill warn">Make-up</span>` : s.state === 'done' ? html`<span class="pill good">Done</span>` : ''}</a>`)}</div>`);

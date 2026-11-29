@@ -95,7 +95,9 @@ Merging two people moves their `study_people`, `study_completions` (and the teac
 | `announcements` | Congregation announcements (audience, schedule, reach). |
 | `connect_cards` → people | Cards guests fill in from the app. |
 
-### Classes (migration 40)
+### Courses (code name: classes; migration 44)
+The feature was built as Classes and shown as **Courses**; tables and routes keep the `class_` names. What a church calls them is two settings, `course_label` ("Course") and `course_label_plural` ("Courses"), not columns. Migration 44 follows 41 (Bible studies), 42 and 43 (indexes); it was first written as 40 and renumbered when merged onto milestone-1.
+
 | Table | Purpose |
 |---|---|
 | `classes` | Title, description, `campus_id` (NULL = church-wide), `archived`. Archived, never deleted, once anyone enrolled. |
