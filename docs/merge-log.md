@@ -74,4 +74,16 @@ production when `milestone-1` is merged to `main`, which needs the owner's appro
 
 The owner merged it after a fresh backup, and Checks were clean. Rollback: none so far. Follow-up: Feedback was hidden by the new sidebar icons, which #156 fixes in the next deploy. The held child-safety migrations now renumber to 44–48.
 
+**Deployed 28 November 2026, about 3:10 PM CT:** PR #158 (Settings, Help and Feedback as a labelled row under the name; merge log for #155).
+
+**Deployed 28 November 2026, evening CT:** PR #165. It held:
+- #159: the church logo in the sidebar corner.
+- #160: leadership notes with real costs and lighter discipleship wording.
+- #161: Tuesday polish. Take attendance shows today first with the campus and a "Now" tag; the reply card has Accept and Can't make it buttons; a "New" pill on roll call; the sign-in page puts email first and adds Show password; three Help how-tos.
+- #164: QA fixes. A Finance-only person picker (`GET /finance/people`); phone layouts for the batch editor and the chat emoji strip; Undo when removing a group member; clearer statement wording; No access on Media; wording fixes.
+
+No migrations. The owner merged it after a fresh backup; Checks were clean. Rollback: none so far.
+
+Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, migration 44). The held child-safety stack renumbers when they merge.
+
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
