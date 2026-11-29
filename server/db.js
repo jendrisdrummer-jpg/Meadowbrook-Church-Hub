@@ -1216,6 +1216,11 @@ const MIGRATIONS = [
   -- campuses: create, edit, enrol and take attendance. Like attendance, it is campus-scoped.
   ALTER TABLE users ADD COLUMN courses INTEGER NOT NULL DEFAULT 0;
   `,
+  // 45: the small groups team switch. users.life_groups lets an account run small groups at its
+  // campuses (create, edit, archive, leaders, roster with phone and email) and nothing else.
+  `
+  ALTER TABLE users ADD COLUMN life_groups INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

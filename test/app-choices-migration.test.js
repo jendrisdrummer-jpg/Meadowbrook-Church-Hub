@@ -7,8 +7,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { openDb, SCHEMA_VERSION, getSetting } from '../server/db.js';
 
-// Migrations 38 to 44 undone, so version 36 can run 37 and everything after it again.
-const UNDO_38_TO_44 = 'ALTER TABLE users DROP COLUMN app_editor; ALTER TABLE users DROP COLUMN home_layout; ALTER TABLE users DROP COLUMN courses; DROP TABLE class_completions; DROP TABLE class_progress; DROP TABLE class_enrolments; DROP TABLE class_managers; DROP TABLE class_steps; DROP TABLE classes; DROP TABLE checkin_events; ALTER TABLE checkin_devices DROP COLUMN app_version; ALTER TABLE checkin_devices DROP COLUMN app_version_at; DROP TABLE study_pending_people; DROP TABLE study_completions; DROP TABLE study_people; DROP TABLE studies; DROP TABLE study_requests; DROP TABLE study_materials; ALTER TABLE users DROP COLUMN studies; DROP INDEX IF EXISTS checkins_service; DROP INDEX IF EXISTS messages_reply; DROP INDEX IF EXISTS message_files_message; DROP INDEX IF EXISTS push_subscriptions_user; PRAGMA user_version = 36';
+// Migrations 38 to 45 undone, so version 36 can run 37 and everything after it again.
+const UNDO_38_TO_45 = 'ALTER TABLE users DROP COLUMN app_editor; ALTER TABLE users DROP COLUMN home_layout; ALTER TABLE users DROP COLUMN courses; ALTER TABLE users DROP COLUMN life_groups; DROP TABLE class_completions; DROP TABLE class_progress; DROP TABLE class_enrolments; DROP TABLE class_managers; DROP TABLE class_steps; DROP TABLE classes; DROP TABLE checkin_events; ALTER TABLE checkin_devices DROP COLUMN app_version; ALTER TABLE checkin_devices DROP COLUMN app_version_at; DROP TABLE study_pending_people; DROP TABLE study_completions; DROP TABLE study_people; DROP TABLE studies; DROP TABLE study_requests; DROP TABLE study_materials; ALTER TABLE users DROP COLUMN studies; DROP INDEX IF EXISTS checkins_service; DROP INDEX IF EXISTS messages_reply; DROP INDEX IF EXISTS message_files_message; DROP INDEX IF EXISTS push_subscriptions_user; PRAGMA user_version = 36';
 
 test('migration 37: themes move to device, saved layouts get This week first, once', () => {
   assert.ok(SCHEMA_VERSION >= 37);
@@ -19,7 +19,7 @@ test('migration 37: themes move to device, saved layouts get This week first, on
     db.prepare("INSERT INTO users (email, role, theme) VALUES ('a@t.test', 'staff', 'light'), ('b@t.test', 'staff', 'dark'), ('c@t.test', 'volunteer', 'light')").run();
     const saved = { tabs: [{ id: 'home', type: 'home' }], home: [{ id: 'welcome', type: 'welcome', size: 'F' }, { id: 'times', type: 'times', size: 'F' }] };
     db.prepare("INSERT INTO settings (key, value) VALUES ('app_config', ?)").run(JSON.stringify(saved));
-    db.exec(UNDO_38_TO_44); // also undo migrations 38 to 44, which run again with 37
+    db.exec(UNDO_38_TO_45); // also undo migrations 38 to 45, which run again with 37
     db.close();
 
     db = openDb(file); // runs 37
@@ -31,7 +31,7 @@ test('migration 37: themes move to device, saved layouts get This week first, on
     assert.deepEqual(cfg.tabs, saved.tabs);
 
     // Running it again (e.g. a layout that already has the card) adds nothing.
-    db.exec(UNDO_38_TO_44); // also undo migrations 38 to 44, which run again with 37
+    db.exec(UNDO_38_TO_45); // also undo migrations 38 to 45, which run again with 37
     db.close();
     db = openDb(file);
     assert.deepEqual(getSetting(db, 'app_config').home.map((w) => w.type), ['thisweek', 'welcome', 'times']);

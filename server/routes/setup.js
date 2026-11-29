@@ -10,6 +10,7 @@ import { closeStreams } from '../live.js';
 import { revokeCheckin } from './checkin.js';
 import { syncLeaderAccessFor } from './teams.js';
 import { linkSuggestion } from '../link-suggestion.js';
+import { GROUP_LABEL, GROUP_LABEL_PLURAL } from '../group-label.js';
 import { COURSE_DEFAULTS, cleanLabel } from '../classes.js';
 
 export default function setupRoutes(db, { uploadDir } = {}) {
@@ -101,6 +102,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   // ---------------------------------------------------------------- settings
   const SETTINGS = {
     church_name: 'Meadowbrook Church',
+    group_label: GROUP_LABEL,                  // what this church calls small groups (singular and plural)
+    group_label_plural: GROUP_LABEL_PLURAL,
     brand_color: '#135fd1',
     workspace_domain: '',
     sign_in_policy: 'anyone',
@@ -133,6 +136,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       if (!(k in SETTINGS)) continue;
       if (typeof v !== typeof SETTINGS[k] || Array.isArray(v) !== Array.isArray(SETTINGS[k])) throw bad(`Invalid value for ${k}.`);
       if (k === 'sign_in_policy' && !SIGN_IN_POLICIES.includes(v)) throw bad('Unknown sign-in option.');
+      if ((k === 'group_label' || k === 'group_label_plural') && !(v.trim() && v.trim().length <= 30)) throw bad('Give the name up to 30 letters, for example “Small group” and “Small groups”.');
       if (k === 'brand_color' && !/^#[0-9a-f]{6}$/i.test(v)) throw bad('Colours look like #135fd1.');
       if (k === 'plan_edit_role' && !['leader', 'staff', 'admin'].includes(v)) throw bad('Unknown option.');
       if (k === 'reminder_hours' && !(Number.isInteger(v) && v >= 0 && v <= 168)) throw bad('Reminders can go out up to 168 hours (a week) ahead, or 0 for none.');
@@ -140,9 +144,10 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       if (k === 'max_code_emails_per_hour' && !(Number.isInteger(v) && v >= 1 && v <= 100_000)) throw bad('Use a whole number from 1 to 100,000.');
       if (k === 'video_minutes_limit' && !(Number.isInteger(v) && v >= 0 && v <= 10_000_000)) throw bad('The limit is a number of minutes (0 turns video calls off).');
       if (k === 'course_label' || k === 'course_label_plural') { setSetting(db, k, cleanLabel(v, SETTINGS[k])); continue; } // blank puts the default back
-      setSetting(db, k, k === 'workspace_domain' ? str(v).toLowerCase().replace(/^@/, '') : v);
+      setSetting(db, k, k === 'workspace_domain' ? str(v).toLowerCase().replace(/^@/, '') : k.startsWith('group_label') ? v.trim() : v);
     }
-    audit(db, req, 'settings.update', Object.keys(req.body || {}).join(','));
+    // What a church calls small groups is worth seeing in the log, so those two keys carry their new values.
+    audit(db, req, 'settings.update', Object.keys(req.body || {}).map((k) => (k.startsWith('group_label') && k in SETTINGS ? `${k}=${String(req.body[k]).trim()}` : k)).join(','));
     res.json({ ok: true });
   });
 
@@ -196,10 +201,10 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     const limited = Boolean(req.user.campusIds);
     const reach = (u) => !limited || accountInReach(req.user, u);
     const q = str(req.query.q, 100).toLowerCase();
-    const rows = db.prepare(`SELECT u.id, u.email, u.role, u.person_id, u.campus_ids, u.active, u.last_login, u.created_at, u.finance, u.announce, u.attendance, u.app_editor, u.studies, u.courses,
+    const rows = db.prepare(`SELECT u.id, u.email, u.role, u.person_id, u.campus_ids, u.active, u.last_login, u.created_at, u.finance, u.announce, u.attendance, u.app_editor, u.studies, u.courses, u.life_groups,
         u.password_hash IS NOT NULL has_password, u.role_auto, p.first_name, p.last_name, p.campus_id person_campus_id
       FROM users u LEFT JOIN people p ON p.id = u.person_id
-      WHERE ${q ? "(lower(u.email) LIKE ? OR lower(p.first_name || ' ' || p.last_name) LIKE ?)" : "(u.role != 'volunteer' OR u.active = 0 OR u.finance = 1 OR u.announce = 1 OR u.attendance = 1 OR u.app_editor = 1 OR u.studies = 1 OR u.courses = 1)"}
+      WHERE ${q ? "(lower(u.email) LIKE ? OR lower(p.first_name || ' ' || p.last_name) LIKE ?)" : "(u.role != 'volunteer' OR u.active = 0 OR u.finance = 1 OR u.announce = 1 OR u.attendance = 1 OR u.app_editor = 1 OR u.studies = 1 OR u.courses = 1 OR u.life_groups = 1)"}
       ORDER BY u.role = 'volunteer', u.email LIMIT ${limited ? 5000 : 200}`).all(...(q ? [`%${q}%`, `%${q}%`] : []));
     const checkinIds = getSetting(db, 'checkin_user_ids', []);
     const volunteers = db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'volunteer' AND active = 1").get().n;
@@ -224,7 +229,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     const duplicates = duplicateAccountLinks(db).map((d) => ({ ...d, accounts: d.accounts.filter((a) => reach(loadAccount(a.id))) })).filter((d) => !limited || d.accounts.length > 1);
     res.json({
       users: rows.filter((u) => reach({ ...u, person_campus_id: u.person_campus_id })).slice(0, 200)
-        .map(({ person_campus_id: _p, ...u }) => ({ ...u, attendance: Boolean(u.attendance), studies: Boolean(u.studies), courses: Boolean(u.courses), has_password: Boolean(u.has_password), campus_ids: u.campus_ids ? JSON.parse(u.campus_ids) : null, checkin: checkinIds.includes(u.id) })),
+        .map(({ person_campus_id: _p, ...u }) => ({ ...u, attendance: Boolean(u.attendance), studies: Boolean(u.studies), courses: Boolean(u.courses), life_groups: Boolean(u.life_groups), has_password: Boolean(u.has_password), campus_ids: u.campus_ids ? JSON.parse(u.campus_ids) : null, checkin: checkinIds.includes(u.id) })),
       volunteers, people_with_email: withEmail, unlinked, shared_emails: shared, duplicate_links: duplicates,
     });
   });
@@ -261,9 +266,10 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (!req.user.campusIds) return;
     if (list == null || !within(JSON.parse(list), req.user.campusIds)) throw new HttpError(403, WIDER_MSG);
   }
-  function checkAttendanceCampuses(req, list) {
+  // The small groups team switch follows the same rule (it reaches only the account's campuses).
+  function checkAttendanceCampuses(req, list, what = 'takes attendance at') {
     if (db.prepare('SELECT COUNT(*) n FROM campuses').get().n <= 1) return;
-    if (list == null) throw bad('Choose which campuses this person takes attendance at.');
+    if (list == null) throw bad(`Choose which campuses this person ${what}.`);
     if (req.user.campusIds && !within(JSON.parse(list), req.user.campusIds)) throw new HttpError(403, WIDER_MSG);
   }
 
@@ -308,11 +314,13 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     }
     const person = b.person_id != null && b.person_id !== '' ? linkablePerson(b.person_id, null, req) : null;
     if (b.attendance) checkAttendanceCampuses(req, campusList(campusIds));
+    if (b.life_groups) checkAttendanceCampuses(req, campusList(campusIds), 'runs groups at');
     if (b.courses) checkCourseCampuses(req, campusList(campusIds));
-    const info = db.prepare("INSERT INTO users (email, role, person_id, campus_ids, finance, announce, attendance, app_editor, studies, courses, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'device')")
-      .run(email, role, person, campusList(campusIds), b.finance ? 1 : 0, b.announce ? 1 : 0, b.attendance ? 1 : 0, b.app_editor ? 1 : 0, b.studies ? 1 : 0, b.courses ? 1 : 0);
+    const info = db.prepare("INSERT INTO users (email, role, person_id, campus_ids, finance, announce, attendance, app_editor, studies, courses, life_groups, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'device')")
+      .run(email, role, person, campusList(campusIds), b.finance ? 1 : 0, b.announce ? 1 : 0, b.attendance ? 1 : 0, b.app_editor ? 1 : 0, b.studies ? 1 : 0, b.courses ? 1 : 0, b.life_groups ? 1 : 0);
     if (b.courses) audit(db, req, 'user.courses', { user_id: Number(info.lastInsertRowid), granted: true });
-    audit(db, req, 'user.create', `${email} as ${b.role}${b.checkin ? ' + check-in' : ''}${b.attendance ? ' + attendance' : ''}${b.app_editor ? ' + edit the app' : ''}${b.studies ? ' + Bible studies' : ''}${b.courses ? ' + course manager' : ''}`);
+    if (b.life_groups) audit(db, req, 'user.life_groups', { user_id: Number(info.lastInsertRowid), granted: true });
+    audit(db, req, 'user.create', `${email} as ${b.role}${b.checkin ? ' + check-in' : ''}${b.attendance ? ' + attendance' : ''}${b.app_editor ? ' + edit the app' : ''}${b.studies ? ' + Bible studies' : ''}${b.courses ? ' + course manager' : ''}${b.life_groups ? ' + small groups team' : ''}`);
     if (person) {
       audit(db, req, 'user.link', { user_id: Number(info.lastInsertRowid), person_id: person });
       // The dialogs always send a role; Volunteer (the default) isn't a hand choice of more access.
@@ -326,7 +334,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   // The rules for a campus-limited admin editing an account. Fields the dialog re-sends unchanged are
   // dropped (so they never error and never write); anything that would change is checked.
   function dropUnchanged(b, changed, keepCampus) {
-    for (const k of ['finance', 'announce', 'attendance', 'app_editor', 'studies', 'courses', 'active', 'checkin', 'person_id']) if (!changed[k]) delete b[k];
+    for (const k of ['finance', 'announce', 'attendance', 'app_editor', 'studies', 'courses', 'life_groups', 'active', 'checkin', 'person_id']) if (!changed[k]) delete b[k];
     if (!changed.campus_ids && !keepCampus) delete b.campus_ids;
   }
   function scopePatch(req, u, b) {
@@ -338,6 +346,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       announce: b.announce !== undefined && Boolean(b.announce) !== Boolean(u.announce),
       app_editor: b.app_editor !== undefined && Boolean(b.app_editor) !== Boolean(u.app_editor),
       studies: b.studies !== undefined && Boolean(b.studies) !== Boolean(u.studies),
+      life_groups: b.life_groups !== undefined && Boolean(b.life_groups) !== Boolean(u.life_groups), // allowed inside their campuses; checked in PATCH
       attendance: b.attendance !== undefined && Boolean(b.attendance) !== Boolean(u.attendance), // allowed inside their campuses; checked in PATCH
       courses: b.courses !== undefined && Boolean(b.courses) !== Boolean(u.courses), // likewise
       active: b.active !== undefined && Boolean(b.active) !== Boolean(u.active),
@@ -385,13 +394,17 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (b.app_editor !== undefined) b.app_editor = Boolean(b.app_editor);
     if (b.studies !== undefined) b.studies = Boolean(b.studies);
     if (b.courses !== undefined) b.courses = Boolean(b.courses);
+    if (b.life_groups !== undefined) b.life_groups = Boolean(b.life_groups);
     // Attendance needs a campus list (more than one campus); checked against the list the account will have.
     const willAttend = b.attendance !== undefined ? b.attendance : Boolean(u.attendance);
     if (willAttend && (b.attendance === true && !u.attendance || b.campus_ids !== undefined)) checkAttendanceCampuses(req, b.campus_ids !== undefined ? b.campus_ids : u.campus_ids);
     // Course managers: granting (or moving the campuses of an account that has it) is checked against the list the account will have.
     const willCourses = b.courses !== undefined ? b.courses : Boolean(u.courses);
     if (willCourses && ((b.courses === true && !u.courses) || b.campus_ids !== undefined)) checkCourseCampuses(req, b.campus_ids !== undefined ? b.campus_ids : u.campus_ids);
-    updateFields(db, 'users', u.id, b, ['role', 'campus_ids', 'person_id', 'active', 'finance', 'announce', 'attendance', 'app_editor', 'studies', 'courses']);
+    // Same for the small groups team switch: it reaches only the campuses on the account.
+    const willRunGroups = b.life_groups !== undefined ? b.life_groups : Boolean(u.life_groups);
+    if (willRunGroups && (b.life_groups === true && !u.life_groups || b.campus_ids !== undefined)) checkAttendanceCampuses(req, b.campus_ids !== undefined ? b.campus_ids : u.campus_ids, 'runs groups at');
+    updateFields(db, 'users', u.id, b, ['role', 'campus_ids', 'person_id', 'active', 'finance', 'announce', 'attendance', 'app_editor', 'studies', 'courses', 'life_groups']);
     if (b.person_id !== undefined && b.person_id !== u.person_id) {
       audit(db, req, b.person_id == null ? 'user.unlink' : 'user.link', { user_id: u.id, person_id: b.person_id, from_person_id: u.person_id });
     }
@@ -418,6 +431,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (['role', 'campus_ids', 'person_id', 'active'].some((k) => b[k] !== undefined)) closeStreams({ userId: u.id });
     // Granting or taking back the Bible studies coordinator switch gets its own line, easy to find.
     if (b.studies !== undefined && Boolean(b.studies) !== Boolean(u.studies)) audit(db, req, 'user.studies', { user_id: u.id, granted: b.studies });
+    // Likewise the small groups team switch: every grant and removal has its own line.
+    if (b.life_groups !== undefined && Boolean(b.life_groups) !== Boolean(u.life_groups)) audit(db, req, 'user.life_groups', { user_id: u.id, granted: b.life_groups });
     if (b.courses !== undefined && Boolean(b.courses) !== Boolean(u.courses)) audit(db, req, 'user.courses', { user_id: u.id, granted: b.courses });
     // Course managers: taking the switch back also takes back what it let them make or look after. Their per-course manager
     // rows go (so a course they created is no longer theirs to see), and if their campuses narrow while the switch stays on,
