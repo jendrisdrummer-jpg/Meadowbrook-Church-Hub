@@ -185,6 +185,15 @@ order against the hot-file notes in the roadmap).
 3. **When a leader overrides, should the volunteer's request say so** ("This is outside your usual
    3rd Sundays")? *Recommend:* not in v1. The "Outside rule" pill shows leaders, and the volunteer can decline.
 
+## Owner answers (30 November 2026)
+1. **Build now: yes.**
+2. **Who can set a rule:** volunteers (for themselves), that team's leaders, and staff. **But keep it low-key for volunteers**: the owner does not want the option "flashed in front of" volunteers, because if everyone sets restrictive rules some teams could end up with no one able to serve. So:
+   - no announcement, banner, Home tile or onboarding prompt about it;
+   - in the member app it sits quietly inside the team's own detail (My teams → team → "When I can serve"), not on the Home screen or the main availability screen;
+   - each team has a leader/staff setting **"Members can set their own serving rule"**, default **on**, so a team that needs coverage can turn self-set rules off (leaders and staff can still set rules for people on that team);
+   - leaders see a small count on the team page ("3 people have serving rules") so they notice coverage risk early.
+3. **Overrides: yes, be clear both ways.** People outside their rule are left out of autofill and shown last with an "Outside rule" tag; scheduling one by hand shows a warning the leader must confirm. **And** the request the volunteer receives says so ("This is outside your usual serving rule for Worship: 3rd Sundays"), so they can decline easily.
+
 ## Owner approvals needed
 - New self-service data and who may edit it (permissions, rule 7): question 2.
 - Schema: two new tables and one column (additive, no backfill).
