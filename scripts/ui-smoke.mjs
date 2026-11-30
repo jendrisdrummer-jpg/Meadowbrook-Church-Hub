@@ -996,7 +996,7 @@ async function main() {
             if (!shareCount) problems.push('Share a summary button is missing');
             else {
               await page.click('[data-share]');
-              await page.waitForSelector('dialog[open] [data-sheet] .stats', { timeout: 4000 }).catch(() => problems.push('The Share a summary numbers did not appear'));
+              await page.waitForSelector('dialog[open] [data-sheet] .stat', { timeout: 4000 }).catch(() => problems.push('The Share a summary numbers did not appear'));
               if (!(await page.locator('dialog[open] [data-download][href*="sheet.csv"]').count())) problems.push('The Download CSV link is missing');
               const overD = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
               if (size === 'phone' && overD > 2) problems.push(`Share a summary scrolls sideways by ${overD}px on a phone`);
