@@ -307,6 +307,7 @@ async function main() {
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website/pages`);
+          // Wait for the Pages screen itself (.pg-item exists only there), not a list left over from the Hub page we came from.
           await page.waitForSelector('[data-starter], .pg-item');
           if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('.pg-item'); }
           const rows = await page.locator('.pg-item[data-kind=page]').count();
