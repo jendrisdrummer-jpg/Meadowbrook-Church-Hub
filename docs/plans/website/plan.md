@@ -79,7 +79,7 @@ no public data (people photos are private to volunteers and up). See §11 and th
 
 ## 3. Data model (additive migrations, appended to `MIGRATIONS`)
 
-Numbers are illustrative (next is 44 on `milestone-1`); `database-engineer` assigns them across held branches.
+Numbers are illustrative; `database-engineer` assigns them across held branches. W1 is migration **47** (after Courses 44, Life groups 45 and group types 46); the held Mux PR #163 becomes 48, and W2's pages table (the next number, 48 here) is renumbered whichever of W2 and Mux merges second (all additive).
 
 **M-a (PR W1): the switch.** `ALTER TABLE users ADD COLUMN site_editor INTEGER NOT NULL DEFAULT 0;`
 
@@ -339,6 +339,28 @@ folders later), domains are in settings, no host names in code. Certificates and
 ## 9. Security review points (new public surface)
 
 `security-specialist` reviews W2, W8, W9 and W11 before they merge, and the whole at W13.
+
+**W3 rule (decided with the W2 review):** the editor's canvas is an `<iframe sandbox="allow-scripts">` **without**
+`allow-same-origin`, on a page with `script-src 'self'` (no inline script) and `sandbox allow-scripts`. It talks to the
+editor only by `postMessage`; the editor checks `event.source` (the frame) and `event.origin` (`null`), accepts a fixed set
+of message types and ignores the rest, and trusts nothing in them. The server's `cleanDoc` stays the only write gate. The
+rich-text walker (W4) rebuilds the model from an allow-list of tags and never uses `innerHTML` read from the DOM.
+
+**Forward rules from the W2/W3 security reviews (apply to the step named):**
+- W3 canvas (standing): the canvas stays `sandbox="allow-scripts"` (attribute AND CSP header); never add allow-same-origin, allow-popups, allow-forms, allow-modals or allow-top-navigation. The editor accepts only event.source === the frame, origin 'null', types ready/select/key, and validates every field; the frame accepts only its parent. Exactly one innerHTML (edit.js), fed only by renderPage output. Any new message type, or any data flowing frame → editor (e.g. on-page typing), needs a security review; text from the frame is plain strings rebuilt into the run model, links through cleanLink, and paste never inserts HTML. `?edit=1`, edit.js and edit.css exist only on the Hub host, only for site editors, never via share links or site hosts. The renderer must stay safe on UNcleaned docs (live editing), so no raw() of any prop value, ever.
+- Local drafts: keyed by user and page, cleared on sign-out, run through cleanDoc on restore. The client-side cleanDoc must not drop asset names it can't verify (the server decides existence).
+- W5 uploads: WebP/JPEG by magic bytes only (no SVG, HTML, GIF or PNG); MP4 for background video by magic bytes (ftyp/H.264), ≤ 6 MB, ≤ 20 s, poster required; images ≤ 1.5 MB, width ≤ 1920 read from the header. Server-generated random names matching /^[a-z0-9-]{1,80}$/ (never the client's file name); strip EXIF/GPS. Stored under MB_UPLOADS/site/; served from /uploads/site/ by a dedicated mount that can reach only that folder (normalised path, no ../), with fixed Content-Type, nosniff and immutable cache. All other /uploads stay behind requireRole. 60 an hour per account, a site-wide disk quota, in-use pictures can't be deleted, audited `site.image`, requireSiteEditor plus an x-mb test. Look up only the asset names a page uses (no 5000-name cap). Section backgrounds and focal points go out only through the renderer's `css` channel from validated integers and asset names, never style="" attributes or free text in url().
+- W6 theme/CSS: no free CSS from editors. Every theme value is an enum or a validated token (colour /^#[0-9a-f]{6}$/i, numbers in fixed ranges). Generated CSS contains no url() except site asset or FONTS paths, no @import, and no "<" or "</style"; it is a 'self' stylesheet or an inline style allowed only by the sha256 hash of the final text. Fonts only through FONTS, self-hosted, font-src 'self'. Effects (mosaic, scribble) are 'self' script files only, never inline, and respect reduced motion with a pause control. Audited `site.theme`. media-src 'self' when video lands.
+- W8 publish/hosts/redirects: publish and restore run cleanDoc again with the current context, refuse pages with [bracket] placeholders, store a version in site_publishes, and are audited (`site.publish`, `site.restore`). Site hosts are an exact allow-list from site_domains; on a site host no cookie is read or set, and /api/*, /app/, /login, /auth/*, /uploads/<non-site>, /site-preview and /js/site/edit.js all 404 (tested). Redirects: from a site path to a site path or https: URL only, never from a query parameter, never a Location built from req.path (`/.//evil.com` → open redirect), loops and chains over 1 hop refused, audited `site.redirects`. Share links: random tokens of 128 bits or more, stored hashed, compared with timingSafeEqual, expiring, revocable, read-only (never ?edit=1). Staging: noindex meta, X-Robots-Tag and robots Disallow. 404 pages never echo the path unescaped. site_domains are for admins with no campus limit only (audited `site.domains`).
+- W11 headers/cache/SEO: the site CSP as above, frame-ancestors 'none', with HSTS, nosniff, Referrer-Policy and Permissions-Policy. Never cache a response that varies by user, sets a cookie, or is 401/403. Cache keys use the configured host only, and publish clears the cache. JSON-LD is built as an object and JSON.stringify'd, then "<", ">", "&", U+2028 and U+2029 are escaped as \uXXXX; it holds only public settings fields and never names people unless an editor typed them. Open Graph values are escaped attributes; og:image comes only from site assets on the configured https host. The sitemap lists published, non-deleted pages only. A site-wide rate limiter goes in front of everything.
+
+**Standing rules from the W1 security review (apply to every later step):** public rendering uses an allow-list of
+public data only (named guest-safe columns, never `SELECT *`); a strict sanitiser, with rich text only through the
+run model and every string escaped; links limited to `https:` or site-relative paths (plus `mailto:`, `tel:` and
+`#anchor` as in `cleanLink`); no inline SVG and no uploaded HTML or SVG. Every editing and publishing route sits
+behind `requireSiteEditor` and has a test for the `x-mb` header. Publishing is its own audited action
+(`site.publish`) and stores a version (`site_publishes`), so it can be rolled back.
+
 1. **Stored XSS.** No HTML is stored. `cleanDoc` on every save and publish; `render.js` escapes every string;
    rich text only through the run model; tests feed XSS payloads into every prop type.
 2. **Links.** `cleanLink` allows `https:`, `mailto:`, `tel:`, site paths `/...`, and `#anchor`; refuses
@@ -548,6 +570,132 @@ Rollback: every migration is additive; the site turns off by clearing `site_doma
 | D12 | At go-live: a free Cloudflare account in front of `mbclife.church` | Decide at go-live |
 | D13 | Render: confirm the plan allows the extra custom domains and the disk has room for images (1 GB quota) | Check with `devops-engineer` |
 | D14 | Go-live timing against Subsplash's contract (Aug 2027), and whether the Subsplash app also leaves then | Plan the switch for spring 2027, outside Easter |
+
+### Decisions recorded by the owner (29 November 2026)
+
+These answer or refine the table above. Where one changes the plan, the change is noted; the step that builds it is in brackets.
+
+1. **Hosting (D1): the public site runs on the Hub server**, by host name, using the host switch in §8. No separate
+   host, no second deploy. [W8]
+2. **Who can edit (D2): a separate "Edit the website" account switch** (`users.site_editor`) decides who can edit the
+   site. Modelled on `app_editor`: admins grant it, church-wide (a campus-limited admin can't give or take it),
+   audited, and admins who cover every campus always have it. **29 Nov: campus-limited admins need the switch** too (the owner's decision on the review's M1); only an unrestricted admin can grant it. Whoever has it can also publish. **Built in W1** (migration, `requireSiteEditor`,
+   Settings → Accounts switch, Website page and menu item). Domains and the preview key stay admin-only, no campus limit (W8).
+   **29 Nov: anyone with the switch edits every page**, campus pages and shared pages alike: there is no per-campus limit for editors.
+3. **Fonts (D4): self-hosted free (SIL OFL) fonts only for now.** The font source may change later, so everything that
+   names a font family or its files goes through one module (`FONTS` in `public/js/site/registry.js`, plus the one
+   function that builds `@font-face` and preloads). No font host appears anywhere else in code, CSS or the CSP. [W6]
+4. **First-version effects:** the **photo mosaic hero** and the **circle scribble** are in v1 for the Meadowbrook test
+   site. This moves them out of design.md's "Signature pack (v1.1)" (design.md question 6) into v1. Both follow the
+   motion rules in design.md section 9 (reduced motion shows the final state, a pause control, at most two moving things
+   a page). Not part of W1; they belong with the theme and variants work. [W6]
+5. **Background video: MP4 upload only.** No YouTube, Vimeo or other link as a hero background. Limits stay as in
+   design.md (H.264, ≤ 20 s, ≤ 6 MB laptop, poster required, one playing per page). **This needs something the plan
+   doesn't have yet:** §9 item 7 and §12 allow only WebP and JPEG uploads, so W5 or W6 adds an MP4 upload route (magic-byte
+   check, size cap, random name, the same hourly cap and disk quota) and the site CSP gains `media-src 'self'`.
+   The video *block* (YouTube and Vimeo, click to load) is separate and unchanged.
+6. **Plan your visit: a guest's form is sent to the First Impressions team scheduled for the service they chose.** If
+   the guest gives a date, only that day's scheduled team is told. It is sent as a **chat notification: a message in the
+   team's existing team chat**, so the team can follow up together (they use chat a lot on Sunday mornings). If no one is
+   scheduled, it falls back to the whole team, and to admins when there is no team. This replaces the single "who's told"
+   user of Basic forms (`forms.notify_user_id`) for this form, and changes §10: W9 needs a "notify the scheduled team in their
+   chat" path (look up who is scheduled for the chosen service and date, post to the team's `chats` row, push with generic
+   words, no guest details in the push). Built in W9, not before.
+7. **Domain (D3):** `mbclife.church` is **not controlled by Subsplash**; it is shared with **Google Workspace**. Any DNS
+   change for the test subdomain or the later switch must **keep the MX, SPF and DKIM records** (and any other TXT/CNAME
+   records Google uses) so church email keeps working. Edit only the website records (the web A/AAAA/CNAME records
+   for the host being moved), never replace the whole zone. This makes R7 a low risk, and the go-live runbook (W12) starts with an export of
+   the current DNS records and a mail test before and after. [W8, W12]
+
+### W2 as built (29 November 2026): choices made where the plan was silent
+
+Built: migration 48 (`site_pages`, `site_publishes`, `site_assets`), `public/js/escape.js`, `public/js/site/registry.js`
+and `render.js`, `public/site/site.css`, the pages API in `server/routes/website.js`, the draft preview in
+`server/site/preview.js`, and a Website page that lists pages. Choices (each the simplest safe option; change any
+of them by telling the next step):
+
+- **Migration number.** W1 is 47 (after group types, 46); W2's tables are 48. The held Mux PR #163 is also
+  written as 48, so whichever of the two merges second renumbers to 49 (additive either way).
+- **Blocks in W2:** heading, text, picture placeholder, button, divider, columns (as the plan says). A picture
+  block renders a calm placeholder box until the image step (W5); a page can only name a picture that has a
+  `site_assets` row, and nothing creates one yet.
+- **Section layouts in W2:** three (`stack`, `centered`, `hero`) and five colour schemes (`light`, `alt`, `dark`,
+  `brand`, `accent`). W6 brings the full variant list from design.md. The default theme uses a system font
+  stack; fonts arrive with `FONTS` in W6 (owner decision 3).
+- **Starter pages** use only those blocks, so the "live" parts (service times, message, form, give link) are
+  `[square bracket]` placeholders. `publishWarnings` flags any bracket still left, and W8 should refuse to
+  publish a page that has one. The beliefs page is a single placeholder: nothing doctrinal is written.
+- **Headings:** the editor never picks a level. The first heading on a page is the H1, the first in each later
+  section is H2, the rest H3, so levels never skip.
+- **Preview.** `/site-preview/<address>` is on the Hub host, for the website team only (no share links until W8),
+  runs no scripts, and its CSP allows only this site's stylesheet and pictures. Links to the site's own pages stay
+  inside the preview.
+- **Deleted pages keep their address** (a new page can't take it until the old one is restored or its address
+  changed). At most 60 live pages and 200 rows in all.
+- **"Create the starter pages"** is one button that makes every missing starter page (and one page per campus when
+  there are two or more). A page the church deleted is not quietly made again.
+- **Saving.** The server answers a save with the cleaned document, so the editor always shows what was kept.
+  Saves are not audited one by one (autosave would flood the log); page create, rename, address change, delete,
+  restore and the starter set are. Publishing will be its own audited action, `site.publish`, with a stored
+  version in `site_publishes` so it can be rolled back (W8).
+- **The service worker cache for kids' check-in** now lists `/js/escape.js` (it is imported by `lib.js`) and its
+  cache name moved to v6, so offline check-in keeps starting.
+
+### W3 as built (29 November 2026): choices made where the plan was silent
+
+Built: the page editor (`#/website/<id>`), `public/js/website/*`, `public/js/site/ops.js`, `richtext.js`, `edit.js`, the
+canvas CSS `public/site/edit.css`, and `?edit=1` on the draft preview. The pieces the owner can try: pick a section or block,
+change it in the panel, add and remove sections and blocks, move them with buttons or the keyboard, undo and redo, switch
+between Laptop and Phone, and see it save by itself. Choices:
+
+- **Canvas.** The frame is sandboxed without same-origin (see the W3 rule). Because a sandboxed frame can't load modules or
+  read the Hub, the editor draws the page itself with the shared renderer and sends the frame its HTML; the frame only
+  outlines the selection and reports clicks and keys. Laptop view is a 1100 px page scaled to fit; Phone is a 390 px frame.
+- **Sections to add.** Seven ready-made ones (`SECTION_TEMPLATES`), listed with a sentence each. Thumbnails drawn in the
+  site's theme (design.md 5.3) wait for the theme step (W6), when there are real variants to show. Their wording is plain,
+  with `[brackets]` where the church must write its own.
+- **Text in the panel.** The Text block is a text box with a tiny markup (bullets, numbers, small headings, bold, italic,
+  links). The on-page rich-text toolbar is W4.
+- **Links** are checked when the person finishes typing (so half an address isn't wiped); an address the site can't use is
+  refused with a message, and `cleanDoc` filters again on save.
+- **Adding blocks and sections** is by buttons in the panel and a bar button (the "+" points between sections and drag are W4).
+  New sections go after the selected one.
+- **Keyboard.** Alt+↑/↓ move, Ctrl+D duplicate, Delete remove, Esc selects the parent, Tab and Shift+Tab step through the
+  page in the canvas (past the last item it moves focus to the panel), Ctrl+Z / Ctrl+Shift+Z undo and redo, and results are
+  spoken through a polite live region. Shortcuts are ignored while typing in a field.
+- **Removing** has no confirm dialog (an Undo toast instead, as design.md 5.2 says).
+- **Phones.** Below 700 px the Website page offers the list and Preview but not the editor (design Q2: read-only in v1).
+- **Left list** (the page's sections and blocks) is shown on wide screens and can be toggled; the Hub's own sidebar takes room.
+- **Not in W3:** publishing and Preview-as-visitors with share links (W8), pictures (W5), site-wide styles (W6).
+
+### Notes for W6 from the art director's review of the starter pages and canvas (record only; not built in W3)
+
+The theme and variants step should settle these before anything is shown as the church's site:
+- Cap running text at about 65 characters a line.
+- A main button beside a text link (not two equal pills stacked).
+- Varied section layouts, not the same width, padding and card shape all the way down.
+- A clearer heading scale (the jump between a section title and a card title is too small today).
+- Each answer close to its question (the Plan your visit questions run together).
+- Header and footer built before the site is shown to anyone.
+- The church's real photos in place of the empty picture boxes.
+- Don't repeat "Plan your visit" three or four times on Home; one main next step per screen.
+
+### W3 art-director fixes (29 November 2026)
+
+The Hub's sidebar steps aside on `#/website/<id>` (laptop widths) and the page sits straight on the background, never
+scaled below 0.6 (where there isn't room, the editor shows the Phone view instead and the Laptop button says why); outlines and name tags are sized for the scale (the editor sends it to the
+frame); a section is named by its kind and first heading everywhere; the picker has a sketch per layout under design 5.3's
+headings; the page list is in menu order with Home first; starter copy says what a page is rather than selling it
+(and nothing church-specific: `{church}` and `[brackets]` only).
+
+### W3 polish (29 November 2026)
+
+Where a readable laptop-width page doesn't fit (under about 660 px of room: a tablet, or a narrow window with the list open)
+the editor opens the Phone view and the Laptop button explains why; it returns to Laptop when there is room. Only sections
+carry a name tag on the canvas (the panel names a selected block). The picker lets a lone card span the row and draws the
+Next step sketch as a dark band. Undo selects what it restores. "Watch online" is no longer both the heading and the button
+in the starter Home page. The save state is plain text with an icon. The pages-list intro says "use a laptop or tablet to
+change a page" below 700 px, where Edit is hidden. Section rows in the list show just the first heading.
 
 ## Steps
 

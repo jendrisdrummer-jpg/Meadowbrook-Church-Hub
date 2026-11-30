@@ -1221,6 +1221,54 @@ const MIGRATIONS = [
   `
   ALTER TABLE users ADD COLUMN life_groups INTEGER NOT NULL DEFAULT 0;
   `,
+  // 46: group types. groups.group_type is one of the church's own type names (setting group_types), or ''
+  // for no type. Not a foreign key: a church can later drop a type and existing groups keep what they had.
+  `
+  ALTER TABLE groups ADD COLUMN group_type TEXT NOT NULL DEFAULT '';
+  `,
+  // 47: "Edit the website" access (website builder, step W1). users.site_editor is a per-account flag
+  // like app_editor: an account with it (whatever its role) may open the Website page and, in later
+  // steps, edit and publish the church's public site. Admins always can. Off for everyone at first.
+  `
+  ALTER TABLE users ADD COLUMN site_editor INTEGER NOT NULL DEFAULT 0;
+  `,
+  // 48: the website builder's pages (step W2). A page has a draft (what editors work on) and, from the
+  // Publish step on, a published copy; edits are checked against the block registry before they are stored.
+  // site_publishes keeps what each Publish replaced so it can be rolled back; site_assets is for the picture
+  // library (later steps). Pages are soft-deleted so an address and its content can be brought back.
+  `
+  CREATE TABLE site_pages (
+    id INTEGER PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,                 -- '' is the home page; lower-case a-z0-9 and '-', one '/' at most
+    title TEXT NOT NULL,
+    campus_id INTEGER REFERENCES campuses(id) ON DELETE SET NULL,
+    nav TEXT NOT NULL DEFAULT '{}',            -- {show, label, sort}
+    seo TEXT NOT NULL DEFAULT '{}',            -- {title, description, noindex}
+    draft TEXT NOT NULL,                       -- the page document (JSON), validated by cleanDoc on every save
+    draft_rev INTEGER NOT NULL DEFAULT 1,      -- bumped on every save; a save from an older copy is refused (409)
+    draft_at TEXT,
+    draft_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    published TEXT,                            -- NULL = never published
+    published_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    deleted_at TEXT
+  );
+  CREATE TABLE site_publishes (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    snapshot TEXT NOT NULL                     -- what was live before this Publish, so it can be restored
+  );
+  CREATE TABLE site_assets (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    width INTEGER, height INTEGER, bytes INTEGER,
+    alt TEXT NOT NULL DEFAULT '',
+    uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

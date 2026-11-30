@@ -40,12 +40,12 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
-  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church']];
+  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church'], ['siteeditor', 'siteeditor@meadowbrook.church']];
 // The sidebar each role should see, in order (the demo admin has the announce flag). Rules: min role per item, Giving needs the Finance flag, Announcements the announce flag.
 const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
 // The run sets the church's own word for small groups (Settings → Church), so every screen shows it.
@@ -59,9 +59,11 @@ const NAV_WANT = {
   coursemgr: [...EVERYDAY, GROUPS, 'Courses', 'Services'],
   // A volunteer-level account with the small groups team switch: the groups page, and nothing else extra.
   groupsteam: [...EVERYDAY, GROUPS, 'Services'],
+  // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
+  siteeditor: [...EVERYDAY, GROUPS, 'Services', 'Website'],
   leader: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
   staff: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
-  admin: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Kids Check-in', 'Check-in iPads'],
+  admin: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Website', 'Kids Check-in', 'Check-in iPads'],
 };
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
@@ -81,6 +83,7 @@ async function main() {
     db.prepare("INSERT INTO users (email, role) VALUES ('leader@meadowbrook.church', 'leader')").run();
     db.prepare("INSERT INTO users (email, role, finance) VALUES ('finance@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, studies) VALUES ('coordinator@meadowbrook.church', 'volunteer', 1)").run();
+    db.prepare("INSERT INTO users (email, role, site_editor) VALUES ('siteeditor@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, life_groups, campus_ids) VALUES ('groupsteam@meadowbrook.church', 'volunteer', 1, '[' || (SELECT campus_id FROM groups WHERE id = 1) || ']')").run();
     db.prepare("INSERT INTO settings (key, value) VALUES ('group_label', '\"Life group\"'), ('group_label_plural', '\"Life groups\"')").run();
     // A little Bible studies data, so the page and the person card are checked with real rows.
@@ -188,6 +191,90 @@ async function main() {
             if (await tag.isVisible()) problems.push('"… only" label still showing for all campuses');
           }
           results.push({ area: 'hub', page: '/ (sidebar menu)', who, size, ok: !problems.length, problems, screenshot: '' });
+        }
+        // The website builder's pages (W2): make the starter pages, see the list, open a draft as a real web page.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website`);
+          await page.waitForSelector('[data-starter], table.list');
+          if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('table.list tbody tr'); }
+          const rows = await page.locator('table.list tbody tr').count();
+          if (rows < 10) problems.push(`the Website page lists ${rows} pages after creating the starter pages (want 10 or more)`);
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-pages.png`), fullPage: true });
+          await page.click('[data-edit]');
+          await page.waitForSelector('dialog[open] input[name=title]');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-details.png`) });
+          await page.click('dialog[open] [data-close]');
+          for (const slug of ['', 'plan-your-visit']) {
+            const resp = await page.goto(`${base}/site-preview/${slug}`);
+            await page.waitForSelector('main h1');
+            const info = await page.evaluate((vw) => ({ overflow: document.documentElement.scrollWidth - vw, h1: document.querySelectorAll('h1').length, small: [...document.querySelectorAll('main p, main li')].some((e) => parseFloat(getComputedStyle(e).fontSize) < 15) }), viewport.width);
+            if (resp.status() !== 200) problems.push(`preview /${slug} gave ${resp.status()}`);
+            if (info.h1 !== 1) problems.push(`preview /${slug} has ${info.h1} H1s`);
+            if (info.overflow > 2) problems.push(`preview /${slug} scrolls sideways by ${info.overflow}px at ${size} size`);
+            if (info.small) problems.push(`preview /${slug} has text under 15px`);
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-preview-${slug || 'home'}.png`), fullPage: true });
+          }
+          results.push({ area: 'hub', page: '/website (pages and preview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-preview-home.png` });
+        }
+        // The page editor (W3): pick, change, add, undo, move by keyboard, switch to phone, and check it saved.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website`);
+          await page.waitForSelector('table.list tbody tr');
+          const homeEdit = await page.getAttribute('table.list tbody tr:first-child a[href^="#/website/"]', 'href');
+          await page.goto(`${base}/${homeEdit}`);
+          if (size === 'phone') {
+            await page.waitForSelector('text=Please use a laptop or tablet to edit');
+            await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-editor-note.png'), fullPage: true });
+          } else {
+            await page.waitForSelector('.site-ed');
+            const fr = page.frameLocator('[data-frame]');
+            await fr.locator('[data-sid]').first().waitFor();
+            const h1 = fr.locator('h1').first();
+            const first = (await h1.textContent()).trim();
+            await fr.locator('[data-sid]').nth(1).click({ position: { x: 4, y: 4 } });
+            await page.waitForSelector('[data-panel] p:has-text("Section 2 of")');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section.png') });
+            await fr.locator('.b-heading').first().click();
+            await page.waitForSelector('[data-panel] input[data-f="prop:text"]');
+            await page.fill('[data-panel] input[data-f="prop:text"]', 'A warm welcome');
+            await page.waitForTimeout(300);
+            if ((await h1.textContent()).trim() !== 'A warm welcome') problems.push('typing in the panel did not change the page');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-heading.png') });
+            await page.click('[data-act="undo"]');
+            await page.waitForTimeout(200);
+            if ((await h1.textContent()).trim() !== first) problems.push('undo did not bring the heading back');
+            await page.click('[data-act="redo"]');
+            // Add a section from the picker, then remove it with the keyboard and bring it back with undo.
+            const before = await fr.locator('[data-sid]').count();
+            await page.click('.se-bar [data-act="add-section"]');
+            await page.waitForSelector('dialog[open] [data-tpl="invitation"]');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-add-section.png') });
+            await page.click('dialog[open] [data-tpl="invitation"]');
+            await page.waitForTimeout(400);
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('adding a section did not add it to the page');
+            await page.keyboard.press('Alt+ArrowDown');
+            await page.waitForTimeout(300);
+            const live = (await page.textContent('[data-live]')) || '';
+            if (!/moved to position/.test(live)) problems.push(`moving with the keyboard said “${live}”`);
+            await page.keyboard.press('Delete');
+            await page.waitForTimeout(300);
+            if ((await fr.locator('[data-sid]').count()) !== before) problems.push('Delete did not remove the selected section');
+            await page.keyboard.press('Control+z');
+            await page.waitForTimeout(300);
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('Ctrl+Z did not bring the section back');
+            await page.click('[data-device="phone"]');
+            await page.waitForTimeout(500);
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-phone.png') });
+            await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the page did not say Saved'));
+            await page.reload();
+            await page.waitForSelector('.site-ed');
+            await fr.locator('h1').first().waitFor();
+            if ((await fr.locator('h1').first().textContent()).trim() !== 'A warm welcome') problems.push('the change was not saved to the draft');
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('the added section was not saved');
+          }
+          results.push({ area: 'hub', page: '/website/<id> (editor)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'hub-admin-phone-website-editor-note.png' : 'hub-admin-desktop-website-editor-heading.png' });
         }
         // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
         if (who === 'groupsteam' && only !== 'app') {

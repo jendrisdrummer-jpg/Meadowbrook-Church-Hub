@@ -1,6 +1,6 @@
 # Design spec: the church website builder
 
-Website Designer · 29 November 2026 · **Status: draft for the owner and the chief architect. Nothing is built.**
+Website Designer · 29 November 2026 · **Status: draft for the owner and the chief architect. The builder is being built in steps (see plan.md); the owner’s decisions of 29 November 2026 are recorded in plan.md and applied here.**
 The technical plan is written in parallel at [plan.md](plan.md); where the two disagree, the plan decides how
 it is stored and served, and this spec decides what the editor and the public site look and feel like.
 
@@ -121,7 +121,7 @@ Variant names are what the editor shows, with a small picture of each.
 - **Variants:** *Full photo* (image fills the screen, text over a scrim) · *Split* (photo one side, text on a
   plain background the other; stacks with the photo on top on phones) · *Framed* (text on the page colour,
   a large rounded photo underneath) · *Big type* (no photo; a huge headline on the brand or dark tone) ·
-  *Video* (a muted background loop with a poster and a pause button) · and, in the Signature pack, *Mosaic* (drifting photos) and *Logo window* (video inside the logo shape). All in section 9.
+  *Video* (a muted background loop with a poster and a pause button) · *Mosaic* (drifting photos, v1, built in W6) and, in the Signature pack, *Logo window* (video inside the logo shape). All in section 9.
 - **Style controls:** height (Medium / Tall / Full screen; on phones Full screen means 85% of the screen so the
   next section peeks in), text position (left / centre / bottom-left), overlay (theme treatment, section 4.8),
   focal point of the photo (drag a dot), headline size (L / XL).
@@ -788,16 +788,12 @@ brackets]** are placeholders that must be replaced before that page can be publi
 belief or doctrine.
 
 **Home**
-- Hero: **"You’re welcome here."** / "Whoever you are and wherever you’re coming from, there’s a place for
-  you at {church}." / [Plan your visit] · Find a campus → · *(live: Sundays {times} · {campus names})*
-- Welcome: **"A church family for real life"** / "We’re a community of ordinary people learning to follow
-  Jesus together. Come as you are, ask your questions and take your time. We’d love to meet you."
-- Plan your visit band: **"New here? We’ll save you a seat."** / "Let us know you’re coming and someone will
-  be looking out for you, to help with parking, kids and finding your way." / [Plan your visit]
-- Kids band: **"Kids love it here, and parents can relax"** / "Safe, fun classes for every age while you
-  enjoy the service." / [About kids]
-- Latest message: **"Watch the latest message"** / [Watch online]
-- CTA: **"See you Sunday"** / "{next service line}" / [Plan your visit]
+- Hero: **"Welcome to {church}"** / "[One or two sentences: who you are, where you meet and when.]" / [Plan your visit] · Find a campus → · *(live: Sundays {times} · {campus names})*
+- Who we are: **"Who we are"** / "[Two or three sentences about your church: how long you have met, who comes, and what a Sunday is like.]"
+- Plan your visit band: **"Visiting for the first time?"** / "Tell us you’re coming and someone will meet you, show you where to park and help with kids." / [Plan your visit]
+- Kids band: **"Kids on Sunday"** / "Classes run during the service. [Say which ages, and where to check in.]" / [About kids]
+- Latest message: **"Latest messages"** / [Watch online]
+- CTA: **"This Sunday"** / "{next service line}" / [Plan your visit]
 
 **What we believe**
 - Hero: **"What we believe"** / "The things that shape who we are and how we live together."
@@ -830,8 +826,8 @@ belief or doctrine.
 
 **Campus page (per campus)**
 - Hero: **"{church} {campus}"** / "Sundays at {times}. We’d love to see you."
-- Welcome: **"Welcome to {campus}"** / "[A few warm lines about this campus: the people, the building, what
-  makes it home. Add your campus pastor’s photo and name.]"
+- Welcome: **"About the {campus} campus"** / "[A few plain lines about this campus: the building, the people, what
+  a Sunday is like. Add your campus pastor’s photo and name.]"
 - Map block heading: **"Find us"** / "{address}" / [Directions]
 
 **Kids**
@@ -1062,7 +1058,7 @@ is built with CSS and a little plain JavaScript. There are no animation librarie
 
 ### 9.2 The effects
 
-Release key: **v1** means it ships with the builder. **Signature pack** means v1.1, the effects needed for
+Release key: **v1** means it ships with the builder (the photo mosaic hero and the circle scribble moved here by the owner’s decision of 29 November 2026; both are built in W6). **Signature pack** means v1.1, the effects needed for
 the Signature look (9.4), straight after v1. **Later** means after that. **Custom** means it is not a builder
 option (9.5).
 
@@ -1091,7 +1087,7 @@ option (9.5).
   colour that fails. `<mark>` is announced by some screen readers; that's acceptable because the highlight
   means emphasis. Limit: 2 highlights per page (warning).
 
-#### Scribble that draws itself (circle, underline, squiggle, double underline) · Signature pack
+#### Scribble that draws itself (circle, underline, squiggle, double underline) · v1 (circle first, built in W6)
 - **Applies to:** Heading blocks (one or two words). It is the effect from tabjoy.church's "Disciples".
 - **Options:** shape **Circle / Underline / Squiggle / Double underline / Arrow**. Colour **Brand / Second
   colour / Text**. Stroke **Thin / Bold**. Draw on view (900ms), or Static.
@@ -1192,7 +1188,7 @@ option (9.5).
   and pausing is remembered like "Pause all motion". Text contrast is checked against the poster frame plus
   the shade.
 
-#### Photo mosaic hero (drifting) · Signature pack
+#### Photo mosaic hero (drifting) · v1 (built in W6)
 - **Applies to:** the Hero, as the **Mosaic** variant. It is the greaterfaithlc.church look.
 - **Content:** 8–24 photos (each needs a description, or "decorative") in 3–5 columns. The headline,
   service-times line and button sit on a **solid or 70% panel** in the centre, because a moving, busy
@@ -1285,14 +1281,14 @@ option (9.5).
 |---|---|---|---|---|---|
 | Entrance reveals | most sections, repeated items | no (once) | no | shorter | v1 |
 | Highlight swipe | Heading, Text | no (once) | no | same | v1 |
-| Scribble draw | Heading | no (once) | no | same | Signature pack |
+| Scribble draw | Heading | no (once) | no | same | **v1** (circle; the other shapes follow, W6) |
 | Word-by-word | hero heading, big quote | no (once) | no | line by line | Signature pack |
 | Text marquee | Marquee band, hero edge | **yes** | **yes** | same | v1 |
 | Grain, duotone, wash, B&W | any image | no | no | same | v1 |
 | Hover zoom | photo cards, tiles, gallery | no | no | off | v1 |
 | Parallax | hero, photo bands | only while scrolling | no | off by default | Signature pack |
 | Background video hero | hero, photo band | **yes** | **yes** | small file or photo | v1 |
-| Photo mosaic hero | hero | **yes** | **yes** | 2–3 columns | Signature pack |
+| Photo mosaic hero | hero | **yes** | **yes** | 2–3 columns | **v1** (W6) |
 | Logo-window video | hero | **yes** (video) | **yes** | no growth | Signature pack |
 | Number counters | Big number block | no (once) | no | same | v1 |
 | Sticky / shrinking header | header | no | no | optional hide-on-scroll | v1 |
@@ -1389,10 +1385,11 @@ apps. Whether to add server-side conversion later, or allow a dormant Mux path, 
    new outside dependency and key). Leave out for now?
 5. **Maps:** a tap-to-load OpenStreetMap embed (free, no key) plus directions links, or directions links only?
    Google's embedded map is free to embed but sends visitor data to Google.
-6. **Motion releases:** is the split in 9.2 right? v1 has reveals, highlight, marquee, photo treatments,
-   hover zoom, background video hero, counters, sticky header and colour blocks. The Signature pack (v1.1)
-   adds scribble, word-by-word, parallax, mosaic hero and logo window. Should any Signature pack item move
-   into v1 for Meadowbrook's test?
+6. **Motion releases:** *answered by the owner on 29 November 2026.* The **photo mosaic hero** and the **circle
+   scribble** are in v1 (built in W6, for the Meadowbrook test site), alongside reveals, highlight, marquee, photo
+   treatments, hover zoom, background video hero, counters, sticky header and colour blocks. The Signature pack
+   (v1.1) keeps word-by-word, parallax, the logo window and the other scribble shapes. Both new v1 effects keep the
+   motion rules in 9.1 (reduced motion shows the final state, a pause control, at most two moving things on a page).
 7. **Brand fonts:** if Meadowbrook's brand files use paid fonts, may we substitute the nearest free family?
 8. **Visitor dark mode:** keep light themes light (my recommendation), or offer "Follow the visitor's device"?
 9. **Testimonials and photos of people:** does the church have consent practice for using members' photos and

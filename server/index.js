@@ -42,6 +42,8 @@ import feedbackRoutes from './routes/feedback.js';
 import formRoutes from './routes/forms.js';
 import meRoutes from './routes/me.js';
 import studyRoutes from './routes/studies.js';
+import websiteRoutes from './routes/website.js';
+import previewRoutes from './site/preview.js';
 import classRoutes from './routes/classes.js';
 import { sendReminders } from './notify.js';
 
@@ -125,9 +127,12 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(formRoutes(db));
   api.use(studyRoutes(db, { now }));
   api.use(meRoutes(db));
+  api.use(websiteRoutes(db));
   api.use(classRoutes(db, { now }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
+  // A page's draft as a real web page, for the website team (the Hub's own host only).
+  app.use(previewRoutes(db));
 
   // Home screen pictures are part of the public app.
   app.use('/uploads/app', express.static(path.join(uploadDir, 'app'), { maxAge: '30d', fallthrough: false }));

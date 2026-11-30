@@ -33,26 +33,9 @@ export const put = (url, body) => api('PUT', url, body);
 export const del = (url, body) => api('DELETE', url, body);
 
 // ---------------------------------------------------------------- safe HTML
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
-
-class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
-export const raw = (s) => new Raw(s);
-
-// Tagged template: interpolations are escaped unless wrapped in raw() or produced by html``.
-export function html(strings, ...values) {
-  let out = strings[0];
-  values.forEach((v, i) => {
-    out += render(v) + strings[i + 1];
-  });
-  return new Raw(out);
-}
-function render(v) {
-  if (v instanceof Raw) return v.s;
-  if (Array.isArray(v)) return v.map(render).join('');
-  if (v === false || v == null) return '';
-  return esc(v);
-}
+// The escaping core lives in escape.js (shared with the website renderer on the server).
+import { esc, raw, html, render } from './escape.js';
+export { esc, raw, html };
 
 export function mount(el, content) {
   el.innerHTML = render(content);
@@ -102,6 +85,7 @@ const PATHS = {
   map: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.5"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   alert: '<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/>',
@@ -123,6 +107,8 @@ const PATHS = {
   file: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/>',
   smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
   reply: '<path d="M10 8 5 12l5 4"/><path d="M5 12h9a5 5 0 0 1 5 5v1"/>',
   video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>',
   tasks: '<path d="m4 6 1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>',
@@ -493,6 +479,7 @@ export function toastAction(msg, label, action, ms = 6000) {
   t.append(b);
   box.append(t);
   setTimeout(() => t.remove(), ms);
+  return t; // so a caller can close it early
 }
 
 // Button groups drawn as segmented controls or tab bars (.seg, .tabs) show the chosen one with a

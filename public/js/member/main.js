@@ -570,7 +570,7 @@ async function myGroups(box) {
     const mine = groups.filter((g) => g.is_member && g.chat_id);
     if (!mine.length || !box.isConnected) return;
     const { one, many } = groupLabels(app);
-    mount(box, html`<div class="m-list-head muted small" style="padding:10px 4px 2px">My ${lowerLabel(many)}</div>${mine.map((g) => html`<a href="#/chat/${g.chat_id}">${icon('people')}<span class="grow">${g.name}<br><span class="muted small">${g.members} ${g.members === 1 ? 'person' : 'people'} · ${one} chat</span></span></a>`)}`);
+    mount(box, html`<div class="m-list-head muted small" style="padding:10px 4px 2px">My ${lowerLabel(many)}</div>${mine.map((g) => html`<a href="#/chat/${g.chat_id}">${icon('people')}<span class="grow">${g.name}${g.group_type ? html` <span class="pill">${g.group_type}</span>` : ''}<br><span class="muted small">${g.members} ${g.members === 1 ? 'person' : 'people'} · ${one} chat</span></span></a>`)}`);
   } catch { /* the rest of More still works */ }
 }
 

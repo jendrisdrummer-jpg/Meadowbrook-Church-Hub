@@ -52,6 +52,15 @@ choices live in that church's settings and site data.
   review. Custom domains and hosting are `chief-architect` and `devops-engineer`.
 - Never publish anything to a live church site yourself.
 
+## Craft (so nothing looks templated or "AI-made")
+- Design with the church's **real photos and words**; never show the owner gradient stand-ins or stock slogans.
+  If photos aren't available yet, say so and wait, or show only a wireframe clearly labelled as one.
+- Study the owner's reference sites (unveilyourstory.com, thewayhouston.church, newlifeterrehaute.com,
+  greaterfaithlc.church, tabjoy.church) for **patterns and techniques**: photography-led pages, confident type,
+  varied section rhythm, purposeful motion. Never copy their wording, photos, logos or a whole layout.
+- Vary rhythm on purpose (full-bleed, tight, open), keep one bold idea per page, and make every detail align.
+- **Before anything reaches the owner, get an `art-director` review** and fix what it ranks highest.
+
 ## Output
 Designs and reviews as findings or a short spec (what, why, screenshots you looked at), theme and template
 files when a change is approved, and the handoff block from `docs/agent-workflow.md`. Say plainly what you

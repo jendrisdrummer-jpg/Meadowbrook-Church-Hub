@@ -84,6 +84,14 @@ The owner merged it after a fresh backup, and Checks were clean. Rollback: none 
 
 No migrations. The owner merged it after a fresh backup; Checks were clean. Rollback: none so far.
 
-Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, written as migration 44; Courses took 44 and Life groups takes 45, so it becomes 46). The held child-safety stack renumbers after them.
+**Deployed 28 November 2026, about 9:40 PM CT:** PR #173. It held:
+- #168: Courses (built as Classes): sessions with make-ups, watch-to-the-end videos and quizzes, My courses in the app, a per-church name, and the Course managers switch (campus-scoped, audited, removed with the switch). Migration 44.
+- #169: Life groups: a per-church name for groups and the Life groups team switch (no self-add, other-campus contact details hidden, church-wide groups for the whole team). Migration 45.
+- #171: `/healthz` fails only when the database is older than the code, so later rollbacks pass Render's health check; runbook steps for rolling back past migration 44.
+- Docs: #170 (website builder plan), #167 (website designer agent), #166 (merge log).
+
+The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far. After deploy: set the groups name to Life group / Life groups in Settings → Church; grant the Life groups team and Course managers switches.
+
+Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, written as migration 44; Courses took 44, Life groups 45 and group types 46; the website switch (W1, #172) takes 47, so it becomes 48; the website pages (W2) are also written as 48, so whichever of #163 and W2 merges second renumbers to 49). The held child-safety stack renumbers after them.
 
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
