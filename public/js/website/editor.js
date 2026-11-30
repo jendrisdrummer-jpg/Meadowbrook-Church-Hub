@@ -6,16 +6,18 @@
 import { get, put, html, mount, icon, dialog, toast, toastAction, fail, $, $$ } from '../lib.js';
 import { setTitle, go, state } from '../app.js';
 import { renderPage } from '../site/render.js';
-import { cleanDoc, cleanLink, BLOCKS, LIMITS, has } from '../site/registry.js';
+import { cleanDoc, cleanLink, BLOCKS, LIMITS, SECTION_TEMPLATES, has } from '../site/registry.js';
 import { textToRich } from '../site/richtext.js';
 import * as ops from '../site/ops.js';
 import { createHistory } from './history.js';
 import { createSaver } from './saver.js';
 import { pagePanel, sectionPanel, blockPanel, pageOptions, stylePop } from './panel.js';
-import { cleanRects, placeBar, placeGutter } from './rects.js';
+import { cleanRects, placeBar, placeGutter, MAX_ALL } from './rects.js';
+import { inPlaceFields, cleanTextMessage, cleanEditMessage, cleanPointer } from './text-msg.js';
+import { dropTarget, autoScroll, plusPoints, nearestPlus, movedWords, placeWords, nameOf } from './drag.js';
 import { openGallery } from './gallery.js';
 import { openSettings } from './settings.js';
-import { SCREENS, layoutFor, closeTarget, forgetOrigin, barHtml, railHtml, screenPop, pagesDrawer, themeDrawer, blocksDrawer, blockTiles, sectionBar, blockBar, gutterBar, widthPop, pageRows, pageOutline, shortcutsBody, placePop } from './shell.js';
+import { SCREENS, layoutFor, closeTarget, forgetOrigin, barHtml, railHtml, screenPop, pagesDrawer, themeDrawer, blocksDrawer, blockTiles, sectionBar, blockBar, gutterBar, formatBar, linkBar, widthPop, pageRows, pageOutline, shortcutsBody, placePop } from './shell.js';
 
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 const session = (() => { try { return window.sessionStorage; } catch { return null; } })();
@@ -23,7 +25,7 @@ const sameDoc = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // The editor can't know which pictures exist: it keeps well-formed names and the server decides.
 const tidy = (doc) => cleanDoc(doc, { keepAssetNames: true }).doc;
 const isEditing = (el) => el && (el.matches?.('input, textarea, select, [contenteditable]') || el.closest?.('dialog[open]'));
-const KEY_NAMES = new Set(['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'Enter', 'F6', '/', 'd', 'D', 'z', 'Z', 'y', 'Y']);
+const KEY_NAMES = new Set(['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'Enter', 'F6', 'F2', '/', 'd', 'D', 'z', 'Z', 'y', 'Y', 'k', 'K']);
 
 export default async function editor(el, pageId) {
   // Narrow screens (phones, or a laptop zoomed to 200%) get the simple "edit text" route, not the page builder.
@@ -52,6 +54,8 @@ export default async function editor(el, pageId) {
     want, device: want, canDesktop: true, tab: 'page', drawer: null, pagesTab: 'pages', pageQuery: '', blockQuery: '',
     panel: false, screenOpen: false, pop: null,
     rect: null, view: null, barKind: null, // where the selected item is on the canvas (reported by the frame), and which toolbars are drawn
+    items: [], ptr: null, plus: null, plusHold: false, insertAt: null, // every item's place (for "+" and drop lines), the pointer, the "+" shown, where the Blocks drawer adds
+    plusTimer: 0, expectFmt: false, editing: null, drag: null, // typing in place: { id, field, rich, fmt, mode, href }; a drag in progress
   };
   const hist = createHistory();
   const previewPath = (p) => `/site-preview${p.slug === '' ? '/' : `/${p.slug}`}`;
@@ -65,7 +69,13 @@ export default async function editor(el, pageId) {
       <div class="se-work">
         <section class="se-stage" id="se-canvas" data-stage data-region="canvas" aria-label="${page.title} page, editing">
           <div class="se-frame-wrap" data-wrap><iframe class="se-frame" data-frame title="${page.title} page, editing" sandbox="allow-scripts"></iframe></div>
+          <div class="se-shield" data-shield hidden></div>
           <div class="se-overlay" data-overlay data-tools></div>
+          <div class="se-overlay se-over2" data-over2>
+            <div class="se-plusw" data-plusw hidden><span class="se-plusl"></span><button type="button" class="se-plus" data-act="plus">${icon('plus')}</button></div>
+            <div class="se-dropline" data-dropline hidden></div>
+            <div class="se-ghost" data-ghost hidden></div>
+          </div>
         </section>
         <aside class="se-drawer left" data-drawer data-region="drawer" aria-label="Pages and what is on this one" inert></aside>
         <aside class="se-drawer right" data-panelwrap data-region="panel" aria-label="Change the selection" inert>
@@ -137,7 +147,10 @@ export default async function editor(el, pageId) {
 
   // ---------------------------------------------------------------- the canvas
   const send = (msg) => { if (S.frameReady) frame.contentWindow?.postMessage(msg, '*'); };
+  // While someone is typing in the page the frame is left alone (a redraw would drop the caret); it is drawn again, with
+  // what the editor kept, the moment they finish.
   function drawFrame() {
+    if (S.editing) return;
     send({ type: 'html', html: renderPage(S.doc, {}, {}, { edit: true, base: '/site-preview' }).html.toString(), selected: S.selected });
   }
   // A one-use token rides in the frame's address (never sent to the server); the canvas script reads it once, clears it
@@ -196,6 +209,7 @@ export default async function editor(el, pageId) {
     const d = $b('[data-drawer]');
     const was = S.drawer;
     S.drawer = name;
+    if (name !== 'blocks') S.insertAt = null;
     if (name && S.panel) { S.panel = false; drawPanel(); } // one drawer at a time
     if (name && name !== was) {
       mount(d, name === 'pages' ? pagesDrawer(S.pagesTab) : name === 'blocks' ? blocksDrawer() : themeDrawer());
@@ -269,22 +283,31 @@ export default async function editor(el, pageId) {
     if (S.panel) r = Math.min(r, stage.clientWidth - right.offsetWidth);
     return { l, t, r, b };
   }
+  // Which bar the selection gets: a section's (with the gutter), a block's (Edit types on the page when it has words), or, while
+  // typing in a text block, the formatting bar (or its link box) instead, so one bar is ever above the words.
+  const barKindNow = () => {
+    const a = S.selected ? ops.locate(S.doc, S.selected) : null;
+    if (!a) return null;
+    if (S.editing?.rich && S.editing.id === S.selected) return S.editing.mode === 'link' ? 'link' : 'format';
+    return a.kind === 'block' && inPlaceFields(a.block.type).length ? 'typeable' : a.kind;
+  };
   function drawBars() {
     const a = S.selected ? ops.locate(S.doc, S.selected) : null;
-    const kind = a ? a.kind : null;
+    const kind = barKindNow();
     if (kind !== S.barKind) {
       S.barKind = kind;
       if (S.pop && (S.pop.kind === 'style' || S.pop.kind === 'width')) closePop();
       // Drawing new buttons would drop the keyboard onto the page body, where a Delete key acts on the selection. If
       // focus was in a toolbar, it goes to the first button of the new one (or to the page when there is none).
       const hadFocus = overlay.contains(document.activeElement);
-      mount(overlay, kind === 'section' ? html`${sectionBar()}${gutterBar()}` : kind === 'block' ? blockBar() : '');
+      mount(overlay, kind === 'section' ? html`${sectionBar()}${gutterBar()}` : kind === 'block' ? blockBar(false) : kind === 'typeable' ? blockBar(true) : kind === 'format' ? formatBar(S.editing.fmt) : kind === 'link' ? linkBar(S.editing.href) : '');
       if (hadFocus) {
         overlay.querySelector('.se-fb:not(:disabled)')?.focus(); // (a toolbar not yet placed is hidden and can't take it)
         // Never the page body or the page itself: a Delete there would remove what was just selected or restored.
         if (!overlay.contains(document.activeElement)) railBtn('edit')?.focus();
       }
     }
+    if (kind === 'format') drawFormatState();
     if (a && a.kind === 'section') {
       const up = overlay.querySelector('[data-act="up"]');
       const down = overlay.querySelector('[data-act="down"]');
@@ -301,26 +324,46 @@ export default async function editor(el, pageId) {
   }
   function placeBars() {
     const bars = $$('[data-fbar]', overlay);
-    if (!bars.length) return;
+    if (!bars.length) { placePlus(); return; }
     const rect = S.rect && S.rect.id === S.selected ? S.rect : null;
     const show = (node, pos) => {
       node.style.visibility = pos ? 'visible' : 'hidden';
       if (pos) { node.style.left = `${pos.left}px`; node.style.top = `${pos.top}px`; node.dataset.side = pos.side || ''; }
     };
-    if (!rect || !S.view) { bars.forEach((n) => show(n, null)); return; }
+    if (!rect || !S.view) { bars.forEach((n) => show(n, null)); placePlus(); return; }
     const wrap = $b('[data-wrap]');
     const R = { x: wrap.offsetLeft + rect.x, y: wrap.offsetTop + rect.y, w: rect.w, h: rect.h };
     const bounds = canvasBounds();
     for (const n of bars) {
+      if (n.dataset.fbar === 'format') n.classList.remove('vert'); // measured as a row first
       const size = { w: n.offsetWidth, h: n.offsetHeight };
-      show(n, n.dataset.fbar === 'gutter' ? placeGutter(R, size, bounds, $b('[data-stage]').clientWidth) : placeBar(R, size, bounds, n.dataset.fbar));
+      const k = n.dataset.fbar;
+      let pos = k === 'gutter' ? placeGutter(R, size, bounds, $b('[data-stage]').clientWidth) : placeBar(R, size, bounds, k === 'link' ? 'format' : k === 'typeable' ? 'block' : k);
+      if (k === 'format') {
+        // No room beside the words for the row: stand it on end (icons only), like the gutter, so it still covers nothing.
+        if (pos && pos.side !== 'beside') {
+          n.classList.add('vert');
+          const tall = placeBar(R, { w: n.offsetWidth, h: n.offsetHeight }, bounds, 'format');
+          if (tall && tall.side === 'beside') pos = tall; else n.classList.remove('vert');
+        }
+      }
+      show(n, pos);
     }
+    placePlus();
   }
 
   // The Blocks drawer: where a new block would go, and which tiles are dimmed and why.
   function blockTarget(type) {
     const a = at();
     if (!S.doc.sections.length) return null;
+    // A "+" between two blocks sent the person here: new blocks go in that gap (until they pick something else).
+    const ia = S.insertAt;
+    if (ia) {
+      const c = ops.locate(S.doc, ia.container);
+      const list = c ? (c.kind === 'section' ? c.section.blocks : c.block.props.cols[ia.col ?? 0]) : null;
+      if (list && ia.index <= list.length) return { id: ia.container, col: ia.col, index: ia.index, words: placeWords(S.doc, ia.container, ia.col, ia.index) };
+      S.insertAt = null;
+    }
     if (!a) return { id: S.doc.sections.at(-1).id, col: null, index: null, words: 'at the end of the last section' };
     if (a.kind === 'section') return { id: a.section.id, col: null, index: null, words: `at the end of section ${a.si + 1}` };
     if (a.parent && type === 'columns') return { id: a.section.id, col: null, index: ops.locate(S.doc, a.parent.id).index + 1, words: `after the columns, in section ${a.si + 1}` };
@@ -330,6 +373,7 @@ export default async function editor(el, pageId) {
   function blockWhy(type) {
     const t = blockTarget(type);
     if (!t) return 'Add a section first, then put blocks in it.';
+    if (type === 'columns' && t.col != null) return 'Columns can’t go inside columns.';
     if (ops.order(S.doc).length - S.doc.sections.length >= LIMITS.blocksPerPage) return `A page can hold ${LIMITS.blocksPerPage} blocks.`;
     const c = ops.locate(S.doc, t.id);
     const list = c.kind === 'section' ? c.section.blocks : c.block.props.cols[t.col ?? 0];
@@ -404,6 +448,322 @@ export default async function editor(el, pageId) {
   }, { signal: off.signal, capture: true });
   window.addEventListener('resize', () => { if (alive() && S.pop) placePop(S.pop.el, S.pop.anchor, S.pop.side); }, { signal: off.signal });
 
+  // ---------------------------------------------------------------- typing in place (R5)
+  // A block with words (a heading, a text block, a button) can be typed in on the page itself: a second click on its words, F2,
+  // or Edit on its toolbar. The frame turns what is typed into plain lines with mark ranges; text-msg.js checks them and they
+  // become the block's words through the same setProp and cleanDoc as everything else. One undo step per pause in typing.
+  function startTyping(id = S.selected) {
+    const a = id ? ops.locate(S.doc, id) : null;
+    const field = a && a.kind === 'block' ? inPlaceFields(a.block.type)[0] : null;
+    if (!field) { announce('This has no words to type on the page. Press Enter to change it in the panel.'); return false; }
+    if (S.selected !== id) select(id, { say: false });
+    closePop();
+    if (S.panel) closePanel();
+    send({ type: 'edit', id, field });
+    return true;
+  }
+  // Stop typing. The frame sends what was typed last (unless `discard`), then leaves the field.
+  function endEditing({ discard = false } = {}) {
+    if (!S.editing) return;
+    S.editing = null;
+    send({ type: 'edit', off: true, discard });
+    drawBars();
+    drawFrame(); // draw the page again from what the editor kept
+  }
+  const fmtWords = { b: 'Bold', i: 'Italic', ul: 'Bulleted list', ol: 'Numbered list', link: 'Link' };
+  function onFrameEdit(c) {
+    if (!c) return;
+    if (!c.on) {
+      if (!S.editing) return;
+      S.editing = null;
+      drawBars();
+      drawFrame();
+      announce('Finished typing.');
+      return;
+    }
+    if (S.selected !== c.id) select(c.id, { say: false });
+    const was = S.editing;
+    if (!was || was.id !== c.id || was.field !== c.field) {
+      S.editing = { id: c.id, field: c.field, rich: c.rich, fmt: c.fmt, mode: null, href: '' };
+      if (S.panel) closePanel();
+      closePop();
+      hidePlus();
+      drawBars();
+      announce(c.rich ? 'Typing on the page. Control B is bold, Control I italic, Control K a link. Escape finishes.' : 'Typing on the page. Escape finishes.');
+      return;
+    }
+    const prev = was.fmt;
+    was.fmt = c.fmt;
+    drawFormatState();
+    // Say what a command changed (a toolbar button or Ctrl+B), but not every time the caret moves into bold words.
+    if (c.fmt.cmd || S.expectFmt) {
+      S.expectFmt = false;
+      const said = Object.keys(fmtWords).filter((k) => prev[k] !== c.fmt[k]).map((k) => `${fmtWords[k]} ${c.fmt[k] ? 'on' : 'off'}`);
+      if (said.length) announce(`${said.join('. ')}.`);
+    }
+  }
+  function onFrameText(c) {
+    const b = c ? ops.locate(S.doc, c.id)?.block : null;
+    if (!b) return;
+    if (c.links) { toast('A link that isn’t allowed was removed.'); announce('A link that isn’t allowed was removed.'); }
+    if (sameDoc(b.props[c.field], c.value)) return;
+    apply((d) => ({ doc: tidy(ops.setProp(d, c.id, c.field, c.value).doc) }), { key: `${c.id}:type:${c.field}`, redraw: false, typing: true });
+    if (!S.editing) drawFrame();
+  }
+  // The formatting bar mirrors what is on at the caret, without being redrawn (so keyboard focus stays where it is).
+  function drawFormatState() {
+    const f = S.editing?.fmt;
+    if (!f) return;
+    for (const [act, on] of [['fmt-bold', f.b], ['fmt-italic', f.i], ['fmt-link', f.link], ['fmt-ul', f.ul], ['fmt-ol', f.ol]]) overlay.querySelector(`[data-act="${act}"]`)?.setAttribute('aria-pressed', String(Boolean(on)));
+  }
+  function formatCmd(cmd) {
+    if (!S.editing) return;
+    S.expectFmt = true;
+    send({ type: 'format', cmd });
+  }
+  // The link box takes the place of the formatting bar. The address is checked here like every other link field; the frame is
+  // only told an address that passed.
+  function openLink() {
+    const e = S.editing;
+    if (!e?.rich) return;
+    if (!e.fmt.range && !e.fmt.link) { announce('Select the words you want to link first.'); toast('Select the words you want to link first.'); return; }
+    e.mode = 'link';
+    e.href = e.fmt.href || '';
+    drawBars();
+    const input = overlay.querySelector('[data-link-input]');
+    input?.focus();
+    input?.select();
+  }
+  function closeLink() {
+    if (!S.editing || S.editing.mode !== 'link') return;
+    S.editing.mode = null;
+    drawBars();
+    frame.focus();
+    send({ type: 'format', cmd: 'focus' });
+  }
+  function applyLink(value = null) {
+    const e = S.editing;
+    if (!e || e.mode !== 'link') return;
+    const input = overlay.querySelector('[data-link-input]');
+    let v = value ?? (input?.value || '').trim();
+    if (value === '') {
+      e.mode = null;
+      drawBars();
+      frame.focus();
+      send({ type: 'format', cmd: 'unlink' });
+      announce('Link removed.');
+      return;
+    }
+    // "example.org/visit" without a scheme: offer the safe https:// form of it (still checked below).
+    if (v && !/^[a-z][a-z0-9+.-]*:|^[/#]/i.test(v) && /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(v)) v = `https://${v}`;
+    const clean = cleanLink(v);
+    const err = overlay.querySelector('[data-link-err]');
+    if (!v || !clean) { if (err) err.hidden = false; input?.focus(); placeBars(); return; }
+    const had = e.fmt.link;
+    e.mode = null;
+    drawBars();
+    frame.focus();
+    send({ type: 'format', cmd: 'link', href: clean });
+    announce(had ? 'Link changed.' : 'Link added.');
+  }
+  // A click on a formatting button must not move the caret out of the page: the page keeps its selection and its focus.
+  overlay.addEventListener('mousedown', (e) => { if (e.target.closest('[data-fbar="format"] button')) e.preventDefault(); });
+  overlay.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && e.target.matches?.('[data-link-input]')) { e.preventDefault(); e.stopPropagation(); closeLink(); } else if (e.key === 'Enter' && e.target.matches?.('[data-link-input]')) { e.preventDefault(); applyLink(); }
+  });
+
+  // ---------------------------------------------------------------- "+" between sections and between blocks
+  // The frame tells the editor where the pointer is (numbers only); the nearest gap within a few pixels gets a thin accent line
+  // and a "+". It opens the Sections gallery or the Blocks drawer already aimed at that gap. It is only a pointer helper: the
+  // same two places can be reached from the rail, and from the "+" on a selected item's own toolbar, with the keyboard.
+  const plusEl = () => $b('[data-plusw]');
+  function showPlus() {
+    window.clearTimeout(S.plusTimer);
+    if (S.drag || S.editing || S.pop) { hidePlus(); return; }
+    if (!S.ptr) { // left the page (or is moving onto the "+" itself): give it a moment before putting the "+" away
+      if (!S.plusHold) S.plusTimer = window.setTimeout(() => { if (!S.plusHold && !plusEl().contains(document.activeElement)) hidePlus(); }, 140);
+      return;
+    }
+    if (S.plusHold) return;
+    const p = nearestPlus(plusPoints(S.doc, S.items), S.ptr);
+    if (!p) { if (S.plus) { S.plus = null; placePlus(); } return; }
+    if (!S.plus || S.plus.kind !== p.kind || S.plus.index !== p.index || S.plus.container !== p.container || S.plus.col !== p.col) {
+      S.plus = p;
+      const label = p.kind === 'section' ? 'Add a section here' : `Add a block ${placeWords(S.doc, p.container, p.col, p.index)}`;
+      const btn = plusEl().querySelector('.se-plus');
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    } else S.plus = { ...S.plus, y: p.y, x1: p.x1, x2: p.x2 };
+    placePlus();
+  }
+  function hidePlus() { S.plus = null; S.plusHold = false; placePlus(); }
+  function placePlus() {
+    const plusW = plusEl();
+    const p = S.plus;
+    const wrap = $b('[data-wrap]');
+    if (!plusW) return;
+    if (!p || !wrap) { plusW.hidden = true; return; }
+    const b = canvasBounds();
+    const y = wrap.offsetTop + p.y;
+    const x1 = Math.max(wrap.offsetLeft + p.x1, b.l);
+    const x2 = Math.min(wrap.offsetLeft + p.x2, b.r);
+    if (y < b.t + 4 || y > b.b - 4 || x2 - x1 < 60) { plusW.hidden = true; return; }
+    // Never on top of a toolbar (a section's sits on its top edge, right where the "+" between sections would be).
+    const cx = (x1 + x2) / 2;
+    for (const bar of $$('[data-fbar]', overlay)) {
+      if (bar.style.visibility !== 'visible') continue;
+      const l = bar.offsetLeft;
+      const t = bar.offsetTop;
+      if (cx + 20 > l && cx - 20 < l + bar.offsetWidth && y + 20 > t && y - 20 < t + bar.offsetHeight) { plusW.hidden = true; return; }
+    }
+    plusW.hidden = false;
+    plusW.dataset.kind = p.kind;
+    Object.assign(plusW.style, { left: `${Math.round(x1)}px`, width: `${Math.round(x2 - x1)}px`, top: `${Math.round(y)}px` });
+  }
+  function openPlus() {
+    const p = S.plus;
+    if (!p) return;
+    hidePlus();
+    if (p.kind === 'section') { addSectionGallery(p.index); return; }
+    S.insertAt = { container: p.container, col: p.col, index: p.index };
+    setDrawer('blocks');
+    drawBlocks();
+  }
+  plusEl().addEventListener('pointerenter', () => { S.plusHold = true; window.clearTimeout(S.plusTimer); });
+  plusEl().addEventListener('pointerleave', () => { S.plusHold = false; S.plusTimer = window.setTimeout(() => { if (!plusEl().contains(document.activeElement)) hidePlus(); }, 140); });
+  plusEl().addEventListener('focusout', () => { window.setTimeout(() => { if (!S.plusHold && !plusEl().contains(document.activeElement)) hidePlus(); }, 0); });
+
+  // ---------------------------------------------------------------- drag and drop (R5)
+  // The handle on a toolbar starts a drag. The editor decides everything from the rectangles the frame reports (drag.js): a
+  // thin accent line shows where it would land, or a reason it can't. Esc cancels, auto-scroll near the top and bottom edge,
+  // one undo step for the whole move. Alt+arrows and the Move buttons do the same thing without a pointer.
+  const dropLine = $b('[data-dropline]');
+  const ghost = $b('[data-ghost]');
+  overlay.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest?.('[data-act="drag-handle"]');
+    if (!h || e.button !== 0 || !S.selected || S.drag) return;
+    startDrag(e, h);
+  });
+  // The handle also takes the arrow keys, the way a sortable list's handle does.
+  overlay.addEventListener('keydown', (e) => {
+    const h = e.target.closest?.('[data-act="drag-handle"]');
+    if (h && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); move(e.key === 'ArrowUp' ? -1 : 1); }
+  });
+  function startDrag(e, handle) {
+    const a = at();
+    if (!a) return;
+    endEditing();
+    closePop();
+    hidePlus();
+    S.drag = { id: S.selected, handle, pid: e.pointerId, x0: e.clientX, y0: e.clientY, last: { x: e.clientX, y: e.clientY }, live: false, target: null, vy: 0, raf: 0, said: '' };
+    // The canvas is a frame from another origin, which takes over the mouse once the pointer is over it. A clear sheet laid over
+    // it for the length of the drag keeps every move and the release in the editor.
+    $b('[data-shield]').hidden = false;
+    try { handle.setPointerCapture(e.pointerId); } catch { /* a handle that can't capture still works while the pointer stays over it */ }
+    handle.addEventListener('pointermove', dragMove);
+    handle.addEventListener('pointerup', dragUp);
+    handle.addEventListener('pointercancel', cancelDrag);
+    handle.addEventListener('lostpointercapture', cancelDrag);
+    document.addEventListener('keydown', dragKey, true);
+  }
+  function dragMove(e) {
+    const D = S.drag;
+    if (!D || e.pointerId !== D.pid) return;
+    D.last = { x: e.clientX, y: e.clientY };
+    if (!D.live) {
+      if (Math.hypot(e.clientX - D.x0, e.clientY - D.y0) < 6) return; // a press that barely moved is a click
+      D.live = true;
+      $b('[data-ed]').classList.add('is-dragging');
+      send({ type: 'drag', on: true, id: D.id });
+      ghost.hidden = false;
+      announce(`Dragging ${nameOf(S.doc, D.id)}. Move over the page and let go to drop it. Escape cancels.`);
+    }
+    updateDrop();
+  }
+  // Where would it land now? Called on every pointer move and every time the frame reports new positions (it scrolls).
+  function updateDrop() {
+    const D = S.drag;
+    if (!D?.live) return;
+    const fr = frame.getBoundingClientRect();
+    const st = $b('[data-stage]').getBoundingClientRect();
+    const b = canvasBounds();
+    const sx = D.last.x - st.left;
+    const sy = D.last.y - st.top;
+    const over = sx >= b.l && sx <= b.r && sy >= b.t && sy <= b.b;
+    const py = D.last.y - fr.top;
+    D.target = over ? dropTarget(S.doc, D.id, S.items, { x: D.last.x - fr.left, y: py }) : null;
+    D.vy = over ? autoScroll(py, fr.height) : 0;
+    if (D.vy && !D.raf) D.raf = requestAnimationFrame(scrollTick);
+    const t = D.target;
+    const name = nameOf(S.doc, D.id);
+    const bad = !t || !t.ok;
+    ghost.textContent = !over ? `${name}: drop it on the page` : t && !t.ok ? t.why : name;
+    ghost.classList.toggle('no', bad);
+    ghost.style.left = `${Math.round(Math.max(8, Math.min(sx + 16, st.width - ghost.offsetWidth - 8)))}px`;
+    ghost.style.top = `${Math.round(Math.max(8, Math.min(sy + 16, st.height - ghost.offsetHeight - 8)))}px`;
+    const wrap = $b('[data-wrap]');
+    if (t) {
+      dropLine.hidden = false;
+      dropLine.classList.toggle('no', !t.ok);
+      dropLine.classList.toggle('same', t.ok && t.same);
+      Object.assign(dropLine.style, { left: `${Math.round(wrap.offsetLeft + t.line.x1)}px`, width: `${Math.max(24, Math.round(t.line.x2 - t.line.x1))}px`, top: `${Math.round(wrap.offsetTop + t.line.y)}px` });
+    } else dropLine.hidden = true;
+    const say = !over ? '' : t && !t.ok ? t.why : '';
+    if (say && say !== D.said) announce(say);
+    D.said = say;
+  }
+  function scrollTick() {
+    const D = S.drag;
+    if (!D || !D.vy) { if (D) D.raf = 0; return; }
+    send({ type: 'scroll', dy: D.vy });
+    D.raf = requestAnimationFrame(scrollTick);
+  }
+  function dragUp(e) {
+    const D = S.drag;
+    if (!D || e.pointerId !== D.pid) return;
+    const { id, live, target: t } = D;
+    const handle = D.handle;
+    endDrag();
+    if (!live) return; // a click on the handle
+    S.noHint = Date.now() + 400; // the click that follows a drag must not talk over what was just said
+    const name = nameOf(S.doc, id);
+    if (!t) { announce(`${name} was not moved. Drop it on the page.`); handle.focus({ preventScroll: true }); return; }
+    if (!t.ok) { toast(t.why, 'bad'); announce(`${name} was not moved. ${t.why}`); handle.focus({ preventScroll: true }); return; }
+    if (t.same) { announce(`${name} stays where it is.`); handle.focus({ preventScroll: true }); return; }
+    const kind = ops.locate(S.doc, id).kind;
+    const r = apply((d) => (kind === 'section' ? ops.moveSectionAt(d, id, t.index) : ops.moveBlockAt(d, id, t.container, t.col, t.index)));
+    if (r) announce(movedWords(S.doc, id));
+    handle.focus({ preventScroll: true });
+  }
+  function dragKey(e) {
+    if (e.key === 'Escape' && S.drag) { e.preventDefault(); e.stopPropagation(); cancelDrag(); }
+  }
+  function cancelDrag() {
+    const D = S.drag;
+    if (!D) return;
+    const was = D.live;
+    const h = D.handle;
+    endDrag();
+    if (was) { announce('Move cancelled. Nothing changed.'); h.focus({ preventScroll: true }); }
+  }
+  function endDrag() {
+    const D = S.drag;
+    if (!D) return;
+    S.drag = null;
+    if (D.raf) cancelAnimationFrame(D.raf);
+    D.handle.removeEventListener('pointermove', dragMove);
+    D.handle.removeEventListener('pointerup', dragUp);
+    D.handle.removeEventListener('pointercancel', cancelDrag);
+    D.handle.removeEventListener('lostpointercapture', cancelDrag);
+    try { D.handle.releasePointerCapture(D.pid); } catch { /* already let go */ }
+    document.removeEventListener('keydown', dragKey, true);
+    $b('[data-ed]').classList.remove('is-dragging');
+    $b('[data-shield]').hidden = true;
+    dropLine.hidden = true;
+    ghost.hidden = true;
+    send({ type: 'drag', on: false });
+  }
+
   // ---------------------------------------------------------------- drawing the rest
   function drawUndo() {
     $b('[data-act="undo"]').disabled = !hist.canUndo;
@@ -417,7 +777,7 @@ export default async function editor(el, pageId) {
   function select(id, { say = true } = {}) {
     const was = S.selected;
     S.selected = id && ops.locate(S.doc, id) ? id : null;
-    if (S.selected !== was) S.rect = null; // the frame sends the new item's place in a moment
+    if (S.selected !== was) { S.rect = null; S.insertAt = null; endEditing(); } // the frame sends the new item's place in a moment
     hist.breakRun();
     send({ type: 'select', id: S.selected });
     drawOutline();
@@ -429,15 +789,17 @@ export default async function editor(el, pageId) {
 
   // ---------------------------------------------------------------- making changes
   // op(doc) → { doc, id? } | null. `key` names a field being typed in (so a burst of typing is one undo step).
-  function apply(op, { key = null, say = '', then = null, redraw = true } = {}) {
+  // `typing`: the change is the person typing in the page itself, so the frame is left alone (it already shows it) and typing goes on.
+  function apply(op, { key = null, say = '', then = null, redraw = true, typing = false } = {}) {
     let r;
     try { r = op(S.doc); } catch (e) { if (e instanceof ops.OpError) { toast(e.message, 'bad'); return null; } throw e; }
     if (!r) return null;
+    if (!typing) endEditing();
     hist.record(S.doc, key);
     S.doc = r.doc;
     if (then) { const was = S.selected; S.selected = then(r); if (S.selected !== was) S.rect = null; }
     saver.change(S.doc);
-    drawFrame();
+    if (!typing) drawFrame();
     drawOutline();
     drawUndo();
     if (redraw) drawPanel();
@@ -451,6 +813,7 @@ export default async function editor(el, pageId) {
     if (!prev) return;
     S.undoToast?.remove(); // an undo has put back what the toast offered
     S.undoToast = null;
+    endEditing({ discard: true }); // what was typed in the last instant is the very thing being undone
     const had = new Set(ops.order(S.doc));
     S.doc = prev;
     if (S.selected && !ops.locate(S.doc, S.selected)) S.selected = null;
@@ -464,25 +827,25 @@ export default async function editor(el, pageId) {
   }
 
   const at = () => (S.selected ? ops.locate(S.doc, S.selected) : null);
-  const word = (a) => (a.kind === 'section' ? 'section' : 'block');
   function moveId(id, delta, { quiet = false } = {}) {
     const a = ops.locate(S.doc, id);
     if (!a) return;
-    const name = ops.describe(S.doc, id);
+    const name = nameOf(S.doc, id);
     const r = apply((d) => (a.kind === 'section' ? ops.moveSection(d, id, delta) : ops.moveBlock(d, id, delta)));
-    if (r) { const b = ops.locate(S.doc, id); announce(`${name} moved to position ${b.index + 1} of ${b.list.length}${a.kind === 'block' ? ` in section ${b.si + 1}` : ''}.`); } else if (!quiet) announce(`It is already ${delta < 0 ? 'first' : 'last'}.`);
+    if (r) announce(movedWords(S.doc, id)); else if (!quiet) announce(`${name} is already ${delta < 0 ? 'first' : 'last'}.`);
     return r;
   }
   const move = (delta) => { if (S.selected) moveId(S.selected, delta); };
   function duplicate() {
     const a = at();
     if (!a) return;
-    apply((d) => (a.kind === 'section' ? ops.duplicateSection(d, S.selected) : ops.duplicateBlock(d, S.selected)), { then: (r) => r.id, say: `${word(a)[0].toUpperCase()}${word(a).slice(1)} duplicated.` });
+    const name = nameOf(S.doc, S.selected);
+    apply((d) => (a.kind === 'section' ? ops.duplicateSection(d, S.selected) : ops.duplicateBlock(d, S.selected)), { then: (r) => r.id, say: `Duplicated ${name}. The copy is selected.` });
   }
   function remove() {
     const a = at();
-    if (!a || Date.now() - (S.removedAt || 0) < 400) return; // a held-down key removes one thing, not a row of them
-    const name = ops.describe(S.doc, S.selected);
+    if (!a || S.editing || Date.now() - (S.removedAt || 0) < 400) return; // a held-down key removes one thing, not a row of them; typing owns Delete
+    const name = nameOf(S.doc, S.selected);
     const before = S.doc;
     const r = apply((d) => (a.kind === 'section' ? ops.removeSection(d, S.selected) : ops.removeBlock(d, S.selected)), { then: () => null });
     if (r) {
@@ -506,14 +869,19 @@ export default async function editor(el, pageId) {
   }
   // The Sections gallery (gallery.js). Each choice goes in below the selected section (or at the end), is selected, and
   // the page scrolls to it; with "keep this open" ticked the next one goes in after that.
-  async function addSectionGallery() {
+  // `index`: a "+" between sections names the place; without one it goes below the selected section.
+  async function addSectionGallery(index = null) {
     closePop();
+    endEditing();
     if (S.drawer) setDrawer(null);
     if (S.panel) closePanel();
+    let place = Number.isInteger(index) ? index : null;
     await openGallery({
       church: String(state.settings?.church_name || ''),
       add: (id) => {
-        apply((d) => ops.addSection(d, afterSelected(), id), { then: (r) => r.id, say: 'Section added.' });
+        const r = apply((d) => ops.addSection(d, place ?? afterSelected(), id), { then: (x) => x.id });
+        place = null; // with "keep this open", the next one goes after this one
+        if (r) announce(`Added ${SECTION_TEMPLATES[id].label} as section ${ops.locate(S.doc, r.id).si + 1}.`);
         send({ type: 'select', id: S.selected });
       },
     });
@@ -544,17 +912,22 @@ export default async function editor(el, pageId) {
     if (!alive()) return;
     const name = k.key;
     const typing = !fromFrame && isEditing(document.activeElement);
+    if (name === 'Escape' && S.drag) { cancelDrag(); return true; }
     if (name === 'Escape') {
       // Inside the panel, Esc closes the panel (even from a field); elsewhere the innermost thing closes first: a pop-up, then the left drawer, then selection moves up a level.
       if (S.pop) { closePop({ back: true }); return true; }
-      if (document.activeElement?.closest?.('[data-overlay]')) { frame.focus(); return true; }
+      if (document.activeElement?.closest?.('[data-overlay]')) { frame.focus(); if (S.editing) send({ type: 'format', cmd: 'focus' }); return true; }
       if (S.panel && $b('[data-panelwrap]').contains(document.activeElement)) { closePanel({ back: true }); return true; }
       if (S.drawer && (fromFrame || !typing || $b('[data-drawer]').contains(document.activeElement))) { const inside = $b('[data-drawer]').contains(document.activeElement); setDrawer(null, { back: inside }); return true; }
     }
+    // Typing in the page owns these keys; the frame doesn't send them, and if one arrives it is ignored.
+    if (S.editing && fromFrame && (name === 'Delete' || name === 'Backspace' || name === 'Enter' || name === 'Escape')) return true;
     if (k.mod && name === '/') { showShortcuts(); return true; }
+    if (k.mod && (name === 'k' || name === 'K')) { if (S.editing?.rich) openLink(); return true; }
     if (name === 'F6') { cycleRegions(k.shift); return true; }
     if (k.mod && (name === 'z' || name === 'Z' || name === 'y' || name === 'Y')) { if (typing) return false; undo(k.shift || name === 'y' || name === 'Y'); return true; }
     if (typing) return false;
+    if (name === 'F2') { startTyping(); return true; }
     if (k.alt && (name === 'ArrowUp' || name === 'ArrowDown')) { move(name === 'ArrowUp' ? -1 : 1); return true; }
     if (k.mod && (name === 'd' || name === 'D')) { duplicate(); return true; }
     if (name === 'Delete' || (name === 'Backspace' && fromFrame)) {
@@ -594,9 +967,13 @@ export default async function editor(el, pageId) {
     }
     else if (m.type === 'rects') {
       // Numbers only, for ids that are on this page (rects.js); anything else is dropped.
-      const r = cleanRects(m, (id) => Boolean(ops.locate(S.doc, id)));
-      if (r) { S.view = r.view; S.rect = r.items.find((i) => i.id === S.selected) || null; placeBars(); }
+      const r = cleanRects(m, (id) => Boolean(ops.locate(S.doc, id)), MAX_ALL);
+      if (r) { S.view = r.view; S.items = r.items; S.rect = r.items.find((i) => i.id === S.selected && !Object.hasOwn(i, 'col')) || null; placeBars(); if (S.drag?.live) updateDrop(); }
     }
+    // Typing in place (text-msg.js checks every one of these; nothing here is ever HTML).
+    else if (m.type === 'edit') onFrameEdit(cleanEditMessage(m, (id) => ops.locate(S.doc, id)?.block || null));
+    else if (m.type === 'text') onFrameText(cleanTextMessage(m, (id) => ops.locate(S.doc, id)?.block || null));
+    else if (m.type === 'ptr') { const p = cleanPointer(m); if (p !== undefined) { S.ptr = p; showPlus(); } }
     else if (m.type === 'key' && typeof m.key === 'string' && KEY_NAMES.has(m.key)) handleKey({ key: m.key, alt: m.alt === true, mod: m.mod === true, shift: m.shift === true }, true);
   }, { signal: off.signal });
 
@@ -674,10 +1051,33 @@ export default async function editor(el, pageId) {
     up: () => move(-1), down: () => move(1), dup: duplicate,
     del: (b) => { remove(); if (b?.closest?.('[data-overlay]')) frame.focus(); },
     undo: () => undo(false), redo: () => undo(true),
-    'add-section': addSectionGallery,
-    'add-section-end': addSectionGallery,
+    'add-section': () => addSectionGallery(),
+    'add-section-end': () => addSectionGallery(),
     'pick-icon': (b) => { if (S.selected) apply((d) => ops.setProp(d, S.selected, 'name', b.dataset.value), { say: 'Symbol changed.' }); },
     'tb-edit': () => { closePop(); openPanel({ focus: true }); },
+    'tb-type': () => { closePop(); startTyping(); },
+    // The formatting bar. Each button asks the frame to do it; the frame answers with how things now stand, which is what is announced.
+    'fmt-bold': () => formatCmd('bold'),
+    'fmt-italic': () => formatCmd('italic'),
+    'fmt-ul': () => formatCmd('ul'),
+    'fmt-ol': () => formatCmd('ol'),
+    'fmt-link': () => openLink(),
+    'fmt-done': () => { endEditing(); frame.focus(); announce('Finished typing.'); },
+    'link-apply': () => applyLink(),
+    'link-remove': () => applyLink(''),
+    'link-cancel': () => closeLink(),
+    // The drag handle: a drag is handled on pointerdown; a plain press or key press just says how else to move it.
+    'drag-handle': () => { if (Date.now() >= (S.noHint || 0)) announce('To move this with the keyboard, press Alt and the up or down arrow. With a mouse or finger, drag this handle.'); },
+    // "+" beside the selection: the same gap as the "+" the pointer finds, for people who aren't using one.
+    'add-after': () => {
+      const a = at();
+      if (!a) return;
+      if (a.kind === 'section') { addSectionGallery(a.si + 1); return; }
+      S.insertAt = { container: a.parent ? a.parent.id : a.section.id, col: a.parent ? a.col : null, index: a.index + 1 };
+      setDrawer('blocks');
+      drawBlocks();
+    },
+    plus: () => openPlus(),
     'tb-style': (b) => { if (S.pop?.kind === 'style') closePop({ back: true }); else openStyle(b); },
     'tb-width': (b) => { if (S.pop?.kind === 'width') closePop({ back: true }); else openWidth(b); },
     'set-width': (b) => {
@@ -694,7 +1094,8 @@ export default async function editor(el, pageId) {
       const why = blockWhy(type);
       if (why) { announce(why); toast(why); return; }
       const t = blockTarget(type);
-      apply((d) => ops.addBlock(d, t.id, type, { col: t.col, index: t.index }), { then: (r) => r.id, say: `${BLOCKS[type].label} added.` });
+      S.insertAt = null; // the new block is selected, so the next one goes after it
+      apply((d) => ops.addBlock(d, t.id, type, { col: t.col, index: t.index }), { then: (r) => r.id, say: `Added ${BLOCKS[type].label} ${t.words}.` });
       send({ type: 'select', id: S.selected });
     },
     settings: async () => {

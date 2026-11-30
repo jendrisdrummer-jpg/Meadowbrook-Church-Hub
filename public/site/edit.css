@@ -26,3 +26,11 @@ body.editing.ptr [data-sid]:has(.is-selected):hover { box-shadow: none; }
 @media (max-width: 520px) { body.editing [data-sid].is-selected::before { top: auto; bottom: 8px; } }
 /* A Spacer is empty on the published page; in the editor it gets a faint tint and a label so it can be seen and picked. */
 body.editing .b-spacer { background: repeating-linear-gradient(135deg, rgba(26, 86, 196, 0.07) 0 6px, transparent 6px 12px); border-radius: 6px; }
+/* Typing in place (R5): the words being typed keep the block's one selected ring; the field itself gets no second outline. */
+body.editing [data-bid].is-selected [data-field] { cursor: text; }
+body.editing [data-typing] { outline: none; cursor: text; caret-color: currentColor; min-width: 1ch; }
+body.editing [data-typing] a { pointer-events: none; }
+/* A button's label, typed in place, stays one line. */
+body.editing .btn [data-typing] { white-space: nowrap; }
+/* The item being dragged fades; the editor draws the one accent line where it would land. */
+body.editing .is-dragging { opacity: 0.4; }

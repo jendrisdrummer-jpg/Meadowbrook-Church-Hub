@@ -166,18 +166,50 @@ export const sectionBar = () => html`<div class="se-fbar" role="toolbar" aria-la
   ${ibtn('dup', 'Duplicate this section', 'copy', 'Duplicate (Ctrl+D)')}
   ${ibtn('del', 'Delete this section', 'trash', 'Delete (Delete key)', 'danger')}
 </div>`;
-export const blockBar = () => html`<div class="se-fbar" role="toolbar" aria-label="Block tools" data-fbar="block">
-  ${tbtn('tb-edit', 'Edit', 'edit', 'Change this block (Enter)')}
+const grip = (what) => ibtn('drag-handle', `Drag to move this ${what}`, 'grip', 'Drag to move. Or use Alt+Up and Alt+Down.', 'se-grip', 'aria-describedby="se-grip-help"');
+// `typeable`: the block has words that can be typed on the page, so Edit starts typing there (Enter opens every choice).
+export const blockBar = (typeable = false) => html`<div class="se-fbar" role="toolbar" aria-label="Block tools" data-fbar="block">
+  ${grip('block')}
+  ${typeable ? tbtn('tb-type', 'Edit', 'edit', 'Type the words on the page (F2). Enter opens every choice.') : tbtn('tb-edit', 'Edit', 'edit', 'Change this block (Enter)')}
   ${tbtn('tb-style', 'Style', 'sliders', 'Size, alignment and look', 'aria-haspopup="true" aria-expanded="false"')}
   <span class="se-fsep" aria-hidden="true"></span>
+  ${ibtn('add-after', 'Add a block after this one', 'plus', 'Add a block after')}
   ${ibtn('dup', 'Duplicate this block', 'copy', 'Duplicate (Ctrl+D)')}
   ${ibtn('del', 'Delete this block', 'trash', 'Delete (Delete key)', 'danger')}
+  <span class="sr-only" id="se-grip-help">Drag with the mouse or a finger. With the keyboard, press Alt and the up or down arrow to move it.</span>
 </div>`;
-// The gutter pill: on the section's right edge, inside it. Width, then Move up and Move down (dragging comes with R5).
+// The gutter pill: on the section's right edge, inside it. Width, the drag handle, then Move up and Move down.
 export const gutterBar = () => html`<div class="se-gutter" role="toolbar" aria-label="Section layout" aria-orientation="vertical" data-fbar="gutter">
   ${ibtn('tb-width', 'Width of the section’s content', 'width', 'Width', '', 'aria-haspopup="true" aria-expanded="false"')}
+  ${grip('section')}
   ${ibtn('up', 'Move this section up', 'up', 'Move up (Alt+Up)')}
   ${ibtn('down', 'Move this section down', 'down', 'Move down (Alt+Down)')}
+  ${ibtn('add-after', 'Add a section below this one', 'plus', 'Add a section below')}
+  <span class="sr-only" id="se-grip-help">Drag with the mouse or a finger. With the keyboard, press Alt and the up or down arrow to move it.</span>
+</div>`;
+
+// The small bar for typing in a text block: it replaces the block's toolbar (one bar at a time, so nothing covers the words)
+// and sits above the block, left-aligned. Buttons are real buttons, so keyboard and screen reader people reach them with F6;
+// Ctrl+B, Ctrl+I and Ctrl+K do the same while typing. `f` is what the frame says is on at the caret.
+const fbtn = (act, label, ic, tip, on = false) => html`<button type="button" class="se-fb sq" data-act="${act}" aria-label="${label}" title="${tip}" aria-pressed="${String(on)}">${icon(ic)}</button>`;
+export const formatBar = (f = {}) => html`<div class="se-fbar" role="toolbar" aria-label="Text formatting" data-fbar="format">
+  ${fbtn('fmt-bold', 'Bold', 'bold', 'Bold (Ctrl+B)', f.b)}
+  ${fbtn('fmt-italic', 'Italic', 'italic', 'Italic (Ctrl+I)', f.i)}
+  ${fbtn('fmt-link', 'Link', 'link', 'Link the selected words (Ctrl+K)', f.link)}
+  <span class="se-fsep" aria-hidden="true"></span>
+  ${fbtn('fmt-ul', 'Bulleted list', 'listul', 'Bulleted list', f.ul)}
+  ${fbtn('fmt-ol', 'Numbered list', 'listol', 'Numbered list', f.ol)}
+  <span class="se-fsep" aria-hidden="true"></span>
+  ${tbtn('fmt-done', 'Done', 'check', 'Finish typing (Esc)')}
+</div>`;
+// The link box, in the same place as the formatting bar: type or paste an address; it is checked like every other link field.
+export const linkBar = (href = '') => html`<div class="se-fbar se-linkbar" role="group" aria-label="Link" data-fbar="link">
+  <label class="se-linkf"><span class="sr-only">Web address</span>
+    <input type="text" data-link-input value="${href}" placeholder="https://… or /kids" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" aria-describedby="se-link-err"></label>
+  <button type="button" class="se-fb" data-act="link-apply">Apply</button>
+  ${href ? html`<button type="button" class="se-fb" data-act="link-remove">Remove</button>` : ''}
+  <button type="button" class="se-fb sq" data-act="link-cancel" aria-label="Close the link box" title="Close (Esc)">${icon('x')}</button>
+  <p class="se-linkerr small" id="se-link-err" data-link-err role="alert" hidden>That address can’t be used. Use a page on this site (like /kids), a web address starting with https://, mailto:, tel:, or #a-section.</p>
 </div>`;
 
 export const WIDTH_NOTES = { narrow: 'A narrow column, easy to read', normal: 'The usual width', wide: 'More room for pictures and columns', full: 'Edge to edge' };
@@ -189,8 +221,10 @@ export const widthPop = (current) => html`<div class="se-pop-in" role="group" ar
 // ---------------------------------------------------------------- the shortcuts list (Ctrl+/)
 const SHORTCUTS = [
   ['Tab, Shift+Tab', 'Next or previous section or block on the page'],
-  ['Enter', 'Change the words of the selected item'],
-  ['Alt+↑, Alt+↓', 'Move it up or down'],
+  ['Enter', 'Open every choice for the selected item'],
+  ['F2', 'Type the words right on the page; Esc finishes'],
+  ['Ctrl+B, Ctrl+I, Ctrl+K', 'While typing: bold, italic, link'],
+  ['Alt+↑, Alt+↓', 'Move it up or down. Dragging is optional: Esc cancels a drag'],
   ['Ctrl+D', 'Duplicate it'],
   ['Delete', 'Remove it (Undo brings it back)'],
   ['Esc', 'Close a drawer, or select what the item sits in'],

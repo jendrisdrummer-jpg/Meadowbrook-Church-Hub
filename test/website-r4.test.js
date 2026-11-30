@@ -208,7 +208,7 @@ test('the frame’s rectangle message: numbers only, token on it, and the editor
   // The editor: token first, then the strict checks, then only ids on the page.
   const at = ed.indexOf("m.type === 'rects'");
   assert.ok(at > ed.indexOf('m.t !== token'), 'the token check comes first');
-  assert.match(ed, /cleanRects\(m, \(id\) => Boolean\(ops\.locate\(S\.doc, id\)\)\)/);
+  assert.match(ed, /cleanRects\(m, \(id\) => Boolean\(ops\.locate\(S\.doc, id\)\), MAX_ALL\)/);
   assert.match(ed, /e\.source !== frame\.contentWindow \|\| e\.origin !== 'null'/);
   assert.ok(!/\.innerHTML|insertAdjacentHTML|outerHTML|document\.write|\beval\(|new Function/.test(read('js/website/rects.js')));
   for (const f of ['js/website/gallery.js', 'js/website/settings.js', 'js/site/icons.js']) assert.ok(!/\.innerHTML|insertAdjacentHTML|outerHTML|document\.write|\beval\(|new Function/.test(read(f)), f);
@@ -322,15 +322,15 @@ test('editor source: toolbars are drawn once and moved, the panel no longer open
   const css = read('css/app.css');
   assert.ok(!/panelAuto|panelDismissed/.test(ed), 'selecting something does not throw a panel over the page and the toolbars');
   assert.match(ed, /if \(kind !== S\.barKind\)/, 'the buttons are only redrawn when the kind of selection changes');
-  assert.match(ed, /placeBar\(R, size, bounds, n\.dataset\.fbar\)/);
+  assert.match(ed, /placeBar\(R, size, bounds, k === 'link' \? 'format' : k === 'typeable' \? 'block' : k\)/);
   assert.match(ed, /if \(S\.drawer && left\.classList\.contains\('open'\)\) l = Math\.max\(l, left\.offsetWidth\)/, 'an open drawer is not drawn over');
   assert.match(ed, /if \(S\.panel\) r = Math\.min\(r, stage\.clientWidth - right\.offsetWidth\)/);
   assert.match(ed, /overlay\.contains\(active\) \? 4/, 'F6 reaches the item’s toolbar');
-  assert.match(ed, /closest\?\.\('\[data-overlay\]'\)\) \{ frame\.focus\(\); return true; \}/, 'Escape in a toolbar goes back to the page');
+  assert.match(ed, /closest\?\.\('\[data-overlay\]'\)\) \{ frame\.focus\(\); if \(S\.editing\)/, 'Escape in a toolbar goes back to the page');
   assert.match(ed, /'add-block-tile'/);
   assert.match(ed, /openGallery\(/);
   assert.match(ed, /openSettings\(\{ page, pages \}\)/);
-  assert.match(ed, /BLOCKS\[type\]\.label\} added/);
+  assert.match(ed, /Added \$\{BLOCKS\[type\]\.label\} \$\{t\.words\}/);
   // One selected state: the outline in the frame; the toolbars carry no "selected" look of their own.
   assert.ok(!/\.se-fbar[^{]*is-selected|\.se-fbar[^{]*aria-current/.test(css));
   // 44 px under touch; a visible focus ring; drawers and toolbars do not animate.
@@ -386,7 +386,7 @@ test('the server keeps a Spacer and an Icon, drops hostile values, and the edito
   const page = await fetch(`${base}/site-preview/blocks-page?edit=1`, { headers: { cookie: cookies.admin } }).then((r) => r.text());
   assert.match(page, /class="b b-spacer sz-l"/);
   assert.match(page, /<svg class="site-ic"/);
-  assert.equal((page.match(/<script/g) || []).length, 1, 'only the editor’s own script tag');
+  assert.equal((page.match(/<script/g) || []).length, 2, 'only the editor’s own two script tags');
   assert.ok(!/onerror=alert/.test(page.replace(/&lt;img[^]*?&gt;/g, '')), 'a caption is text');
   // who may: the same switch as the rest of the editor
   assert.equal((await api('vol', 'PUT', `/site/pages/${id}/draft`, { doc: draft, rev })).status, 403);

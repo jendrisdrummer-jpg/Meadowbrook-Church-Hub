@@ -565,7 +565,7 @@ async function main() {
             await page.keyboard.press('Alt+ArrowDown');
             await page.waitForTimeout(300);
             const live = (await page.textContent('[data-live]')) || '';
-            if (!/moved to position/.test(live)) problems.push(`moving with the keyboard said “${live}”`);
+            if (!/^Moved .* (above|below) /.test(live)) problems.push(`moving with the keyboard said “${live}”`);
             await page.keyboard.press('Delete');
             await page.keyboard.press('Delete'); // a second, quick Delete must not take the next thing with it
             await page.waitForTimeout(300);
@@ -620,6 +620,211 @@ async function main() {
             if ((await titleNow()) !== 'Home, edited') problems.push('Page settings did not save the title');
             await page.evaluate(async (id) => { await fetch(`/api/site/pages/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify({ title: 'Home' }) }); }, pageId);
             if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('the added section was not saved');
+            // R5: drag and drop, "+" points, typing in place. Each check puts the page back, so what follows still sees the same page.
+            {
+              const draftJson = () => page.evaluate(async (id) => JSON.stringify((await (await fetch(`/api/site/pages/${id}`)).json()).draft), pageId);
+              const labels = () => fr.locator('[data-sid]').evaluateAll((els) => els.map((e) => e.dataset.label));
+              const saved = () => page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('R5: the page did not say Saved'));
+              const live = async () => ((await page.textContent('[data-live]')) || '').trim();
+              const frameTop = async () => (await page.locator('[data-frame]').boundingBox()).y;
+              const barVisible = (kind) => page.waitForFunction((k) => [...document.querySelectorAll(`[data-fbar=${k}]`)].some((b) => getComputedStyle(b).visibility === 'visible'), kind, { timeout: 4000 }).catch(() => problems.push(`R5: no ${kind} toolbar appeared`));
+              await fr.locator('body').evaluate(() => window.scrollTo(0, 0));
+              await page.waitForTimeout(300);
+              // 1. A mouse drag moves a section, as one undo step, and survives a reload.
+              const before = await labels();
+              await fr.locator('[data-sid]').nth(1).click({ position: { x: 4, y: 4 } });
+              await barVisible('gutter');
+              const grip = await page.locator('.se-gutter [data-act=drag-handle]').boundingBox();
+              if (!grip || grip.width < 30) problems.push('R5: the section has no drag handle');
+              const top = await frameTop();
+              await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+              await page.mouse.down();
+              await page.mouse.move(grip.x - 40, grip.y - 30, { steps: 4 });
+              await page.mouse.move(viewport.width / 2, top + 100, { steps: 8 });
+              await page.waitForTimeout(300);
+              if (!(await page.locator('[data-dropline]').isVisible())) problems.push('R5: no drop line shows while dragging a section');
+              if (!/Sundays|Section|Big|Who|Visiting|Kids|Latest|This/.test((await page.textContent('[data-ghost]')) || '')) problems.push('R5: the dragged section has no name beside the pointer');
+              await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-drag.png') });
+              await page.mouse.up();
+              await page.waitForTimeout(500);
+              const moved = await labels();
+              if (moved[0] !== before[1] || moved.length !== before.length) problems.push(`R5: dragging section 2 to the top left the order as [${moved.join(' | ')}]`);
+              if (!/^Moved .* above /.test(await live())) problems.push(`R5: a drop said “${await live()}”`);
+              // One Ctrl+Z puts the whole move back; redo does it again; and it is saved, so it is still there after a reload.
+              await page.evaluate(() => document.querySelector('[data-frame]').focus());
+              await page.keyboard.press('Control+z');
+              await page.waitForTimeout(400);
+              if ((await labels()).join('|') !== before.join('|')) problems.push('R5: one Ctrl+Z did not undo the whole move');
+              await page.keyboard.press('Control+Shift+z');
+              await page.waitForTimeout(400);
+              if ((await labels())[0] !== before[1]) problems.push('R5: redo did not do the move again');
+              await saved();
+              await page.reload();
+              await page.waitForSelector('.site-ed .se-bar');
+              await fr.locator('[data-sid]').first().waitFor();
+              await page.waitForTimeout(500);
+              if ((await labels())[0] !== before[1]) problems.push('R5: a dragged section was not where it was dropped after a reload');
+              // The keyboard way to put it back announces the result, in words.
+              await fr.locator('[data-sid]').first().click({ position: { x: 4, y: 4 } });
+              await barVisible('gutter');
+              await page.keyboard.press('Alt+ArrowDown');
+              await page.waitForTimeout(400);
+              if (!/^Moved .* above /.test(await live()) && !/^Moved .* below /.test(await live())) problems.push(`R5: Alt+Down said “${await live()}”`);
+              if ((await labels()).join('|') !== before.join('|')) problems.push('R5: Alt+Down did not put the section back');
+              // 2. Esc cancels a drag, and nothing changes.
+              const still = await draftJson();
+              await fr.locator('[data-sid]').nth(1).click({ position: { x: 4, y: 4 } });
+              await barVisible('gutter');
+              const g2 = await page.locator('.se-gutter [data-act=drag-handle]').boundingBox();
+              await page.mouse.move(g2.x + g2.width / 2, g2.y + g2.height / 2);
+              await page.mouse.down();
+              await page.mouse.move(g2.x - 40, g2.y - 30, { steps: 4 });
+              await page.mouse.move(viewport.width / 2, top + 100, { steps: 6 });
+              await page.keyboard.press('Escape');
+              await page.mouse.up();
+              await page.waitForTimeout(400);
+              if (!/Move cancelled/.test(await live())) problems.push(`R5: Esc in a drag said “${await live()}”`);
+              if ((await page.locator('[data-dropline]').isVisible()) || (await page.locator('[data-ghost]').isVisible())) problems.push('R5: the drop line or the name tag stayed after Esc');
+              if ((await draftJson()) !== still || (await labels()).join('|') !== before.join('|')) problems.push('R5: Esc did not leave the page exactly as it was');
+              // 3. A refused drop: Columns can’t go inside columns. It says why and changes nothing.
+              const cols = fr.locator('.b-columns').first();
+              await cols.scrollIntoViewIfNeeded();
+              await page.waitForTimeout(300);
+              const cb = await cols.boundingBox();
+              await page.mouse.click(cb.x + 6, cb.y + cb.height - 6); // the columns block's own corner, outside both columns
+              await barVisible('block');
+              const g3 = await page.locator('.se-fbar[data-fbar=block] [data-act=drag-handle]').boundingBox();
+              const col1 = await cols.locator('.col').first().boundingBox();
+              await saved();
+              const colBeforeDrop = await draftJson();
+              await page.mouse.move(g3.x + g3.width / 2, g3.y + g3.height / 2);
+              await page.mouse.down();
+              await page.mouse.move(g3.x + 20, g3.y + 30, { steps: 4 });
+              await page.mouse.move(col1.x + col1.width / 2, col1.y + col1.height / 2, { steps: 8 });
+              await page.waitForTimeout(300);
+              if (!/Columns can’t go inside columns/.test((await page.textContent('[data-ghost]')) || '')) problems.push(`R5: a refused drop does not say why (“${(await page.textContent('[data-ghost]')) || ''}”)`);
+              await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-refused-drop.png') });
+              await page.mouse.up();
+              await page.waitForTimeout(500);
+              if (!/Columns can’t go inside columns/.test(await live())) problems.push(`R5: the refused drop was announced as “${await live()}”`);
+              if ((await draftJson()) !== colBeforeDrop) problems.push('R5: a refused drop changed the page');
+              // 4. "+" between blocks opens the Blocks drawer aimed at that gap; "+" between sections opens the gallery there.
+              await fr.locator('body').evaluate(() => window.scrollTo(0, 0));
+              await page.waitForTimeout(300);
+              await page.mouse.click(viewport.width - 4, top + 4); // nothing selected, nothing in the way
+              const tx = await fr.locator('.b-text').first().boundingBox();
+              const bt = await fr.locator('.b-button').first().boundingBox();
+              await page.mouse.move(tx.x + 40, tx.y + 10);
+              await page.mouse.move(tx.x + 40, Math.round((tx.y + tx.height + bt.y) / 2), { steps: 6 });
+              await page.waitForSelector('.se-plus', { state: 'visible', timeout: 3000 }).catch(() => problems.push('R5: no “+” appeared between two blocks'));
+              await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-plus.png') });
+              await page.click('.se-plus', { timeout: 3000 }).catch(() => {});
+              await page.waitForSelector('.se-drawer.left.open .se-tile', { timeout: 3000 }).catch(() => problems.push('R5: “+” between blocks did not open the Blocks drawer'));
+              const where = (await page.textContent('[data-block-where]').catch(() => '')) || '';
+              if (!/between Text and Button/.test(where)) problems.push(`R5: the Blocks drawer says “${where}” for a gap between a text and a button`);
+              const sp = await fr.locator('.b-spacer').count();
+              await page.click('[data-act=add-block-tile][data-type=spacer]');
+              await page.waitForTimeout(400);
+              const heroKinds = await fr.locator('[data-sid]').first().locator('.b').evaluateAll((els) => els.map((e) => e.className.split(' ')[1]));
+              if ((await fr.locator('.b-spacer').count()) !== sp + 1 || heroKinds[heroKinds.indexOf('b-text') + 1] !== 'b-spacer') problems.push(`R5: a block added from “+” did not land in its gap (${heroKinds.join(', ')})`);
+              if (!/^Added Spacer between Text and Button/.test(await live())) problems.push(`R5: adding from “+” said “${await live()}”`);
+              await page.keyboard.press('Control+z');
+              await page.click('[data-act=close-drawer]');
+              await page.waitForTimeout(300);
+              const sb = await fr.locator('[data-sid]').nth(1).boundingBox();
+              await page.mouse.move(viewport.width / 2, sb.y - 30);
+              await page.mouse.move(viewport.width / 2, sb.y + 3, { steps: 6 });
+              await page.waitForSelector('.se-plusw[data-kind=section] .se-plus', { state: 'visible', timeout: 3000 }).catch(() => problems.push('R5: no “+” appeared between two sections'));
+              await page.click('.se-plus', { timeout: 3000 }).catch(() => {});
+              await page.waitForSelector('dialog.se-gallery[open] [data-tpl="invitation"]', { timeout: 3000 }).catch(() => problems.push('R5: “+” between sections did not open the Sections gallery'));
+              const n0 = (await labels()).length;
+              await page.click('dialog[open] [data-tpl="invitation"]');
+              await page.waitForTimeout(500);
+              const after = await labels();
+              if (after.length !== n0 + 1 || after[1] === before[1] && after[2] !== before[1]) problems.push(`R5: a section added from “+” did not go between sections 1 and 2 (${after.join(' | ')})`);
+              await page.keyboard.press('Escape'); // the gallery (still open: it closes on Done, or Escape)
+              await page.waitForTimeout(200);
+              if (await page.locator('dialog.se-gallery[open]').count()) await page.click('dialog.se-gallery [data-close]:not(.icon-btn)').catch(() => {});
+              await page.evaluate(() => document.querySelector('[data-frame]').focus());
+              await page.keyboard.press('Control+z');
+              await page.waitForTimeout(400);
+              if ((await labels()).length !== n0) problems.push('R5: Ctrl+Z did not take back the section added from “+”');
+              // 5. Typing in place: words, a bold word, a paste of HTML; one Esc finishes; it saves and survives a reload.
+              const body = fr.locator('.b-text').first();
+              await body.scrollIntoViewIfNeeded();
+              await body.click();
+              await page.waitForTimeout(300);
+              await body.click(); // the second click types in place
+              await page.waitForSelector('[data-fbar=format]', { state: 'visible', timeout: 3000 }).catch(() => problems.push('R5: a second click on a text block did not bring up the formatting bar'));
+              if (!(await fr.locator('[data-typing]').count())) problems.push('R5: a second click did not start typing in place');
+              await page.keyboard.press('Control+a');
+              await page.keyboard.type('Plain words and brave words');
+              await page.keyboard.press('Home');
+              for (let i = 0; i < 16; i++) await page.keyboard.press('ArrowRight');
+              await page.keyboard.press('Shift+ArrowRight');
+              for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+              await page.click('[data-act=fmt-bold]');
+              await page.waitForTimeout(300);
+              if ((await page.getAttribute('[data-act=fmt-bold]', 'aria-pressed')) !== 'true') problems.push('R5: Bold does not show as on over a bold word');
+              if (!/Bold on/.test(await live())) problems.push(`R5: making a word bold said “${await live()}”`);
+              await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-typing.png') });
+              // Pasting HTML gives plain words.
+              await page.keyboard.press('End');
+              await fr.locator('[data-typing]').evaluate((el) => {
+                const dt = new DataTransfer();
+                dt.setData('text/html', '<b>HEAVY</b><img src=x onerror=alert(1)><script>alert(2)<\/script>');
+                dt.setData('text/plain', ' pasted <b>words</b>');
+                el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+              });
+              await page.waitForTimeout(400);
+              const typed = await fr.locator('[data-typing]').innerHTML();
+              if (/HEAVY|<img|<script/.test(typed) || !/pasted &lt;b&gt;words&lt;\/b&gt;/.test(typed)) problems.push(`R5: pasting HTML did not give plain words (${typed.slice(0, 160)})`);
+              // A link on the word: the link box checks the address like every other link field.
+              await page.keyboard.press('Home');
+              await page.keyboard.press('Shift+ArrowRight');
+              await page.keyboard.press('Shift+ArrowRight');
+              await page.keyboard.press('Shift+ArrowRight');
+              await page.click('[data-act=fmt-link]');
+              await page.waitForSelector('[data-link-input]', { state: 'visible', timeout: 3000 }).catch(() => problems.push('R5: Link did not open the link box'));
+              await page.fill('[data-link-input]', 'javascript:alert(1)');
+              await page.keyboard.press('Enter');
+              if (!(await page.locator('[data-link-err]').isVisible())) problems.push('R5: a javascript: link was not refused in the link box');
+              await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-link.png') });
+              await page.fill('[data-link-input]', 'example.org/visit');
+              await page.keyboard.press('Enter');
+              await page.waitForTimeout(400);
+              if (!(await fr.locator('[data-typing] a[href="https://example.org/visit"]').count())) problems.push('R5: a good address did not become a link');
+              await page.keyboard.press('Escape');
+              await page.waitForTimeout(500);
+              if (await fr.locator('[data-typing]').count()) problems.push('R5: Esc did not finish typing');
+              if (!/Finished typing/.test(await live())) problems.push(`R5: finishing typing said “${await live()}”`);
+              await saved();
+              const st = await page.evaluate(async (id) => (await (await fetch(`/api/site/pages/${id}`)).json()).draft.sections[0].blocks.find((b) => b.type === 'text').props.body, pageId);
+              const runs = st[0].runs;
+              if (!runs.some((r) => r.b && r.t === 'brave') && !runs.some((r) => r.b)) problems.push(`R5: the bold word was not saved (${JSON.stringify(runs).slice(0, 200)})`);
+              if (!runs.some((r) => r.href === 'https://example.org/visit')) problems.push('R5: the link was not saved');
+              if (JSON.stringify(runs).includes('HEAVY') || JSON.stringify(runs).includes('<img')) problems.push('R5: pasted markup was saved');
+              await page.reload();
+              await page.waitForSelector('.site-ed .se-bar');
+              await fr.locator('.b-text strong').first().waitFor({ timeout: 4000 }).catch(() => problems.push('R5: the bold word did not survive a reload'));
+              if (!(await fr.locator('.b-text a[href="https://example.org/visit"]').count())) problems.push('R5: the link did not survive a reload');
+              // F2 types in place from the keyboard; Esc finishes; Delete while typing never removes the block.
+              await fr.locator('.b-heading').first().click();
+              await page.waitForTimeout(300);
+              await page.keyboard.press('F2');
+              await page.waitForTimeout(300);
+              if (!(await fr.locator('[data-typing]').count())) problems.push('R5: F2 did not start typing in place');
+              const blocksBefore = await fr.locator('.b').count();
+              await page.keyboard.press('End');
+              await page.keyboard.press('Backspace');
+              await page.keyboard.press('Delete');
+              await page.waitForTimeout(400);
+              if ((await fr.locator('.b').count()) !== blocksBefore) problems.push('R5: Delete or Backspace while typing removed a block');
+              await page.keyboard.press('Escape');
+              await page.waitForTimeout(300);
+              await page.keyboard.press('Control+z');
+              await page.waitForTimeout(300);
+            }
             // A window the width of a tablet: the rail narrows, Desktop is offered no more, the page shows as Tablet.
             await page.setViewportSize({ width: 900, height: 800 });
             await page.waitForTimeout(400);
