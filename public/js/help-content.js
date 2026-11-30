@@ -65,7 +65,7 @@ const SECTIONS = [
       html`Short on time? Under a team, tap ${b('Fill open spots')} to add available people fairly (one team at a time). Look the names over and change any you don’t want (tap the ✕ beside a name).`,
       html`People you add show a ${b('Not asked yet')} label. When you’re happy, tap ${b('Send requests')}, check the list, then tap ${b('Send to')} the people shown.`,
     ],
-    note: 'To plan a whole month, open Volunteer schedule in the menu and pick a team and use Fill the month there. Both fill one team at a time.',
+    note: 'To plan a whole month, open Volunteer schedule (under Sundays) in the menu and pick a team and use Fill the month there. Both fill one team at a time.',
   },
   {
     id: 'remind', title: 'Remind people who haven’t replied', min: 'leader',
@@ -119,7 +119,7 @@ const SECTIONS = [
     get intro() { return `For the ${G.many} team. You can set up and look after ${lc(G.many)} at your campuses, and nothing else in the Hub.`; },
     get hub() {
       return [
-        html`Open ${b(G.many)} from the menu (in ${b('More')} on a phone). You see every ${lc(G.one)} at your campuses. ${b('Archived')} shows the ones put away.`,
+        html`Open ${b(G.many)} under ${b('People')} in the menu (in ${b('More')} on a phone). You see every ${lc(G.one)} at your campuses. ${b('Archived')} shows the ones put away.`,
         html`Tap ${b(`New ${lc(G.one)}`)}, give it a name and a campus, then tap ${b('Save')}. It gets its own chat for its members.`,
         html`Open it and tap the box that says ${b('Add someone: type a name')}. Type two letters or more, then tap the right person. Only adults can be added.`,
         html`To choose who leads it, tap ${b('Make leader')} next to their name. ${b('Remove as leader')} takes it back.`,
@@ -151,7 +151,7 @@ const SECTIONS = [
     id: 'attendance', title: 'Take attendance', min: 'leader', flag: 'attendance',
     intro: 'Mark who is here and enter headcounts on your phone, in the room. Everything saves as you tap, so there’s no Save button.',
     hub: [
-      html`Open ${b('Attendance')} (in ${b('More')} on a phone). Leaders and staff then tap ${b('Take attendance')}.`,
+      html`Open ${b('Attendance')} (under ${b('Sundays')}; in ${b('More')} on a phone). Leaders and staff then tap ${b('Take attendance')}.`,
       html`Today’s services are at the top. Each shows its campus in bold, and the service closest to the time now has a ${b('Now')} label. Tap the right one.`,
       html`Tap each person you see. A tick appears and the count at the top goes up. Tap again to undo. ${b('Mark family')} ticks a whole family at once.`,
       html`Someone new? Tap ${b('New guest')}, type their name, then tap ${b('Add and mark here')}. They show a ${b('New')} label on the list.`,
@@ -164,7 +164,7 @@ const SECTIONS = [
     id: 'connect', title: 'Follow up with a guest', min: 'leader',
     intro: 'When a guest fills in the connect card in the church app, it lands here so no one is missed.',
     hub: [
-      html`Open ${b('Connect cards')} from the menu. A number beside it shows how many are waiting.`,
+      html`Open ${b('Connect cards')} under ${b('People')} in the menu. A number beside it shows how many are waiting.`,
       html`Cards under ${b('To follow up')} show their name, contact details and anything they wrote. ${b('First time')} marks a first visit.`,
       html`Tap ${b('Add to People')} to make a record for them. If they may already be in People, tap ${b('Already in People…')} and choose them.`,
       html`Call, text or email them, then tap ${b('Followed up')}. It moves to the ${b('Followed up')} tab.`,
@@ -176,7 +176,7 @@ const SECTIONS = [
     id: 'studies', title: 'Look after Bible studies', min: 'staff', flag: 'studies',
     intro: 'For the Bible studies coordinator. Studies are personal, so only the coordinator, the teacher and church staff can see who is studying.',
     hub: [
-      html`Open ${b('Bible studies')} from the menu (in ${b('More')} on a phone).`,
+      html`Open ${b('Bible studies')} under ${b('Grow')} in the menu (in ${b('More')} on a phone).`,
       html`Tap ${b('New study')}. Add at least one teacher and one student, and a material if you know it. Tap ${b('Start')} when you’re ready.`,
       html`Someone asked for a study? They appear on ${b('Waiting')}. Tap ${b('Start a study')}, or ${b('Add to an existing study')}.`,
       html`Tap a study on ${b('Studies')} to edit details, ${b('Pause')} it, or tap ${b('Finish the study')} when it’s done.`,
@@ -190,7 +190,7 @@ const SECTIONS = [
     hub: [
       html`Staff and admins can use it. Team leaders can use it once the church office has given them access.`,
       html`If you need to use it, ask the church office to give your account access.`,
-      html`It’s ${b('Kids Check-in')} in the menu. Without access, it tells you to ask the office.`,
+      html`It’s ${b('Kids Check-in')} under ${b('Sundays')} in the menu. Without access, it tells you to ask the office.`,
     ],
   },
   {
@@ -217,7 +217,7 @@ function courseSections() {
       id: 'courses', title: `Run ${aCourse()}`, min: 'staff', flag: 'courses',
       intro: `For staff, for anyone an admin gave the ${courseLc()} managers switch, and for anyone named as a manager of one ${courseLc()}. A ${courseLc()} is a list of steps: a session you attend, a video, a quiz.`,
       hub: [
-        html`Open ${b(courses())} from the menu (in ${b('More')} on a phone).`,
+        html`Open ${b(courses())} under ${b('Grow')} in the menu (in ${b('More')} on a phone).`,
         html`Staff and ${courseLc()} managers (the switch): tap ${b(`New ${courseLc()}`)}, name it, then open the ${b('Steps')} tab and add sessions, videos and quizzes. Add the make-up recording and test to a session so anyone who misses it can catch up.`,
         html`Staff and ${courseLc()} managers: on the ${b('People')} tab, tap ${b('Add a person')} (search by name). On ${b('Managers')}, name a helper who should take attendance for just this ${courseLc()}. They see only their own ${coursesLc()}.`,
         html`At a session, open the ${b('Roster')} tab and tap the session under ${b('Take attendance')}. Tap ${b('Here')} or ${b('Absent')} for each person (or ${b('Mark everyone here')}), then tap ${b('Save attendance')}.`,

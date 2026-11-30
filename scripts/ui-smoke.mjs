@@ -46,25 +46,47 @@ const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/ta
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
   ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church'], ['siteeditor', 'siteeditor@meadowbrook.church']];
-// The sidebar each role should see, in order (the demo admin has the announce flag). Rules: min role per item, Giving needs the Finance flag, Announcements the announce flag.
+// The sidebar each role should see. The sidebar has four direct links, then areas that open their own sub-menu
+// (one visible item makes an area a plain link; none hides it). Rules: min role per item, Giving needs the Finance
+// flag, Announcements the announce flag. Each role lists the pages it can open; AREAS puts them in menu order.
 const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
 // The run sets the church's own word for small groups (Settings → Church), so every screen shows it.
 const GROUPS = 'Life groups';
-const NAV_WANT = {
-  volunteer: [...EVERYDAY, GROUPS, 'Services'],
-  finance: [...EVERYDAY, GROUPS, 'Services', 'Giving'],
+const AREAS = [
+  ['people', 'People', ['People', 'Teams', GROUPS, 'Connect cards']],
+  ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids Check-in', 'Check-in iPads']],
+  ['grow', 'Grow', ['Courses', 'Bible studies']],
+  ['outreach', 'Outreach', ['Events', 'Announcements', 'Forms']],
+  ['online', 'Online', ['Media', 'App', 'Website']],
+  ['giving', 'Giving', ['Giving']],
+];
+const NAV_PAGES = {
+  volunteer: [GROUPS, 'Services'],
+  finance: [GROUPS, 'Services', 'Giving'],
   // A volunteer-level account with the Bible studies coordinator switch: the page, and nothing else extra.
-  coordinator: [...EVERYDAY, GROUPS, 'Bible studies', 'Services'],
+  coordinator: [GROUPS, 'Bible studies', 'Services'],
   // A volunteer-level account with the Course managers switch (North only; created by the demo seed): the Courses page, and nothing else extra.
-  coursemgr: [...EVERYDAY, GROUPS, 'Courses', 'Services'],
+  coursemgr: [GROUPS, 'Courses', 'Services'],
   // A volunteer-level account with the small groups team switch: the groups page, and nothing else extra.
-  groupsteam: [...EVERYDAY, GROUPS, 'Services'],
+  groupsteam: [GROUPS, 'Services'],
   // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
-  siteeditor: [...EVERYDAY, GROUPS, 'Services', 'Website'],
-  leader: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
-  staff: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
-  admin: [...EVERYDAY, 'People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Website', 'Kids Check-in', 'Check-in iPads'],
+  siteeditor: [GROUPS, 'Services', 'Website'],
+  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
+  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
+  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids Check-in', 'Check-in iPads'],
 };
+// What the top level should list for a role, and what each area with two or more pages should open to.
+function navWant(who) {
+  const pages = NAV_PAGES[who];
+  const top = [...EVERYDAY];
+  const opens = [];
+  for (const [key, name, items] of AREAS) {
+    const mine = items.filter((i) => pages.includes(i));
+    if (mine.length === 1) top.push(mine[0]);
+    else if (mine.length > 1) { top.push(name); opens.push({ key, name, items: mine }); }
+  }
+  return { top, opens };
+}
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
 
@@ -174,8 +196,45 @@ async function main() {
           await page.waitForSelector('[data-nav] a');
           const seen = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
           const links = await page.$$eval('[data-side-links] a', (as) => as.map((a) => a.textContent.trim()));
-          const want = NAV_WANT[who];
-          if (seen.join('|') !== want.join('|')) problems.push(`menu shows [${seen.join(', ')}] but should show [${want.join(', ')}]`);
+          const { top, opens } = navWant(who);
+          if (seen.join('|') !== top.join('|')) problems.push(`top menu shows [${seen.join(', ')}] but should show [${top.join(', ')}]`);
+          // Each area with two or more pages: click it, see its sub-menu, go back without the page changing.
+          for (const area of opens) {
+            await page.goto(`${base}/#/`);
+            await page.waitForSelector('[data-nav] [data-area]');
+            await page.click(`[data-nav] [data-area="${area.key}"]`);
+            await page.waitForSelector('[data-nav-title]');
+            const heading = await page.locator('[data-nav-title]').textContent();
+            const inside = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            if (heading.trim() !== area.name) problems.push(`${area.name}: sub-menu heading is "${heading.trim()}"`);
+            if (inside.join('|') !== area.items.join('|')) problems.push(`${area.name} shows [${inside.join(', ')}] but should show [${area.items.join(', ')}]`);
+            const back = page.locator('[data-nav] [data-back]');
+            if ((await back.getAttribute('aria-label')) !== 'Back to the main menu') problems.push(`${area.name}: back control has no "Back to the main menu" label`);
+            // Clicking an area also opened its first page.
+            await page.waitForSelector('[data-nav] a[aria-current="page"]', { timeout: 4000 }).catch(() => problems.push(`${area.name}: its first page did not open with the area (nothing marked current)`));
+            const hashBefore = await page.evaluate(() => location.hash);
+            await back.click();
+            if ((await page.evaluate(() => location.hash)) !== hashBefore) problems.push(`${area.name}: Back changed the page`);
+            const afterBack = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            if (afterBack.join('|') !== top.join('|')) problems.push(`Back from ${area.name} did not return to the top menu`);
+            if (!(await page.evaluate((k) => document.activeElement?.dataset.area === k, area.key))) problems.push(`${area.name}: after Back, focus did not return to the area entry`);
+          }
+          // A reload on a deep link lands inside the area that owns it.
+          const deep = opens.find((o) => o.items.includes('Songs')) || opens[0];
+          if (deep) {
+            const path = deep.items.includes('Songs') ? '/songs' : { People: '/people', Services: '/services', Courses: '/classes', 'Bible studies': '/studies', Events: '/events', Media: '/media' }[deep.items[0]];
+            if (path) {
+              await page.goto(`${base}/#${path}`);
+              await page.reload();
+              await page.waitForSelector('[data-nav-title]', { timeout: 4000 }).catch(() => problems.push(`reloading ${path} did not open the ${deep.name} sub-menu`));
+              if ((await page.locator('[data-nav-title]').textContent().catch(() => '')).trim() !== deep.name) problems.push(`reloading ${path} landed in the wrong menu`);
+              // Moving to a page outside any area (Home) goes back to the top level by itself.
+              await page.locator('[data-nav] [data-back]').click();
+              await page.locator('[data-nav] a[data-path="/"]').click();
+              await page.waitForSelector('[data-nav] [data-area], [data-nav] a[data-path="/tasks"]');
+              if (await page.locator('[data-nav-title]').count()) problems.push('still inside an area after going Home');
+            }
+          }
           const wantLinks = who === 'admin' ? 'Settings|Help|Feedback' : 'Help|Feedback';
           if (links.join('|') !== wantLinks) problems.push(`links beside the name: saw [${links.join(', ')}], want [${wantLinks}]`);
           if (!(await page.locator('.side [data-campus]').count()) || (await page.locator('.side [data-nav]').evaluate((n) => n.previousElementSibling?.matches('.side-campus')) !== true)) problems.push('campus picker is not at the top of the sidebar');
