@@ -145,7 +145,7 @@ export default async function studies(el) {
   async function sessions(panel) {
     const [rows, settings] = await Promise.all([get('/studies/sessions?limit=50'), get('/studies/settings')]);
     const quiet = numbers.quiet_teachers;
-    const readOnly = settings.can_change === false; // coordinators, staff and admins may change it; anyone else just sees it
+    const readOnly = settings.can_change === false; // the coordinator or an all-campus admin may change it; staff without the switch just see it
     mount(panel, html`${quiet.length ? html`<div class="card" style="margin-bottom:14px"><div class="card-head"><h2>Haven’t logged in ${numbers.quiet_days / 7} weeks</h2><span class="pill warn">${quiet.length}</span></div>
         <table class="list pair"><tbody>${quiet.map((t) => html`<tr><td><b>${who(t)}</b>${t.has_account ? '' : html` <span class="pill">No account yet</span>`}</td>
           <td class="muted small">${t.last_session_on ? `Last session ${fmtDate(t.last_session_on)}` : 'Nothing logged yet'}</td></tr>`)}</tbody></table>

@@ -108,7 +108,7 @@ test('settings: coordinators choose a chat from their team and group chats; turn
   // Coordinators (not just admins) can read and change it once it is set up.
   assert.equal((await api('coord', 'GET', '/studies/settings')).data.chat_id, chatId);
   assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: false })).status, 200);
-  assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: true })).status, 200);
+  assert.equal((await api('admin', 'PUT', '/studies/settings', { post_to_chat: true })).status, 200);
   // Posting needs a chat: it cannot be left on with none.
   assert.equal((await api('admin', 'PUT', '/studies/settings', { chat_id: null })).status, 400);
 });
@@ -300,15 +300,15 @@ test('who may change the chat setting: the coordinator switch or an admin; staff
   };
   lead('studylead', team('Bible study'), 'leader', null, 1);          // leads the Bible study team, has the switch
   lead('musiclead', team('Worship band'), 'leader', null, 0);         // leads another team
-  lead('northadmin', team('Ushers'), 'admin', '[1]', 0);              // campus-limited admin
+  lead('northadmin', team('Ushers'), 'admin', '[1]', 0);              // campus-limited admin: not allowed
   lead('staffplain', team('Office'), 'staff', null, 0);               // staff without the coordinator switch
   lead('staffcoord', team('Welcome'), 'staff', null, 1);              // staff who is also the coordinator
   const before = getSetting(db, 'study_chat_post', true);
   const set = (who, v, hdr = true) => fetch(`${base}/api/studies/settings`, { method: 'PUT', headers: { 'content-type': 'application/json', ...(hdr ? { 'x-mb': '1' } : {}), cookie: cookies[who] }, body: JSON.stringify({ post_to_chat: v }) });
   // Cannot: another team's leader, a teacher, a plain member (and nothing changes).
-  for (const who of ['musiclead', 'sarah', 'vol', 'staffplain']) {
+  for (const who of ['musiclead', 'sarah', 'vol', 'staffplain', 'northadmin']) {
     assert.equal((await set(who, !before)).status, 403, who);
-    if (who !== 'staffplain') assert.equal((await api(who, 'GET', '/studies/settings')).status, 403, who);
+    if (!['staffplain', 'northadmin'].includes(who)) assert.equal((await api(who, 'GET', '/studies/settings')).status, 403, who);
   }
   // Staff can open the page and read the setting, but are told they can't change it.
   const sg = await api('staffplain', 'GET', '/studies/settings');
@@ -318,15 +318,15 @@ test('who may change the chat setting: the coordinator switch or an admin; staff
   // x-mb is still required.
   assert.equal((await set('studylead', !before, false)).status, 403);
   assert.equal(getSetting(db, 'study_chat_post', true), before);
-  // Can: the Bible study team leader, a campus-limited coordinator, staff who hold the switch, any admin.
+  // Can: the Bible study team leader, a campus-limited coordinator, staff who hold the switch, an all-campus admin.
   const audited = audits('study.settings').length;
   assert.equal((await api('studylead', 'GET', '/studies/settings')).data.can_change, true);
-  for (const who of ['studylead', 'northcoord', 'northadmin', 'admin', 'staffcoord']) {
-    assert.equal((await set(who, !getSetting(db, 'study_chat_post', true))).status, 200, who);
+  for (const who of ['studylead', 'northcoord', 'admin', 'staffcoord']) {
+    assert.equal((await set(who, false)).status, 200, who);
   }
-  assert.equal(audits('study.settings').length, audited + 5, 'every change is audited');
-  assert.equal(getSetting(db, 'study_chat_post', true), !before, 'five toggles end flipped');
-  assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: before })).status, 200);
+  assert.equal(audits('study.settings').length, audited + 4, 'every change is audited');
+  assert.equal(getSetting(db, 'study_chat_post', true), false, 'each change took effect');
+  assert.equal((await api('admin', 'PUT', '/studies/settings', { post_to_chat: true })).status, 200);
 });
 
 test('links in a lesson are left out of the chat post', async () => {
@@ -375,4 +375,63 @@ test('logged_by says "A coordinator" for an account with no person, never an ema
   const mine = (await api('coord', 'GET', `/studies/sessions?study=${S.tom}`)).data;
   assert.equal(mine[0].logged_by, 'A coordinator');
   assert.ok(!JSON.stringify(mine).includes('coord@'));
+});
+
+// ---- the chat setting: campus reach, reused chat ids, and what a person who can't open the chat is told
+test('a campus-limited coordinator\'s chat only gets sessions from their campuses; a chat they can\'t open can\'t be picked', async () => {
+  db.exec('DELETE FROM study_sessions; DELETE FROM messages');
+  // A North-only coordinator who is in the chat. A North-only coordinator who isn't can't pick it.
+  P.nlead = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id) VALUES ('Nora', 'Lead', 1)").run().lastInsertRowid);
+  U.nlead = Number(db.prepare("INSERT INTO users (email, role, campus_ids, studies, person_id) VALUES ('nlead@mb.org', 'volunteer', '[1]', 1, ?)").run(P.nlead).lastInsertRowid);
+  startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies.nlead = v.split(';')[0]; } }, U.nlead);
+  const other = Number(db.prepare("INSERT INTO chats (kind, name) VALUES ('group', 'Not for Nora')").run().lastInsertRowid);
+  assert.equal((await api('nlead', 'PUT', '/studies/settings', { chat_id: other })).status, 400, 'a chat she can\'t open');
+  db.prepare('INSERT INTO chat_members (chat_id, person_id) VALUES (?, ?)').run(chatId, P.nlead);
+  const put = await api('nlead', 'PUT', '/studies/settings', { post_to_chat: true, chat_id: chatId });
+  assert.equal(put.status, 200, JSON.stringify(put.data));
+  assert.deepEqual(getSetting(db, 'study_chat_campuses'), [1]);
+  const north = await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-06-08' });
+  const south = await api('coord', 'POST', `/studies/${S.tara}/sessions`, { held_on: '2026-06-08' });
+  assert.equal(north.data.posted, true);
+  assert.equal(south.status, 201, 'the session itself still saves');
+  assert.equal(south.data.posted, false);
+  assert.equal(chatMessages().length, 1);
+  // An all-campus coordinator saving it lifts the limit.
+  assert.equal((await api('coord', 'PUT', '/studies/settings', { chat_id: chatId })).status, 200);
+  assert.equal(getSetting(db, 'study_chat_campuses'), null);
+  const south2 = await api('coord', 'POST', `/studies/${S.tara}/sessions`, { held_on: '2026-06-09' });
+  assert.equal(south2.data.posted, true);
+});
+
+test('a person who can\'t open the chat isn\'t shown its name and can\'t turn posting on for it', async () => {
+  // northcoord is not in the chat.
+  const g = (await api('northcoord', 'GET', '/studies/settings')).data;
+  assert.equal(g.chat_id, chatId);
+  assert.equal(g.chat_name, '', 'no name for a chat they can\'t open');
+  assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: false })).status, 200);
+  const on = await api('northcoord', 'PUT', '/studies/settings', { post_to_chat: true });
+  assert.equal(on.status, 400);
+  assert.match(on.data.error, /can’t open/);
+  assert.equal(getSetting(db, 'study_chat_post', true), false);
+  // Turning posting off or picking a chat they can open is fine for them; a member sees the name.
+  assert.equal((await api('nlead', 'GET', '/studies/settings')).data.chat_name, 'Bible study team');
+  assert.equal((await api('admin', 'PUT', '/studies/settings', { post_to_chat: true })).status, 200);
+});
+
+test('deleting the chat clears the setting, so a new chat that reuses its id is never posted to', async () => {
+  db.exec('DELETE FROM study_sessions; DELETE FROM messages');
+  const adminPerson = db.prepare('SELECT person_id FROM users WHERE id = ?').get(U.admin).person_id;
+  const made = Number(db.prepare("INSERT INTO chats (kind, name) VALUES ('group', 'Temporary')").run().lastInsertRowid);
+  db.prepare('INSERT INTO chat_members (chat_id, person_id, is_admin) VALUES (?, ?, 1)').run(made, adminPerson);
+  assert.equal((await api('admin', 'PUT', '/studies/settings', { post_to_chat: true, chat_id: made })).status, 200);
+  assert.equal((await api('admin', 'DELETE', `/chats/${made}`)).status, 200);
+  assert.equal(getSetting(db, 'study_chat_id', null), null);
+  assert.equal(getSetting(db, 'study_chat_post', true), false);
+  const reuse = Number(db.prepare("INSERT INTO chats (kind, name) VALUES ('group', 'Something else')").run().lastInsertRowid);
+  const r = await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-06-10' });
+  assert.equal(r.data.posted, false);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM messages WHERE chat_id = ?').get(reuse).n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM messages WHERE chat_id = ?').get(chatId).n, 0);
+  // Put it back for anyone running after.
+  assert.equal((await api('admin', 'PUT', '/studies/settings', { post_to_chat: true, chat_id: chatId })).status, 200);
 });

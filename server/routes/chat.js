@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { requireRole, canCampus, rank } from '../auth.js';
-import { tx } from '../db.js';
+import { tx, getSetting, setSetting } from '../db.js';
 import { groupLabels, lower } from '../group-label.js';
 import { bad, notFound, forbidden, int, str, required, audit } from '../http.js';
 import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
@@ -564,6 +564,8 @@ export default function chatRoutes(db, { uploadDir }) {
     const before = memberUserIds(c);
     const files = db.prepare('SELECT file FROM message_files WHERE chat_id = ?').all(c.id);
     db.prepare('DELETE FROM chats WHERE id = ?').run(c.id);
+    // Bible study posts must never follow a reused id into a different chat: forget it and turn posting off.
+    if (getSetting(db, 'study_chat_id', null) === c.id) { setSetting(db, 'study_chat_id', null); setSetting(db, 'study_chat_post', false); }
     for (const f of files) fs.rm(path.join(fileDir, f.file), { force: true }, () => {});
     audit(db, req, 'chat.group.delete', c.name);
     send(before, c.id, { type: 'chats' });

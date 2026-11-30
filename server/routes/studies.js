@@ -532,32 +532,39 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
   });
 
   // Where a logged session is posted. Church-wide, one chat, picked from the team and group chats the person can open.
-  // Only the coordinator (the Bible studies switch, any role, any campus reach) or an admin may change it. Staff
-  // without the switch can open the page and read it, no more. The choice is limited to chats they can open.
-  const canChangeChat = (u) => Boolean(u.studies) || rank(u.role) >= rank('admin');
-  const chatSetting = () => {
+  // Only the coordinator (the Bible studies switch, any role, any campus reach) or an admin who covers every campus
+  // may change it. Staff without the switch can open the page and read it, no more. When someone with a campus limit
+  // saves it, their reach is kept (study_chat_campuses) and only sessions of those campuses are ever posted.
+  const canChangeChat = (u) => Boolean(u.studies) || (rank(u.role) >= rank('admin') && !u.campusIds);
+  const chatSetting = (req) => {
     const id = getSetting(db, 'study_chat_id', null);
-    return { post_to_chat: getSetting(db, 'study_chat_post', true) !== false, chat_id: id, chat_name: id ? hooks.studyChatName?.(id) || '' : '' };
+    const chats = hooks.studyChats?.(req) ?? [];
+    const open = Boolean(id) && chats.some((c) => c.id === id);
+    return { post_to_chat: getSetting(db, 'study_chat_post', true) !== false, chat_id: id, chat_name: open ? hooks.studyChatName?.(id) || '' : '', chats, open };
   };
+  const settingShape = (req, can) => { const { open, ...s } = chatSetting(req); return { ...s, can_change: can }; };
   r.get('/studies/settings', requireStudies, (req, res) => {
-    res.json({ ...chatSetting(), can_change: canChangeChat(req.user), chats: hooks.studyChats?.(req) ?? [] });
+    res.json(settingShape(req, canChangeChat(req.user)));
   });
   r.put('/studies/settings', requireStudies, (req, res) => {
-    if (!canChangeChat(req.user)) throw new HttpError(403, 'Only your Bible studies coordinator or an admin can change this.');
+    if (!canChangeChat(req.user)) throw new HttpError(403, 'Only your Bible studies coordinator or an admin who covers every campus can change this.');
     const b = req.body || {};
     if (b.post_to_chat !== undefined && typeof b.post_to_chat !== 'boolean') throw bad('Say whether to post to the chat.');
-    const now = chatSetting();
+    const now = chatSetting(req);
     const post = b.post_to_chat ?? now.post_to_chat;
     let chatId = now.chat_id;
     if (b.chat_id !== undefined) {
       chatId = int(b.chat_id, 'Chat');
-      if (chatId != null && chatId !== now.chat_id && !(hooks.studyChats?.(req) ?? []).some((c) => c.id === chatId)) throw bad('Choose one of your team or group chats.');
+      if (chatId != null && chatId !== now.chat_id && !now.chats.some((c) => c.id === chatId)) throw bad('Choose one of your team or group chats.');
     }
     if (post && chatId == null) throw bad('Choose which chat to post in first, or turn posting off.');
+    // Turning posting on for a chat you can't open would speak into a room you can't see: pick one you can.
+    if (post && !now.post_to_chat && !now.chats.some((c) => c.id === chatId)) throw bad('Posting goes to a chat you can’t open. Choose one of your own team or group chats first.');
     setSetting(db, 'study_chat_post', post);
     setSetting(db, 'study_chat_id', chatId);
+    setSetting(db, 'study_chat_campuses', req.user.campusIds ?? null);
     audit(db, req, 'study.settings', { post_to_chat: post, chat_id: chatId });
-    res.json({ ...chatSetting(), can_change: true, chats: hooks.studyChats?.(req) ?? [] });
+    res.json(settingShape(req, true));
   });
 
   // "Sarah met with John: Foundations, Lesson 3, Who is God". Names, the material and the lesson only:
@@ -570,12 +577,16 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
     return `${oneLine(teacher, 120)} met with ${who}${what ? `: ${what}` : '.'}`;
   }
   // Best effort: a chat that has gone away must never stop a session being saved.
-  function postSession(req, teacher, students, material, lesson) {
-    if (!chatSetting().post_to_chat) return false;
+  function postSession(req, s, teacher, students, material, lesson) {
+    if (getSetting(db, 'study_chat_post', true) === false) return false;
+    // Only the campuses the person who chose the chat covers: a campus-limited setter can't pull other campuses' names in.
+    const reach = getSetting(db, 'study_chat_campuses', null);
+    if (reach && s.campus_id != null && !reach.includes(Number(s.campus_id))) return false;
+    if (reach && s.campus_id == null) return false;
     // The log was audited just before this, so it counts itself.
     const recent = db.prepare("SELECT COUNT(*) n FROM audit_log WHERE user_id = ? AND action = 'study.session_log' AND at > datetime('now', '-1 hour')").get(req.user.id).n;
     if (recent > CHAT_POSTS_PER_HOUR) return false;
-    const chatId = chatSetting().chat_id;
+    const chatId = getSetting(db, 'study_chat_id', null);
     if (!chatId || !hooks.studyPosted) return false;
     try { return hooks.studyPosted(chatId, chatLine(teacher.name, students, material, lesson), req.user.personId === teacher.id ? req.user.id : null); } catch { return false; }
   }
@@ -635,7 +646,7 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
     const id = Number(db.prepare('INSERT INTO study_sessions (study_id, held_on, material_id, material_title, lesson, note, students, logged_for, logged_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(s.id, held_on, m?.id ?? null, m?.title ?? '', lesson, note, JSON.stringify(students), teacher.id, req.user.id).lastInsertRowid);
     audit(db, req, 'study.session_log', { id, study_id: s.id, held_on, teacher_id: teacher.id, on_behalf: teacher.id !== req.user.personId });
-    const posted = postSession(req, teacher, students.map((p) => p.name), m?.title ?? '', lesson);
+    const posted = postSession(req, s, teacher, students.map((p) => p.name), m?.title ?? '', lesson);
     res.status(201).json({ id, posted });
   });
 
