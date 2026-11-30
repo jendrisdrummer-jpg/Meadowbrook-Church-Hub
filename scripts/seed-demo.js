@@ -327,6 +327,10 @@ export function seedDemo(db, P = LOCAL_PROFILE) {
       teach(s1, adultsNorth[1]); teach(s1, adultsNorth[9], 'student');
       const s2 = ins('studies', { material_id: mat[1], campus_id: north, status: 'active', started_on: iso(daysFrom(-35)), rhythm: 'Thursday evenings, over video', planned_lessons: 21, lesson: 4, sessions: 5, created_by: 1 });
       teach(s2, adultsNorth[2]); teach(s2, adultsNorth[10], 'student'); teach(s2, adultsNorth[11], 'student');
+      // Logged sessions over recent weeks, counted back from today so "last week" always has numbers (one a week per study, a gap in one).
+      const logSession = (studyId, matId, title, teacher, students, back, lesson) => ins('study_sessions', { study_id: studyId, held_on: iso(daysFrom(-back)), material_id: matId, material_title: title, lesson, students: JSON.stringify(students.map((p) => ({ id: p.id, name: `${p.first} ${p.last}` }))), logged_for: teacher.id, logged_by: 1 });
+      for (const w of [0, 1, 2, 4, 5, 6, 7]) logSession(s1, mat[0], 'Foundations of Faith', adultsNorth[1], [adultsNorth[9]], 2 + 7 * w, `Lesson ${7 - w > 0 ? 7 - w : 1}`);
+      for (const w of [0, 1, 2, 3, 4]) logSession(s2, mat[1], 'Gospel of John', adultsNorth[2], [adultsNorth[10], adultsNorth[11]], 4 + 7 * w, `Chapter ${4 - w > 0 ? 4 - w : 1}`);
       const s3 = ins('studies', { material_id: mat[2], campus_id: south, status: 'finished', started_on: iso(daysFrom(-120)), finished_on: iso(daysFrom(-30)), rhythm: 'Sundays after church', planned_lessons: 8, lesson: 8, sessions: 9, created_by: 1 });
       teach(s3, adultsSouth[0]); teach(s3, adultsSouth[1], 'student');
       ins('study_completions', { person_id: adultsSouth[1].id, material_id: mat[2], study_id: s3, material_title: 'Prayer: Talking With God', teacher_names: `${adultsSouth[0].first} ${adultsSouth[0].last}`, teacher_ids: JSON.stringify([adultsSouth[0].id]), completed_on: iso(daysFrom(-30)), source: 'teacher' });

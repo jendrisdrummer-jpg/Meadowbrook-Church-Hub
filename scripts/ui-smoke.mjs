@@ -198,6 +198,58 @@ async function main() {
           await page.screenshot({ path: path.join(out, name), fullPage: true });
           results.push({ area, page: p, who, size, ok: !problems.length, denied: state.broken && denied, problems, screenshot: name });
         }
+        // Home: sections in the right order for the role, "This week" cards one height, Away opens its page, Customise works.
+        if (only !== 'app' && ['admin', 'leader', 'volunteer'].includes(who)) {
+          problems = [];
+          await page.goto(`${base}/#/`);
+          await page.waitForSelector('.home-body');
+          await page.waitForTimeout(600);
+          const order = await page.$$eval('.home-body > .home-sec', (secs) => secs.map((x) => (x.querySelector('.glance') ? 'glance' : x.querySelector('.home-cards') ? 'cards' : x.querySelector('.attn, .attn-clear') ? 'attention' : 'other')));
+          const want = { admin: 'attention,glance,cards', leader: 'attention,cards,glance', volunteer: 'cards,glance' }[who];
+          // A role with no glance cards (a volunteer with no switches) just has the serving card.
+          if (!order.join(',').startsWith(want.replace(/,glance$/, '')) || (order.includes('glance') && order.join(',') !== want)) problems.push(`Home sections are [${order.join(', ')}], expected [${want}]`);
+          const boxes = await page.$$eval('.home-cards', (rows) => rows.map((r) => [...r.children].map((c) => { const b = c.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), w: Math.round(b.width) }; })));
+          for (const row of boxes) {
+            for (const c of row) if (size === 'phone' && c.w < 390 - 40) problems.push(`a Home card is only ${c.w}px wide on a phone`);
+            const tops = [...new Set(row.map((c) => c.top))];
+            for (const t of tops) { const hs = row.filter((c) => c.top === t).map((c) => c.h); if (hs.length > 1 && Math.max(...hs) - Math.min(...hs) > 1) problems.push(`cards in one Home row differ in height (${hs.join(', ')})`); }
+          }
+          if (who !== 'volunteer') {
+            if ((await page.locator('.home-card').count()) !== 3) problems.push('This week should show three cards');
+            const awayHref = await page.locator('.home-card-link[href="#/away"]').getAttribute('href');
+            if (awayHref !== '#/away') problems.push('the Away card does not link to the Away page');
+            await page.click('.home-card-link[href="#/away"]');
+            await page.waitForSelector('.away-bar');
+            if (!(await page.locator('.away-count, .empty').count())) problems.push('the Away page shows neither a list nor a kind empty message');
+            await page.click('[data-shift="7"]');
+            await page.waitForTimeout(400);
+            if (!/Week of/.test(await page.locator('.away-range').textContent())) problems.push('the Away page did not move to the next week');
+            results.push({ area: 'hub', page: '/away', who, size, ok: !problems.length, problems: [...problems], screenshot: '' });
+            problems = [];
+          }
+          // Customise (admin, desktop): move a card down, save, see it move; Reset puts the standard Home back.
+          if (who === 'admin' && size === 'desktop') {
+            await page.goto(`${base}/#/`);
+            await page.waitForSelector('[data-customise]');
+            const titles = () => page.$$eval('.home-card .home-card-link', (as) => as.map((a) => a.textContent.trim()));
+            const before = (await titles()).join('|');
+            await page.click('[data-customise]');
+            await page.waitForSelector('.cust-row');
+            await page.click('.cust-row[data-id="serving"] [data-move="1"]');
+            if (!(await page.evaluate(() => document.activeElement?.matches('.cust-row[data-id="serving"] [data-move]')))) problems.push('after Move down, focus left the moved card');
+            await page.click('dialog button[type=submit], dialog .btn.primary');
+            await page.waitForTimeout(800);
+            const moved = (await titles()).join('|');
+            if (moved === before) problems.push('Customise: moving a card down changed nothing on Home');
+            await page.click('[data-customise]');
+            await page.waitForSelector('[data-reset]');
+            await page.click('[data-reset]');
+            await page.click('dialog button[type=submit], dialog .btn.primary');
+            await page.waitForTimeout(800);
+            if ((await titles()).join('|') !== before) problems.push('Customise: Reset to default did not restore the standard Home');
+          }
+          results.push({ area: 'hub', page: '/ (Home cards)', who, size, ok: !problems.length, problems, screenshot: '' });
+        }
         // The menu is the first thing people see: check the sidebar lists exactly what this role should.
         if (size === 'desktop' && only !== 'app') {
           problems = [];
