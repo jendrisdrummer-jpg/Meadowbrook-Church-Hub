@@ -145,7 +145,7 @@ export default async function studies(el) {
   async function sessions(panel) {
     const [rows, settings] = await Promise.all([get('/studies/sessions?limit=50'), get('/studies/settings')]);
     const quiet = numbers.quiet_teachers;
-    const readOnly = Boolean(state.me.campusIds); // only a coordinator who covers every campus may change the church-wide setting
+    const readOnly = settings.can_change === false; // coordinators, staff and admins may change it; anyone else just sees it
     mount(panel, html`${quiet.length ? html`<div class="card" style="margin-bottom:14px"><div class="card-head"><h2>Haven’t logged in ${numbers.quiet_days / 7} weeks</h2><span class="pill warn">${quiet.length}</span></div>
         <table class="list pair"><tbody>${quiet.map((t) => html`<tr><td><b>${who(t)}</b>${t.has_account ? '' : html` <span class="pill">No account yet</span>`}</td>
           <td class="muted small">${t.last_session_on ? `Last session ${fmtDate(t.last_session_on)}` : 'Nothing logged yet'}</td></tr>`)}</tbody></table>
@@ -157,7 +157,7 @@ export default async function studies(el) {
           <label class="field wide">Chat<select data-chat ${readOnly ? 'disabled' : ''}>${options(settings.chats.concat(settings.chat_id && !settings.chats.some((c) => c.id === settings.chat_id) ? [{ id: settings.chat_id, name: settings.chat_name || 'A chat you can’t open' }] : []).map((c) => ({ value: c.id, label: c.name })), settings.chat_id ?? '', { blank: 'Choose a chat…' })}</select>
             ${settings.chats.length ? '' : html`<small class="muted">You don’t belong to any team or group chats yet. Ask to be added to the one for Bible studies, then come back.</small>`}</label></div>
         ${settings.post_to_chat && !settings.chat_id ? html`<p class="small" style="margin:0 0 8px">Choose a chat to start posting.</p>` : ''}
-        ${readOnly ? html`<p class="muted small" style="margin:0">Ask a coordinator who covers every campus to change this.</p>` : html`<button type="button" class="btn small" data-save-chat>Save</button>`}</div>`);
+        ${readOnly ? html`<p class="muted small" style="margin:0">Ask your Bible studies coordinator or an admin to change this.</p>` : html`<button type="button" class="btn small" data-save-chat>Save</button>`}</div>`);
     bindSessions($('[data-recent]', panel), rows, refresh);
     const save = $('[data-save-chat]', panel);
     if (save) save.onclick = async () => {

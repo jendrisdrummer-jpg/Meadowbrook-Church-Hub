@@ -289,10 +289,39 @@ test('people merge moves the sessions to the kept person', async () => {
   assert.deepEqual(JSON.parse(db.prepare('SELECT students FROM study_sessions WHERE study_id = ?').get(S.tom).students), [{ id: P.jane, name: 'Jane Test' }, { id: P.tom, name: 'Tommy Test' }], 'student ids follow the kept person, in order');
 });
 
-test('only a coordinator who covers every campus changes the chat setting; anyone may read it', async () => {
+test('who may change the chat setting: coordinators (the Bible study team leader), staff and admins; nobody else', async () => {
+  // The Bible study team leader is the coordinator: the person with the Bible studies switch, led by a team here.
+  const team = (name) => Number(db.prepare('INSERT INTO teams (name) VALUES (?)').run(name).lastInsertRowid);
+  const lead = (key, teamId, role, campuses, flag) => {
+    P[key] = Number(db.prepare('INSERT INTO people (first_name, last_name, campus_id) VALUES (?, ?, 1)').run(key, 'Lead').lastInsertRowid);
+    db.prepare('INSERT INTO team_members (team_id, person_id, is_leader) VALUES (?, ?, 1)').run(teamId, P[key]);
+    U[key] = Number(db.prepare('INSERT INTO users (email, role, campus_ids, studies, person_id) VALUES (?, ?, ?, ?, ?)').run(`${key}@mb.org`, role, campuses, flag, P[key]).lastInsertRowid);
+    startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies[key] = v.split(';')[0]; } }, U[key]);
+  };
+  lead('studylead', team('Bible study'), 'leader', null, 1);          // leads the Bible study team, has the switch
+  lead('musiclead', team('Worship band'), 'leader', null, 0);         // leads another team
+  lead('northadmin', team('Ushers'), 'admin', '[1]', 0);              // campus-limited admin
   const before = getSetting(db, 'study_chat_post', true);
-  assert.equal((await api('northcoord', 'GET', '/studies/settings')).status, 200);
-  const r = await api('northcoord', 'PUT', '/studies/settings', { post_to_chat: !before });
+  const set = (who, v, hdr = true) => fetch(`${base}/api/studies/settings`, { method: 'PUT', headers: { 'content-type': 'application/json', ...(hdr ? { 'x-mb': '1' } : {}), cookie: cookies[who] }, body: JSON.stringify({ post_to_chat: v }) });
+  // Cannot: another team's leader, a teacher, a plain member (and nothing changes).
+  for (const who of ['musiclead', 'sarah', 'vol']) {
+    assert.equal((await set(who, !before)).status, 403, who);
+    assert.equal((await api(who, 'GET', '/studies/settings')).status, 403, who);
+  }
+  assert.equal(getSetting(db, 'study_chat_post', true), before);
+  // x-mb is still required.
+  assert.equal((await set('studylead', !before, false)).status, 403);
+  assert.equal(getSetting(db, 'study_chat_post', true), before);
+  // Can: the Bible study team leader, a campus-limited coordinator, a campus-limited admin, an all-campus admin.
+  const audited = audits('study.settings').length;
+  assert.equal((await api('studylead', 'GET', '/studies/settings')).data.can_change, true);
+  for (const who of ['studylead', 'northcoord', 'northadmin', 'admin']) {
+    assert.equal((await set(who, !getSetting(db, 'study_chat_post', true))).status, 200, who);
+  }
+  assert.equal(audits('study.settings').length, audited + 4, 'every change is audited');
+  assert.equal(getSetting(db, 'study_chat_post', true), before);
+  assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: before })).status, 200);
+});
   assert.equal(r.status, 403);
   assert.equal(getSetting(db, 'study_chat_post', true), before);
   assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: before })).status, 200);

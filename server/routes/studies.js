@@ -532,14 +532,16 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
   });
 
   // Where a logged session is posted. Church-wide, one chat, picked from the team and group chats the person can open.
+  // Any coordinator (the Bible studies switch, the person who leads the Bible study team), staff member or admin may
+  // change it, whatever campuses their account covers: the choice is limited to chats they can open themselves.
   const chatSetting = () => {
     const id = getSetting(db, 'study_chat_id', null);
     return { post_to_chat: getSetting(db, 'study_chat_post', true) !== false, chat_id: id, chat_name: id ? hooks.studyChatName?.(id) || '' : '' };
   };
   r.get('/studies/settings', requireStudies, (req, res) => {
-    res.json({ ...chatSetting(), chats: hooks.studyChats?.(req) ?? [] });
+    res.json({ ...chatSetting(), can_change: canStudies(req.user), chats: hooks.studyChats?.(req) ?? [] });
   });
-  r.put('/studies/settings', requireStudies, requireAllCampuses, (req, res) => {
+  r.put('/studies/settings', requireStudies, (req, res) => {
     const b = req.body || {};
     if (b.post_to_chat !== undefined && typeof b.post_to_chat !== 'boolean') throw bad('Say whether to post to the chat.');
     const now = chatSetting();
@@ -553,7 +555,7 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
     setSetting(db, 'study_chat_post', post);
     setSetting(db, 'study_chat_id', chatId);
     audit(db, req, 'study.settings', { post_to_chat: post, chat_id: chatId });
-    res.json({ ...chatSetting(), chats: hooks.studyChats?.(req) ?? [] });
+    res.json({ ...chatSetting(), can_change: true, chats: hooks.studyChats?.(req) ?? [] });
   });
 
   // "Sarah met with John: Foundations, Lesson 3, Who is God". Names, the material and the lesson only:
