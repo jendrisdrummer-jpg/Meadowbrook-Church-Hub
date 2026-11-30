@@ -8,6 +8,7 @@ import { seesTeamDetail } from '../team-scope.js';
 import { revokeCheckin } from './checkin.js';
 import { closeStreams } from '../live.js';
 import { ruleCount } from './serving-rules.js';
+import { loadRule, summaryFor } from '../serving-rules.js';
 
 export default function teamRoutes(db) {
   const r = Router();
@@ -162,7 +163,16 @@ export default function teamRoutes(db) {
     if (!canManage(req, team(req, pos.team_id))) throw forbidden();
     const upcoming = db.prepare("SELECT COUNT(*) n FROM assignments a JOIN services s ON s.id = a.service_id WHERE a.position_id = ? AND s.starts_at >= date('now')").get(pos.id).n;
     if (upcoming && !req.body?.force) throw bad(`${upcoming} upcoming assignment(s) use this position. Remove them first.`);
-    db.prepare('DELETE FROM positions WHERE id = ?').run(pos.id);
+    tx(db, () => {
+      db.prepare('DELETE FROM positions WHERE id = ?').run(pos.id);
+      // Anyone whose only place on the team was this position has left it (the cascade removed their row), so their rule goes too.
+      const gone = db.prepare('SELECT person_id FROM serving_rules WHERE team_id = ? AND person_id NOT IN (SELECT person_id FROM team_members WHERE team_id = ?)').all(pos.team_id, pos.team_id);
+      for (const { person_id: personId } of gone) {
+        const had = loadRule(db, personId, pos.team_id);
+        db.prepare('DELETE FROM serving_rules WHERE person_id = ? AND team_id = ?').run(personId, pos.team_id);
+        audit(db, req, 'serving_rule.clear', { person_id: personId, team_id: pos.team_id, was: summaryFor(db, had, pos.team_id), left_team: true });
+      }
+    });
     res.json({ ok: true });
   });
 
@@ -194,8 +204,18 @@ export default function teamRoutes(db) {
   r.delete('/teams/:id/members/:personId', requireRole('leader'), (req, res) => {
     const t = team(req, req.params.id);
     if (!canManage(req, t)) throw forbidden();
-    db.prepare('DELETE FROM team_members WHERE team_id = ? AND person_id = ?').run(t.id, int(req.params.personId));
-    syncLeaderAccess(int(req.params.personId), req);
+    const personId = int(req.params.personId);
+    tx(db, () => {
+      db.prepare('DELETE FROM team_members WHERE team_id = ? AND person_id = ?').run(t.id, personId);
+      // Leaving the team ends their serving rule for it (its chosen services go with it); other teams' rules and
+      // scheduled assignments are untouched. Re-adding them starts with no rule.
+      const had = loadRule(db, personId, t.id);
+      if (had) {
+        db.prepare('DELETE FROM serving_rules WHERE person_id = ? AND team_id = ?').run(personId, t.id);
+        audit(db, req, 'serving_rule.clear', { person_id: personId, team_id: t.id, was: summaryFor(db, had, t.id), left_team: true });
+      }
+    });
+    syncLeaderAccess(personId, req);
     res.json({ ok: true });
   });
 
