@@ -287,13 +287,16 @@ let sidePath = null; // the route the sidebar last followed, so a redraw (campus
 function paintDots() {
   document.querySelectorAll('[data-dot]').forEach((d) => d.classList.toggle('hidden', !d.dataset.dot.split(' ').some((k) => badgeCounts[k] > 0)));
 }
+let siteMenuShown = false; // the Website menu is already on screen, so it shouldn't slide in again
 function drawNav(focus) {
   // Under #/website/... the Website menu takes the sidebar's place (a short menu with a way back to the Hub).
   if (state.me?.siteEditor && inSiteSpace(hereOf())) {
-    mount($('[data-nav]'), siteNav(hereOf(), state.settings.church_name));
+    mount($('[data-nav]'), siteNav(hereOf(), state.settings.church_name, siteMenuShown)); // slide in once, not on every click
+    siteMenuShown = true;
     if (focus === 'title') $('[data-nav-title]')?.focus({ preventScroll: true });
     return;
   }
+  siteMenuShown = false;
   const groups = visibleNav();
   const open = groups.slice(1).find((g) => g.key === sideArea && g.items.length > 1);
   if (!open) sideArea = null;

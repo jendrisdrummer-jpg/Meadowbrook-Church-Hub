@@ -114,6 +114,13 @@ test('the embedded preview is the page without the ribbon, with the same safe he
   assert.doesNotMatch(embed.headers.get('content-security-policy'), /script-src/);
   assert.equal(embed.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.equal(embed.headers.get('cache-control'), 'no-store');
+  // The embedded page is locked down on its own: framed only by us, nothing loads, and a sandbox with no allowances.
+  const csp = embed.headers.get('content-security-policy');
+  assert.match(csp, /frame-ancestors 'self'/);
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /(^|; )sandbox( |;|$)/);
+  assert.doesNotMatch(csp, /allow-scripts|allow-same-origin/);
+  assert.equal(embed.headers.get('x-frame-options'), 'SAMEORIGIN');
   assert.doesNotMatch(embed.text, /<script/);
   // The editor's canvas is unchanged by it.
   const edit = await preview('admin', '/site-preview/?edit=1&embed=1');
@@ -158,4 +165,14 @@ test('the space is #/website/... except the editor; the phone gets a dropdown of
 test('the Hub’s search finds the space’s screens, never Overview twice or the Forms link again', () => {
   const labels = siteSearchItems().map((i) => i.label);
   assert.deepEqual(labels, ['Website: Pages', 'Website: Theme', 'Website: Images', 'Website: Settings: General', 'Website: Settings: SEO']);
+});
+
+test('every iframe on the Overview is fully sandboxed (no allow- flags at all)', () => {
+  const src = fs.readFileSync(new URL('../public/js/website/overview.js', import.meta.url), 'utf8');
+  const tags = src.match(/<iframe[^>]*>/g) || [];
+  assert.ok(tags.length >= 2, 'the laptop and phone frames');
+  for (const t of tags) {
+    assert.match(t, /sandbox=""/);
+    assert.doesNotMatch(t, /allow-/);
+  }
 });

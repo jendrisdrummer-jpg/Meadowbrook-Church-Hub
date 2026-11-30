@@ -23,10 +23,10 @@ const screenFor = (path) => SITE_MENU.flatMap((m) => [m, ...(m.children || [])])
 export const normalise = (path) => (path === '/website/settings' ? '/website/settings/general' : path);
 
 // The sidebar's Website pane: back to the Hub, the name of the space, six items and a help link.
-export function siteNav(path, church) {
+export function siteNav(path, church, settle = false) {
   path = normalise(path);
   const link = (m, cls = '') => html`<a href="#${m.path}" class="${cls} ${same(path, m.path) ? 'on' : ''}" ${same(path, m.path) ? html`aria-current="page"` : ''}>${m.icon ? icon(m.icon) : ''}<span>${m.label}</span>${m.hub ? html`<span class="sr-only"> (opens another part of the Hub)</span>` : ''}</a>`;
-  return html`<div class="nav-pane site-menu">
+  return html`<div class="nav-pane site-menu${settle ? ' settled' : ''}">
     <a class="nav-back" href="#/">${icon('back')}<span>Back to the Hub</span></a>
     <h2 class="nav-title" data-nav-title tabindex="-1">Website</h2>
     ${church ? html`<p class="site-menu-church muted small">${church}</p>` : ''}

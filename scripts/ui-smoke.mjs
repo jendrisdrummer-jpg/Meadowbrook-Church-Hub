@@ -272,6 +272,8 @@ async function main() {
             if (!(await page.locator('[data-site-pick]').isVisible())) problems.push('the phone has no Website dropdown');
             if (await page.locator('.site-shot-fig.laptop').isVisible()) problems.push('the laptop preview is showing on a phone');
           }
+          const sandboxes = await page.$$eval('.site-shot-frame', (fs) => fs.map((f) => f.getAttribute('sandbox')));
+          if (!sandboxes.length || sandboxes.some((v) => v !== '')) problems.push('an Overview preview frame is not fully sandboxed');
           const frame = page.frameLocator('.site-shot-frame').last();
           await frame.locator('h1').first().waitFor();
           if (await frame.locator('.preview-ribbon').count()) problems.push('the preview picture shows the "Preview, not public" ribbon');
