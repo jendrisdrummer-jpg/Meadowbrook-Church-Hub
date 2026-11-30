@@ -102,6 +102,7 @@ Replaces: **FT** Faith Teams · **SS** Subsplash · **GC** Google Chat.
 | Paid event sign-ups | Needs outside setup (Stripe) | `routes/events.js`, `stripe.js` | `member/events.js` |
 | Next-service countdown, Latest message widgets | Verified | | `member/widgets.js` |
 | **This week** Home widget: next service at my campus, what I'm serving (reply link when a request is waiting), events I'm going to, one call to action; guests see service times. First on the default Home; churches with a saved layout add it in the App Builder | Needs more testing (phone screenshots only) | `routes/app.js`; reuses `/my/schedule`, `/events` | `member/thisweek.js`, `member/widgets.js` |
+| **My profile shortcut** (hub sidebar name and phone More sheet, app header avatar and More): the name in the corner opens a menu with My profile (leaders and up: their own People page; volunteers: My info in the member app; unlinked accounts: disabled with a note), Appearance and Sign out. The sub-menu has a Home link beside "All". No server or permission change | Needs more testing | `app.js`, `member/main.js` | Click your name |
 | **My info** (More → My info): edit own phone and birthday (not a teen's birthday); an adult can change their household's home address for the whole family; email and family changes go through “Tell the office” (notifies staff at the campus) | Needs more testing | `routes/me.js` | `member/myinfo.js` |
 
 ## Giving (SS, FT)

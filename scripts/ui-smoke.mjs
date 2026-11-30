@@ -266,7 +266,10 @@ async function main() {
             await page.click(`[data-nav] [data-area="${area.key}"]`);
             await page.waitForSelector('[data-nav-title]');
             const heading = await page.locator('[data-nav-title]').textContent();
-            const inside = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            const inside = await page.$$eval('[data-nav] a:not(.nav-home)', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            // Home sits beside "All" so one click goes home without going back first.
+            const homeLink = page.locator('[data-nav] .nav-home');
+            if ((await homeLink.count()) !== 1 || (await homeLink.getAttribute('href')) !== '#/') problems.push(`${area.name}: no Home link beside All in the sub-menu`);
             if (heading.trim() !== area.name) problems.push(`${area.name}: sub-menu heading is "${heading.trim()}"`);
             if (inside.join('|') !== area.items.join('|')) problems.push(`${area.name} shows [${inside.join(', ')}] but should show [${area.items.join(', ')}]`);
             const back = page.locator('[data-nav] [data-back]');
@@ -276,7 +279,7 @@ async function main() {
             const hashBefore = await page.evaluate(() => location.hash);
             await back.click();
             if ((await page.evaluate(() => location.hash)) !== hashBefore) problems.push(`${area.name}: Back changed the page`);
-            const afterBack = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            const afterBack = await page.$$eval('[data-nav] a:not(.nav-home)', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
             if (afterBack.join('|') !== top.join('|')) problems.push(`Back from ${area.name} did not return to the top menu`);
             if (!(await page.evaluate((k) => document.activeElement?.dataset.area === k, area.key))) problems.push(`${area.name}: after Back, focus did not return to the area entry`);
           }
@@ -289,11 +292,42 @@ async function main() {
               await page.reload();
               await page.waitForSelector('[data-nav-title]', { timeout: 4000 }).catch(() => problems.push(`reloading ${path} did not open the ${deep.name} sub-menu`));
               if ((await page.locator('[data-nav-title]').textContent().catch(() => '')).trim() !== deep.name) problems.push(`reloading ${path} landed in the wrong menu`);
+              // Home inside the sub-menu: one click goes Home and the sidebar returns to the top level.
+              await page.locator('[data-nav] .nav-home').click();
+              await page.waitForSelector('[data-nav] [data-area], [data-nav] a[data-path="/tasks"]');
+              if ((await page.evaluate(() => location.hash)) !== '#/' || (await page.locator('[data-nav-title]').count())) problems.push('Home in the sub-menu did not go Home and back to the top menu');
+              await page.goto(`${base}/#${path}`);
+              await page.waitForSelector('[data-nav-title]', { timeout: 4000 }).catch(() => {});
               // Moving to a page outside any area (Home) goes back to the top level by itself.
               await page.locator('[data-nav] [data-back]').click();
               await page.locator('[data-nav] a[data-path="/"]').click();
               await page.waitForSelector('[data-nav] [data-area], [data-nav] a[data-path="/tasks"]');
               if (await page.locator('[data-nav-title]').count()) problems.push('still inside an area after going Home');
+            }
+          }
+          // The name in the corner is a button that opens a menu with My profile, Appearance and Sign out.
+          {
+            const btn = page.locator('[data-me] [data-me-btn]');
+            if ((await btn.getAttribute('aria-expanded')) !== 'false') problems.push('the name button should start closed (aria-expanded=false)');
+            await btn.click();
+            if ((await btn.getAttribute('aria-expanded')) !== 'true' || !(await page.locator('[data-me] .menu').isVisible())) problems.push('the name button did not open the account menu');
+            const mine = page.locator('[data-me] .menu [data-profile]');
+            const linkedPerson = await page.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.personId));
+            if (linkedPerson) {
+              const want = ['admin', 'staff', 'leader'].includes(who) ? `#/people/${linkedPerson}` : '/app/#/my-info';
+              if ((await mine.getAttribute('href').catch(() => null)) !== want) problems.push(`My profile should go to ${want}`);
+            } else if (!(await page.locator('[data-me] .menu [data-profile-off]').count())) problems.push('an unlinked account should see My profile disabled with a note');
+            if (!(await page.locator('[data-me] .menu [data-logout]').count()) || !(await page.locator('[data-me] .menu [data-theme-pick]').count())) problems.push('Appearance or Sign out went missing from the account menu');
+            if (who === 'admin') { await page.screenshot({ path: path.join(out, 'hub-admin-desktop-profile-menu.png') }); }
+            await page.keyboard.press('Escape');
+            if ((await btn.getAttribute('aria-expanded')) !== 'false' || (await page.locator('[data-me] .menu').count())) problems.push('Escape did not close the account menu');
+            if (!(await page.evaluate(() => document.activeElement?.matches('[data-me-btn]')))) problems.push('after Escape, focus did not return to the name button');
+            if (linkedPerson && ['admin', 'staff', 'leader'].includes(who)) {
+              await btn.click();
+              await mine.click();
+              await page.waitForSelector('.profile, h1', { timeout: 4000 }).catch(() => {});
+              if (!new RegExp(`#/people/${linkedPerson}$`).test(await page.evaluate(() => location.hash))) problems.push('My profile did not open the signed-in person’s page');
+              if (await page.locator('[data-me] .menu').count()) problems.push('the account menu stayed open after choosing My profile');
             }
           }
           const wantLinks = who === 'admin' ? 'Settings|Help|Feedback' : 'Help|Feedback';
@@ -1155,6 +1189,17 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/people (add person, save and add another)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
+        // Member app: the header avatar and the name on More both open My info (the person's own details).
+        if (size === 'phone' && only !== 'hub') {
+          problems = [];
+          await page.goto(`${base}/app/#/more`);
+          await page.waitForSelector('.m-me-btn', { timeout: 5000 }).catch(() => problems.push('no profile avatar in the app header'));
+          if (!(await page.locator('.m-me-row[href="#/my-info"]').count())) problems.push('the name on More does not open My info');
+          await page.screenshot({ path: path.join(out, `app-${who}-phone-more-profile.png`) });
+          await page.click('.m-me-btn');
+          await page.waitForFunction(() => location.hash === '#/my-info', null, { timeout: 3000 }).catch(() => problems.push('the header avatar did not open My info'));
+          results.push({ area: 'app', page: '/more (profile avatar and name)', who, size, ok: !problems.length, problems, screenshot: `app-${who}-phone-more-profile.png` });
+        }
         // The phone's More sheet and the account menu: both must open and stay fully on screen.
         if (size === 'phone' && only !== 'app') {
           problems = [];
@@ -1171,6 +1216,8 @@ async function main() {
             if (!inView(await rect('dialog.sheet [data-logout]'))) problems.push('Sign out is outside the screen in the More sheet');
           }
           if (!(await page.locator('dialog.sheet [data-theme-pick]').count())) problems.push('Appearance choices missing from the More sheet');
+          // The person's own row is the first thing in the sheet after its heading.
+          if (!(await page.evaluate(() => document.querySelector('dialog.sheet .sheet-body > .sheet-me') === document.querySelector('dialog.sheet .sheet-body > .sheet-head').nextElementSibling))) problems.push('the More sheet does not start with the person’s own row');
           await page.screenshot({ path: path.join(out, `hub-${who}-phone-more-sheet.png`) });
           await page.keyboard.press('Escape');
           await page.waitForTimeout(300);
@@ -1179,6 +1226,7 @@ async function main() {
           await page.waitForSelector('[data-me-top] .menu', { timeout: 3000 }).catch(() => problems.push('Account menu did not open'));
           if (!inView(await rect('[data-me-top] .menu'))) problems.push('Account menu runs off the screen');
           if (!inView(await rect('[data-me-top] .menu [data-logout]'))) problems.push('Sign out in the account menu is off the screen');
+          if (!(await page.locator('[data-me-top] .menu [data-profile], [data-me-top] .menu [data-profile-off]').count())) problems.push('My profile is missing from the phone account menu');
           await page.screenshot({ path: path.join(out, `hub-${who}-phone-account-menu.png`) });
           results.push({ area: 'hub', page: '/ (More sheet and account menu)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-phone-more-sheet.png` });
         }
