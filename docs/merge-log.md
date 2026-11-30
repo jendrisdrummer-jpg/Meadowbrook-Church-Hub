@@ -106,6 +106,16 @@ The owner merged it after a fresh backup; Render showed Live and Checks were cle
 
 No migrations. The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far.
 
-Held: #162 (two-campus features, security-reviewed and fixed; brought up to date with milestone-1 on 2026-11-30, adds no migration, ready for the owner to merge) and #163 (the Mux and YouTube archive, written as migration 44; 44–48 are now shipped, so it becomes 49). The held child-safety stack renumbers after it.
+**Deployed 30 November 2026, 9:47 AM CT:** PR #195. It held:
+- #191: Home "Your church at a glance" cards (flag holders see their area's card; giving stays church-wide).
+- #189: serving rules per team (e.g. "Worship on 3rd Sundays only"), with a per-team self-service switch. Migration 49.
+- #162: two campuses: bulk serving campuses, one-tap add, roll call searches the whole church.
+- #190: public demo mode (`MB_PUBLIC_DEMO=1`), for a separate free Render service only; never set on the live Hub.
+- Website rework R1–R4: #193 (Website space and Overview), #196 (Pages screen with menu folders), #197 (full-screen page editor), #198 (floating toolbars, Blocks drawer, Sections gallery, Page settings).
+- Docs only: #188 (serving rules plan), #187 (merge log).
+
+Migration 49. The owner merged it after a fresh backup; Render showed Live and Checks were all green. Rollback: none so far.
+
+Held: #194 (Bible study sessions, migration 50; owner decisions given 30 Nov, being finished) and #163 (the Mux and YouTube archive; 49 is shipped and 50 is taken by #194, so it becomes 51). The held child-safety stack renumbers after it. Merged into milestone-1 since this deploy: #192 (sign-in `next=` off-site redirect fix).
 
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
