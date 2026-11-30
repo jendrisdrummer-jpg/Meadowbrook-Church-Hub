@@ -307,7 +307,8 @@ async function main() {
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website/pages`);
-          await page.waitForSelector('[data-starter], table.list');
+          // Wait for the Pages screen itself (its rows carry data-id), not a list left over from the Hub page we came from.
+          await page.waitForSelector('[data-starter], table.list tbody tr[data-id]');
           if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('table.list tbody tr'); }
           const rows = await page.locator('table.list tbody tr').count();
           if (rows < 10) problems.push(`the Website page lists ${rows} pages after creating the starter pages (want 10 or more)`);
