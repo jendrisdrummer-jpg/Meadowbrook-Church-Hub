@@ -325,7 +325,7 @@ test('who may change the chat setting: the coordinator switch or an admin; staff
     assert.equal((await set(who, !getSetting(db, 'study_chat_post', true))).status, 200, who);
   }
   assert.equal(audits('study.settings').length, audited + 5, 'every change is audited');
-  assert.equal(getSetting(db, 'study_chat_post', true), before);
+  assert.equal(getSetting(db, 'study_chat_post', true), !before, 'five toggles end flipped');
   assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: before })).status, 200);
 });
 
