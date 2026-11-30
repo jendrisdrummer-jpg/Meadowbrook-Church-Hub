@@ -40,7 +40,7 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
@@ -313,6 +313,33 @@ async function main() {
           results.push({ area: 'hub', page: '/ (sidebar menu)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
         // The Website space (R1): the menu replaces the sidebar, Overview draws the page twice and offers one edit button.
+        // Media stats: Home's Online card shows the 30-day views and opens the stats page, which draws its chart,
+        // the live/recorded and place splits and the most-watched table (the demo seed counts some views).
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/`);
+          await page.waitForSelector('.g-card');
+          const card = page.locator('.g-card', { has: page.locator('h3', { hasText: 'Online' }) });
+          const label = ((await card.locator('.g-num').textContent().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
+          if (!/^[\d,]+ ?views?$/.test(label)) problems.push(`the Online card says "${label}", not a number of views`);
+          if (!(await card.locator('.g-spark svg').count())) problems.push('the Online card has no daily sparkline');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-home-online-card.png`) });
+          await card.locator('a[href="#/media/stats"]').click();
+          await page.waitForSelector('.ms-chart');
+          const stat = await page.evaluate((vw) => ({
+            tiles: document.querySelectorAll('.stats .stat').length, bars: document.querySelectorAll('.ms-col').length, rows: document.querySelectorAll('.ms-rows li').length,
+            top: document.querySelectorAll('table.list tbody tr').length, overflow: document.documentElement.scrollWidth - vw, hash: location.hash,
+          }), viewport.width);
+          if (stat.hash !== '#/media/stats') problems.push(`the card opened ${stat.hash}`);
+          if (stat.tiles !== 3 || stat.bars !== 30 || stat.rows !== 4 || stat.top < 1) problems.push(`Media stats looks wrong: ${JSON.stringify(stat)}`);
+          if (size === 'phone' && stat.overflow > 2) problems.push(`Media stats scrolls sideways by ${stat.overflow}px`);
+          await page.click('[data-days="90"]');
+          await page.waitForFunction(() => document.querySelectorAll('.ms-col').length === 90);
+          await page.click('[data-days="30"]');
+          await page.waitForFunction(() => document.querySelectorAll('.ms-col').length === 30);
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-media-stats.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/media/stats (Online card and stats page)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-media-stats.png` });
+        }
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website`);

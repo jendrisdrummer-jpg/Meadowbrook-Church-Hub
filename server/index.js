@@ -80,6 +80,8 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   // before the JSON parser and the app-header check.
   app.post('/stripe/webhook', express.raw({ type: () => true, limit: '1mb' }), stripeWebhook(db));
 
+  // Counting a video play takes a few bytes: a tiny limit, set before the general one.
+  app.use('/api/media/views', express.json({ limit: '1kb' }));
   app.use(express.json({ limit: '2mb' }));
   app.use(loadUser(db));
   app.use(requireAppHeader);
@@ -121,7 +123,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(searchRoutes(db));
   api.use(backupRoutes(db, { uploadDir }));
   api.use(checkRoutes(db, { codeCapHitAt: auth.codeCapHitAt }));
-  api.use(mediaRoutes(db));
+  api.use(mediaRoutes(db, { now }));
   api.use(announcementRoutes(db));
   api.use(chatRoutes(db, { uploadDir }));
   api.use(groupRoutes(db));
