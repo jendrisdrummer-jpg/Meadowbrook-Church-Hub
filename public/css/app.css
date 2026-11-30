@@ -1488,7 +1488,7 @@ body.site-editing .content { padding: 0; max-width: none; }
   .se-drawer.open { transition: transform .18s ease-out, visibility 0s; }
 }
 .se-dh { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 8px 16px; }
-.se-dt { margin: 0; font: 650 1rem/1.2 var(--font); }
+.se-dt { margin: 0; font: 650 1.0625rem/1.2 var(--serif); }
 .se-dt:focus, .se-panel:focus, .set-title:focus, .set-fh:focus { outline: none; }
 .se-dtabs { flex: none; display: flex; margin: 0 16px 8px; }
 .se-dtabs button { flex: 1; }
@@ -1645,9 +1645,20 @@ body.site-editing .content { padding: 0; max-width: none; }
 .se-tile .ic { width: 24px; height: 24px; color: var(--text-2); }
 @media (hover: hover) { .se-tile:not(.off):hover { background: var(--hover); } }
 .se-tile.off { opacity: .45; cursor: default; }
+/* The Edit panel is open on the right: the gutter would sit under it, and the toolbar already has the same buttons. */
+.site-ed:has(.se-drawer.right.open) .se-gutter { display: none; }
+/* The Icon block's symbols */
+.se-iconpick { display: grid; gap: 6px; }
+.se-icons { display: grid; grid-template-columns: repeat(6, 44px); gap: 4px; }
+.se-ico { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--text-2); cursor: pointer; }
+.se-ico svg { width: 22px; height: 22px; }
+@media (hover: hover) { .se-ico:hover { background: var(--hover); } }
+.se-ico[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-text); }
+.se-ico:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 /* Width and Style pop-ups */
 .se-opt:has(.se-opt-wide) { grid-template-columns: minmax(0, 1fr) 20px; }
-.se-style { gap: 10px; min-width: 260px; padding: 8px; }
+.se-style { gap: 10px; width: 300px; min-width: 0; max-width: 100%; padding: 8px; }
+.se-style .hint, .se-style .small { white-space: normal; }
 .se-style .se-h { margin: 0; }
 .se-style .field { margin: 0; }
 /* The Sections gallery: categories on the left, a picture of every section on the right */
@@ -1675,6 +1686,8 @@ dialog.se-gallery[open] { display: block; }
 .se-cardbtn { display: grid; gap: 2px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .se-cardbtn::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
 .se-cardbtn:focus-visible { outline: none; }
+.se-gal-none { display: grid; justify-items: center; gap: 12px; max-width: 360px; margin: 48px auto; padding: 28px 20px; text-align: center; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel); }
+.se-gal-none p { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .se-gal-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line); }
 @media (max-width: 899px) {
   .se-gal-main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }

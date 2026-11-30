@@ -487,18 +487,32 @@ export const newBlock = (type) => {
 // Ready-made sections the editor can add. Wording is plain; anything in [brackets] is for the church to fill in.
 export const SECTION_TEMPLATES = {
   welcome: { category: 'Start here', label: 'Big welcome', hint: 'A large headline, one line under it and a button, on the brand colour. For the top of a page.',
+    keywords: 'hero banner top headline opening',
+    sample: HERO('Welcome to {church}', 'Join us on Sunday. There is a seat for you, and we would love to meet you.', B('Plan your visit', '/plan-your-visit')),
     section: HERO('[Your headline]', '[One sentence about who you are and who is welcome.]', B('Plan your visit', '/plan-your-visit')) },
   'heading-text': { category: 'Basics', label: 'Heading and text', hint: 'A heading with a paragraph under it.',
+    keywords: 'title paragraph words text',
+    sample: SEC('stack', 'light', [H('Who we are', 'l'), T('{church} is a church family that meets every Sunday. Visit once and see what a morning with us is like.')]),
     section: SEC('stack', 'light', [H('A heading', 'l'), T('Write something here.')]) },
   'text-picture': { category: 'About', label: 'Text beside a picture', hint: 'Words on one side, a picture on the other. They stack on a phone.',
+    keywords: 'photo image picture side by side',
+    sample: SEC('stack', 'alt', [COLS('1-1', [H('Our story', 'l'), T('{church} began with a few families meeting in a home. Today we meet on Sunday mornings and everyone is welcome.')], [IMG()])]),
     section: SEC('stack', 'alt', [COLS('1-1', [H('A heading', 'l'), T('Write something here.')], [IMG()])]) },
   'three-columns': { category: 'Basics', label: 'Three columns', hint: 'Three short pieces side by side, each with a heading and a few words.',
+    keywords: 'columns grid three side by side',
+    sample: SEC('stack', 'light', [COLS('1-1-1', [H('Sundays', 'm'), T('Services start at 10:00 am.')], [H('Kids', 'm'), T('Classes for every age run during the service.')], [H('Groups', 'm'), T('Small groups meet during the week.')])]),
     section: SEC('stack', 'light', [COLS('1-1-1', [H('First', 'm'), T('A few words.')], [H('Second', 'm'), T('A few words.')], [H('Third', 'm'), T('A few words.')])]) },
   invitation: { category: 'Next steps', label: 'Invitation band', hint: 'A short, centred invitation with one button, on the brand colour.',
+    keywords: 'call to action band button invite',
+    sample: SEC('centered', 'brand', [H('This Sunday', 'l'), TL('Tell us you are coming and someone will say hello at the door.'), B('Plan your visit', '/plan-your-visit')]),
     section: SEC('centered', 'brand', [H('[A short invitation]', 'l'), TL('[One or two sentences.]'), B('Plan your visit', '/plan-your-visit')]) },
   'next-step': { category: 'Next steps', label: 'Next step', hint: 'A dark, centred band that points to one next step.',
+    keywords: 'call to action dark button next step',
+    sample: CTA('Visiting for the first time?', 'Tell us you are coming and we will save you a seat.', 'Plan your visit'),
     section: CTA('[The next step]', '[One line that says what happens next.]', 'Plan your visit') },
-  blank: { category: 'Basics', label: 'Empty section', hint: 'Nothing in it yet; add blocks one at a time.', section: SEC('stack', 'light', []) },
+  blank: { category: 'Basics', label: 'Empty section', hint: 'Nothing in it yet; add blocks one at a time.', keywords: 'nothing empty blank',
+    sample: SEC('stack', 'light', []),
+    section: SEC('stack', 'light', []) },
 };
 // The groups the section picker shows, in order (design.md 5.3; empty groups are left out).
 export const SECTION_CATEGORIES = ['Start here', 'About', 'Next steps', 'Basics'];
@@ -514,7 +528,8 @@ export const sectionName = (sec, n) => {
     return null;
   };
   const head = find(sec.blocks);
-  const words = head ? String(head.props.text).replace(/\s+/g, ' ').slice(0, 40) : '';
+  let words = head ? String(head.props.text).replace(/\s+/g, ' ').trim() : '';
+  if (words.length > 40) { const cut = words.slice(0, 40); words = `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 12)).trimEnd()}…`; } // on a word boundary
   const kind = sec.variant === 'hero' ? 'Big welcome' : '';
   return [kind, words].filter(Boolean).join(' · ') || `Section ${n + 1}`;
 };

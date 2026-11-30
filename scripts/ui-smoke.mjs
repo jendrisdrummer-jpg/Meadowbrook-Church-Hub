@@ -490,7 +490,7 @@ async function main() {
             // Select, read the panel, change words on the page, undo and redo.
             await fr.locator('[data-sid]').nth(1).click({ position: { x: 4, y: 4 } });
             // R4: selecting shows ONE toolbar (and the gutter), both inside the window; the panel waits until Edit is pressed.
-            const shownBars = () => page.$$eval('[data-fbar]', (bs) => bs.filter((b) => getComputedStyle(b).visibility === 'visible').map((b) => { const r = b.getBoundingClientRect(); return { kind: b.dataset.fbar, l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; }));
+            const shownBars = () => page.$$eval('[data-fbar]', (bs) => bs.filter((b) => getComputedStyle(b).visibility === 'visible' && getComputedStyle(b).display !== 'none').map((b) => { const r = b.getBoundingClientRect(); return { kind: b.dataset.fbar, l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; }));
             await page.waitForFunction(() => [...document.querySelectorAll('[data-fbar]')].some((b) => getComputedStyle(b).visibility === 'visible'), null, { timeout: 4000 }).catch(() => problems.push('selecting a section showed no toolbar'));
             const bars1 = await shownBars();
             if (bars1.filter((b) => b.kind === 'section').length !== 1 || bars1.filter((b) => b.kind === 'block').length !== 0) problems.push(`selecting a section shows toolbars [${bars1.map((b) => b.kind).join(', ')}], want one section toolbar`);
@@ -516,6 +516,7 @@ async function main() {
             await page.click('.se-fbar [data-act=tb-edit]');
             await page.waitForSelector('.se-drawer.right.open [data-panel] p:has-text("Section 2 of")');
             if ((await wrapW()) !== deskW) problems.push('opening the panel changed the width of the page');
+            if ((await shownBars()).some((b) => b.kind === 'gutter')) problems.push('the gutter still shows beside the open Edit panel');
             await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section.png') });
             await fr.locator('.b-heading').first().click();
             await page.waitForSelector('[data-panel] input[data-f="prop:text"]');
@@ -569,9 +570,19 @@ async function main() {
             await page.keyboard.press('Delete'); // a second, quick Delete must not take the next thing with it
             await page.waitForTimeout(300);
             if ((await fr.locator('[data-sid]').count()) !== before) problems.push('Delete did not remove just the selected section (a quick second Delete changed the count)');
+            // Focus in a toolbar, then Ctrl+Z brings the section back (the toolbar is redrawn for it): focus must not fall onto the
+            // page, or the next Delete would remove what was just restored.
+            await fr.locator('.b-heading').first().click();
+            await page.waitForFunction(() => [...document.querySelectorAll('[data-fbar=block]')].some((b) => getComputedStyle(b).visibility === 'visible'), null, { timeout: 4000 }).catch(() => problems.push('no block toolbar to focus'));
+            await page.evaluate(() => document.querySelector('[data-frame]').focus());
+            await page.keyboard.press('F6');
+            if (!(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-fbar]'))))) problems.push('F6 did not focus the block toolbar');
             await page.keyboard.press('Control+z');
-            await page.waitForTimeout(300);
+            await page.waitForTimeout(400);
             if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('Ctrl+Z did not bring the section back');
+            await page.keyboard.press('Delete');
+            await page.waitForTimeout(400);
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('a Delete after Ctrl+Z (focus was in a toolbar) removed the restored section');
             // The rail's words fit their buttons even with the text doubled.
             await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
             await page.waitForTimeout(200);

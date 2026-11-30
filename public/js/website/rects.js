@@ -38,13 +38,15 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, Math.max(lo, hi)));
 // bounds: { l, t, r, b } the part of the canvas that can be seen (the page's frame, less any open drawer).
 // rect: { x, y, w, h } the item, in the same coordinates as bounds. size: { w, h } of the toolbar.
 // The item is not on screen at all: nothing to draw.
+// Less than 40% of the item's width can be seen (a drawer is over it): its toolbar would point at nothing.
+export const mostlyHidden = (rect, bounds) => rect.w > 0 && Math.max(0, Math.min(rect.x + rect.w, bounds.r) - Math.max(rect.x, bounds.l)) / rect.w < 0.4;
 export const offscreen = (rect, bounds) => rect.y + rect.h <= bounds.t || rect.y >= bounds.b || rect.x + rect.w <= bounds.l || rect.x >= bounds.r;
 
 // The toolbar of a section sits ON its top edge, centred. With no room above (the first section, or a section
 // scrolled partly out of sight) it sits just inside the top. A block's sits above it, or below when there is no room.
 // Either way it is pulled back inside the bounds on every side. → { left, top, side: 'on' | 'inside' | 'above' | 'below' } or null.
 export function placeBar(rect, size, bounds, kind) {
-  if (offscreen(rect, bounds)) return null;
+  if (offscreen(rect, bounds) || (kind === 'block' && mostlyHidden(rect, bounds))) return null;
   const minTop = bounds.t + EDGE;
   const maxTop = bounds.b - size.h - EDGE;
   let top;
@@ -64,7 +66,8 @@ export function placeBar(rect, size, bounds, kind) {
       side = 'inside';
     }
   }
-  const left = kind === 'section' ? rect.x + rect.w / 2 - size.w / 2 : rect.x;
+  // A block's bar lines up with the block's right edge, so it doesn't sit over the words of the block above.
+  const left = kind === 'section' ? rect.x + rect.w / 2 - size.w / 2 : rect.x + rect.w - size.w;
   return {
     left: Math.round(clamp(left, bounds.l + EDGE, bounds.r - size.w - EDGE)),
     top: Math.round(clamp(top, minTop, maxTop)),
@@ -73,14 +76,18 @@ export function placeBar(rect, size, bounds, kind) {
 }
 
 // The gutter pill sits inside the section's right edge, 8 px in, in the middle of what can be seen of it.
-export function placeGutter(rect, size, bounds) {
+// With room beside the page (a Tablet or Phone screen sits in the middle of the canvas) it goes just outside the right edge.
+// `outerRight` is the canvas's own right edge.
+export function placeGutter(rect, size, bounds, outerRight = null) {
   if (offscreen(rect, bounds)) return null;
   const top0 = Math.max(rect.y, bounds.t);
   const bottom0 = Math.min(rect.y + rect.h, bounds.b);
   const mid = (top0 + bottom0) / 2 - size.h / 2;
   const inside = clamp(mid, top0 + EDGE, bottom0 - size.h - EDGE); // inside the visible part of the section...
+  const outside = rect.x + rect.w + EDGE;
+  const roomOutside = outerRight != null && outside + size.w <= outerRight - EDGE && outside >= bounds.l;
   return {
-    left: Math.round(clamp(rect.x + rect.w - size.w - EDGE, bounds.l + EDGE, bounds.r - size.w - EDGE)),
+    left: Math.round(roomOutside ? outside : clamp(rect.x + rect.w - size.w - EDGE, bounds.l + EDGE, bounds.r - size.w - EDGE)),
     top: Math.round(clamp(inside, bounds.t + EDGE, bounds.b - size.h - EDGE)), // ...and always inside the canvas
   };
 }

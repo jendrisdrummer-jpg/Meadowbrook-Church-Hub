@@ -275,7 +275,15 @@ export default async function editor(el, pageId) {
     if (kind !== S.barKind) {
       S.barKind = kind;
       if (S.pop && (S.pop.kind === 'style' || S.pop.kind === 'width')) closePop();
+      // Drawing new buttons would drop the keyboard onto the page body, where a Delete key acts on the selection. If
+      // focus was in a toolbar, it goes to the first button of the new one (or to the page when there is none).
+      const hadFocus = overlay.contains(document.activeElement);
       mount(overlay, kind === 'section' ? html`${sectionBar()}${gutterBar()}` : kind === 'block' ? blockBar() : '');
+      if (hadFocus) {
+        overlay.querySelector('.se-fb:not(:disabled)')?.focus(); // (a toolbar not yet placed is hidden and can't take it)
+        // Never the page body or the page itself: a Delete there would remove what was just selected or restored.
+        if (!overlay.contains(document.activeElement)) railBtn('edit')?.focus();
+      }
     }
     if (a && a.kind === 'section') {
       const up = overlay.querySelector('[data-act="up"]');
@@ -305,7 +313,7 @@ export default async function editor(el, pageId) {
     const bounds = canvasBounds();
     for (const n of bars) {
       const size = { w: n.offsetWidth, h: n.offsetHeight };
-      show(n, n.dataset.fbar === 'gutter' ? placeGutter(R, size, bounds) : placeBar(R, size, bounds, n.dataset.fbar));
+      show(n, n.dataset.fbar === 'gutter' ? placeGutter(R, size, bounds, $b('[data-stage]').clientWidth) : placeBar(R, size, bounds, n.dataset.fbar));
     }
   }
 
@@ -503,6 +511,7 @@ export default async function editor(el, pageId) {
     if (S.drawer) setDrawer(null);
     if (S.panel) closePanel();
     await openGallery({
+      church: String(state.settings?.church_name || ''),
       add: (id) => {
         apply((d) => ops.addSection(d, afterSelected(), id), { then: (r) => r.id, say: 'Section added.' });
         send({ type: 'select', id: S.selected });
@@ -667,6 +676,7 @@ export default async function editor(el, pageId) {
     undo: () => undo(false), redo: () => undo(true),
     'add-section': addSectionGallery,
     'add-section-end': addSectionGallery,
+    'pick-icon': (b) => { if (S.selected) apply((d) => ops.setProp(d, S.selected, 'name', b.dataset.value), { say: 'Symbol changed.' }); },
     'tb-edit': () => { closePop(); openPanel({ focus: true }); },
     'tb-style': (b) => { if (S.pop?.kind === 'style') closePop({ back: true }); else openStyle(b); },
     'tb-width': (b) => { if (S.pop?.kind === 'width') closePop({ back: true }); else openWidth(b); },

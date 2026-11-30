@@ -90,6 +90,9 @@
     var section = e.target.closest('[data-sid]');
     post({ type: 'select', id: block ? block.dataset.bid : section ? section.dataset.sid : null });
   });
+  // Hover outlines show only while the pointer is in the frame.
+  document.addEventListener('pointerover', function () { document.body.classList.add('ptr'); });
+  document.documentElement.addEventListener('pointerleave', function () { document.body.classList.remove('ptr'); });
   // Nothing inside the page takes the keyboard: Tab belongs to the editor.
   main.addEventListener('focusin', function (e) { if (e.target.blur) e.target.blur(); });
 

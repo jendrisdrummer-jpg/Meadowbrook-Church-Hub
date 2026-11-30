@@ -86,7 +86,7 @@ export async function openSettings({ page, pages }) {
           <input type="text" id="se-set-slug" name="slug" maxlength="${LIMITS.slug}" value="${isHome ? '/' : page.slug}" ${isHome ? 'disabled' : ''} autocapitalize="none" spellcheck="false" autocomplete="off" aria-describedby="se-set-addr">
           <span class="muted small" id="se-set-addr" data-addr aria-live="polite">${isHome ? 'The home page always uses the front address.' : ''}</span></div>
         <div class="se-setgroup">
-          <label class="check"><input type="checkbox" name="inMenu" ${nowIn || isHome ? 'checked' : ''} ${isHome ? 'disabled' : ''}> <span>Show this page in the menu</span></label>
+          <label class="toggle-row"><span><b>Show this page in the menu</b></span><input type="checkbox" class="switch" role="switch" name="inMenu" ${nowIn || isHome ? 'checked' : ''} ${isHome ? 'disabled' : ''}></label>
           ${isHome ? html`<p class="muted small" style="margin:0">Home is always first in the menu.</p>` : ''}
           <label class="field">Name in the menu<input type="text" name="label" maxlength="${MENU.label}" value="${page.nav?.label || ''}" placeholder="${page.title}" autocomplete="off"><span class="muted small">Leave this empty to use the page title.</span></label>
           ${isHome ? '' : html`<label class="field">Folder<select name="folder" ${nowIn ? '' : 'disabled'}>${options([{ value: '', label: 'None, it sits in the main menu' }, ...folders.map((f) => ({ value: f.key, label: f.label }))], nowFolder)}</select></label>`}
@@ -134,8 +134,20 @@ export async function openSettings({ page, pages }) {
       btn.disabled = true;
       let saved = null;
       try {
-        if (plan.patch) saved = await patch(`/site/pages/${page.id}`, plan.patch);
-      } catch (x) { showErr(x.message || 'That couldn’t be saved.'); btn.disabled = false; return; }
+        // `from` is what this drawer loaded: the server refuses (409) if someone changed it since, instead of overwriting.
+        if (plan.patch) saved = await patch(`/site/pages/${page.id}`, { ...plan.patch, from: { title: page.title, slug: page.slug, nav_label: page.nav?.label || '' } });
+      } catch (x) {
+        if (x.status === 409 && x.data?.current) {
+          // Show the newer values, keep what was typed out of the way, and say so kindly.
+          const c = x.data.current;
+          page.title = c.title; page.slug = c.slug; page.nav = { ...(page.nav || {}), label: c.nav_label };
+          form.title.value = c.title; if (form.slug && !isHome) form.slug.value = c.slug; form.label.value = c.nav_label;
+          dirty = false; done = { ...page }; live();
+          showErr(x.message);
+        } else showErr(x.message || 'That couldn’t be saved.');
+        btn.disabled = false;
+        return;
+      }
       if (plan.menu) {
         try { await put('/site/menu', { items: plan.menu, rev: menu.rev }); } catch (x) {
           // The page itself was saved; only the menu is left. Say which, and keep the drawer open.

@@ -24,6 +24,7 @@ export const SITE_ICONS = {
   coffee: { label: 'Coffee', d: '<path d="M6 2v2M10 2v2M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>' },
   home: { label: 'Home', d: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>' },
   smile: { label: 'Smile', d: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5"/>' },
+  sun: { label: 'Sunshine', d: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>' },
   check: { label: 'Tick', d: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>' },
 };
 export const ICON_NAMES = Object.keys(SITE_ICONS);

@@ -14,7 +14,7 @@ import { BLOCKS, FIELDS, cleanDoc, SECTION_TEMPLATES } from '../public/js/site/r
 import { SITE_ICONS, ICON_NAMES, iconSvg } from '../public/js/site/icons.js';
 import { renderPage } from '../public/js/site/render.js';
 import * as ops from '../public/js/site/ops.js';
-import { cleanRects, placeBar, placeGutter } from '../public/js/website/rects.js';
+import { cleanRects, placeBar, placeGutter, mostlyHidden } from '../public/js/website/rects.js';
 
 const read = (p) => fs.readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8');
 const sec = (blocks) => ({ v: 1, sections: [{ variant: 'stack', scheme: 'light', blocks }] });
@@ -74,7 +74,7 @@ test('Icon: the caption is plain text, cut to its limit; the symbol is hidden fr
 });
 
 test('the fixed icon list is plain data: every entry is a few drawing paths, with no script, no links and no styles', () => {
-  assert.ok(ICON_NAMES.length >= 20 && ICON_NAMES.length <= 40);
+  assert.equal(ICON_NAMES.length, 24, 'the docs say 24');
   for (const [name, i] of Object.entries(SITE_ICONS)) {
     assert.match(name, /^[a-z]+$/);
     assert.ok(i.label && i.label.length < 24, name);
@@ -168,7 +168,7 @@ test('toolbars: wherever the page is, a toolbar is placed inside the visible can
       for (const [x, w, h] of [[0, 1216, 500], [0, 1216, 30], [500, 120, 40], [1100, 116, 900], [-50, 200, 300], [1200, 400, 60], [10, 10, 10]]) {
         const rect = { x, y, w, h };
         const p = placeBar(rect, size, bounds, kind);
-        if (!p) { assert.ok(y + h <= 0 || y >= 700 || x + w <= 0 || x >= 1216, 'only hidden when the item is not on screen'); continue; }
+        if (!p) { assert.ok(y + h <= 0 || y >= 700 || x + w <= 0 || x >= 1216 || (kind === 'block' && mostlyHidden(rect, bounds)), 'only hidden when the item is not on screen'); continue; }
         n++;
         assert.ok(p.left >= 8 && p.left + size.w <= 1216 - 8, `${kind} left ${p.left}`);
         assert.ok(p.top >= 8 && p.top + size.h <= 700 - 8, `${kind} top ${p.top} for y=${y}`);
@@ -310,7 +310,7 @@ test('Page settings is a native dialog in the side-panel pattern, closes only wh
   assert.match(src, /d\.showModal\(\)/);
   assert.match(src, /trapTab\(d\)/);
   assert.match(src, /put\('\/site\/menu', \{ items: plan\.menu, rev: menu\.rev \}\)/, 'the menu is saved with the version it started from');
-  assert.match(src, /patch\(`\/site\/pages\/\$\{page\.id\}`, plan\.patch\)/);
+  assert.match(src, /patch\(`\/site\/pages\/\$\{page\.id\}`, \{ \.\.\.plan\.patch, from: \{ title: page\.title, slug: page\.slug, nav_label/, 'it says what it started from');
   assert.match(src, /addEventListener\('cancel', \(e\) => \{ e\.preventDefault\(\); ask\(\); \}\)/, 'Escape asks first when something was changed');
   assert.match(src, /Throw away your changes\?/);
 });
@@ -414,4 +414,117 @@ test('Page settings: title, address and menu are saved with the same rules as th
   assert.ok(now.items.some((i) => i.type === 'page' && i.id === a) && !now.items.some((i) => i.id === b), 'the stale save changed nothing');
   const audited = db.prepare("SELECT detail FROM audit_log WHERE action = 'site.page' ORDER BY id DESC LIMIT 1").get();
   assert.ok(audited);
+});
+
+// ---------------------------------------------------------------- review fixes
+
+test('a block’s toolbar lines up with the block’s right edge; the gutter sits outside a Tablet or Phone page when there is room', () => {
+  const bounds = { l: 0, t: 0, r: 1216, b: 700 };
+  const size = { w: 200, h: 44 };
+  assert.equal(placeBar({ x: 100, y: 300, w: 600, h: 60 }, size, bounds, 'block').left, 500, 'right edges line up');
+  assert.equal(placeBar({ x: 100, y: 300, w: 100, h: 60 }, size, bounds, 'block').left, 8, 'a narrow block never pushes it off the left');
+  assert.equal(placeBar({ x: 0, y: 200, w: 1216, h: 300 }, size, bounds, 'section').left, 508, 'a section’s stays centred');
+  assert.equal(placeBar({ x: 100, y: 300, w: 600, h: 60 }, size, { ...bounds, l: 560 }, 'block'), null, 'under a drawer: nothing');
+  assert.equal(mostlyHidden({ x: 0, y: 0, w: 100, h: 10 }, { l: 70, t: 0, r: 500, b: 500 }), true);
+  assert.equal(mostlyHidden({ x: 0, y: 0, w: 100, h: 10 }, { l: 30, t: 0, r: 500, b: 500 }), false);
+  const phone = { x: 413, y: 100, w: 390, h: 300 };
+  const g = placeGutter(phone, { w: 46, h: 140 }, { l: 413, t: 0, r: 803, b: 700 }, 1216);
+  assert.equal(g.left, 811, 'just outside the page’s right edge');
+  assert.equal(placeGutter({ x: 0, y: 100, w: 1216, h: 300 }, { w: 46, h: 140 }, bounds, 1216).left, 1162, 'a full-width page has no outside: inside it, 8 px in');
+});
+
+test('the gallery’s pictures use sample words with the church’s name, search finds words and keywords, and an empty search is a card with a way out', async () => {
+  const { galleryItems, thumbDoc } = await import('../public/js/website/gallery.js');
+  for (const [id, t] of Object.entries(SECTION_TEMPLATES)) {
+    assert.ok(t.sample, `${id} has sample words`);
+    assert.ok(t.keywords, `${id} has search words`);
+    const doc = thumbDoc(id, 'Grace Church');
+    assert.ok(!/A heading|Write something here|\[|\{church\}/.test(doc.replace(/<style>[^]*?<\/style>/, '')) || id === 'blank', id);
+  }
+  assert.match(thumbDoc('welcome', 'Grace Church'), /Welcome to Grace Church/);
+  assert.match(thumbDoc('welcome', '<b>X</b>'), /&lt;b&gt;X&lt;\/b&gt;/, 'the name is only text');
+  assert.match(thumbDoc('blank'), /\.sec-in:empty::after/, 'an empty section shows its hint');
+  assert.match(thumbDoc('blank'), /main>\.sec\{flex:1/, 'the section fills the picture');
+  assert.deepEqual(galleryItems('All', 'photo').map((i) => i.id), ['text-picture'], 'a keyword');
+  assert.ok(galleryItems('All', 'sundays').some((i) => i.id === 'three-columns'), 'a word from the sample');
+  assert.deepEqual(galleryItems('All', 'zzzz'), []);
+  const src = read('js/website/gallery.js');
+  assert.match(src, /const FRAME_W = 640/);
+  assert.match(src, /No sections match “\$\{query\.trim\(\)\}”\./);
+  assert.match(src, /Show all sections/);
+});
+
+test('the Edit panel no longer repeats the toolbar for a section, and the Icon block picks its symbol from a grid of buttons', async () => {
+  const { sectionPanel, blockPanel, iconPicker } = await import('../public/js/website/panel.js');
+  let d = ops.addSection({ v: 1, sections: [] }, 0, 'heading-text').doc;
+  const out = sectionPanel(d, d.sections[0].id).toString();
+  assert.ok(!/data-act="(up|down|dup|del)"/.test(out), 'no Move, Duplicate or Remove buttons');
+  assert.ok(!/<legend>Look<\/legend>/.test(out), 'no Look group');
+  assert.match(out, /In this section/);
+  const ic = ops.addBlock(d, d.sections[0].id, 'icon');
+  const panel = blockPanel(ic.doc, ic.id, []).toString();
+  assert.ok(!/<select data-f="prop:name"/.test(panel), 'not a list of words');
+  assert.equal((panel.match(/data-act="pick-icon"/g) || []).length, 24);
+  assert.equal((panel.match(/aria-pressed="true"/g) || []).length, 1, 'the chosen one is pressed');
+  assert.match(iconPicker('cross').toString(), /data-value="cross"[^>]*aria-pressed="true"[^>]*aria-label="Cross"/);
+  const css = read('css/app.css');
+  assert.match(css, /\.se-icons \{ display: grid; grid-template-columns: repeat\(6, 44px\)/);
+  assert.match(css, /\.site-ed:has\(\.se-drawer\.right\.open\) \.se-gutter \{ display: none; \}/);
+  assert.match(css, /\.se-style \{[^}]*width: 300px; min-width: 0/);
+  assert.match(css, /\.se-dt \{[^}]*var\(--serif\)/);
+});
+
+test('hover is a faint hint shown only while the pointer is in the frame; the selected block has air round its ring', () => {
+  const css = read('site/edit.css');
+  const edit = read('js/site/edit.js');
+  assert.match(css, /body\.editing\.ptr \[data-bid\]:hover \{ box-shadow: 0 0 0 1px rgba\(26, 86, 196, 0\.45\); \}/);
+  assert.match(css, /body\.editing\.ptr \[data-sid\]:hover \{ box-shadow: inset 0 0 0 1px rgba/);
+  assert.ok(!/^body\.editing \[(data-bid|data-sid)\]:hover/m.test(css), 'no hover without the pointer class');
+  assert.match(css, /0 0 0 4px #fff, 0 0 0 6px #1a56c4/);
+  assert.match(css, /\.b-spacer \{ background: repeating-linear-gradient/, 'a Spacer can be seen in the editor');
+  assert.match(edit, /classList\.add\('ptr'\)/);
+  assert.match(edit, /pointerleave/);
+});
+
+test('a section’s name is cut on a word boundary with an ellipsis, and an icon with no caption is not in the Edit text list', async () => {
+  const { sectionName } = await import('../public/js/site/registry.js');
+  const { textItems } = await import('../public/js/website/text-items.js');
+  const long = { variant: 'stack', blocks: [{ type: 'heading', props: { text: 'Welcome to the Meadowbrook family and everything we do together' } }] };
+  const name = sectionName(long, 0);
+  assert.equal(name, 'Welcome to the Meadowbrook family and…');
+  assert.ok(name.length <= 41);
+  assert.equal(sectionName({ variant: 'stack', blocks: [{ type: 'heading', props: { text: 'Sundays' } }] }, 0), 'Sundays');
+  let d = ops.addSection({ v: 1, sections: [] }, 0, 'blank').doc;
+  const sid = d.sections[0].id;
+  d = ops.addBlock(d, sid, 'icon').doc;
+  const withCap = ops.addBlock(d, sid, 'icon');
+  d = ops.setProp(withCap.doc, withCap.id, 'caption', 'Kids').doc;
+  assert.deepEqual(textItems(d).map((i) => i.type), ['icon'], 'only the one with words');
+});
+
+test('keyboard focus is never dropped on the page when the toolbar is redrawn (so a Delete can’t remove what an undo brought back)', () => {
+  const ed = read('js/website/editor.js');
+  assert.match(ed, /const hadFocus = overlay\.contains\(document\.activeElement\)/);
+  assert.match(ed, /if \(!overlay\.contains\(document\.activeElement\)\) railBtn\('edit'\)\?\.focus\(\)/);
+  assert.ok(ed.indexOf('const hadFocus') < ed.indexOf("mount(overlay, kind === 'section'"), 'noted before the buttons are replaced');
+});
+
+test('Page settings do not overwrite someone else’s change: a save says what it started from, and the second of two is refused with the current values', async () => {
+  const id = (await api('admin', 'POST', '/site/pages', { title: 'Race', slug: 'race' })).data.id;
+  const from = { title: 'Race', slug: 'race', nav_label: '' };
+  const first = await api('admin', 'PATCH', `/site/pages/${id}`, { title: 'Race one', nav: { label: 'One' }, from });
+  assert.equal(first.status, 200);
+  const second = await api('admin', 'PATCH', `/site/pages/${id}`, { title: 'Race two', slug: 'race-two', from });
+  assert.equal(second.status, 409);
+  assert.match(second.data.error, /Someone else changed/);
+  assert.deepEqual(second.data.current, { title: 'Race one', slug: 'race', nav_label: 'One' });
+  const row = db.prepare('SELECT title, slug, nav FROM site_pages WHERE id = ?').get(id);
+  assert.deepEqual([row.title, row.slug, JSON.parse(row.nav).label], ['Race one', 'race', 'One'], 'the first save stands');
+  // from the newer values it works; a caller with no `from` still works; a malformed one is refused
+  assert.equal((await api('admin', 'PATCH', `/site/pages/${id}`, { title: 'Race three', from: second.data.current })).status, 200);
+  assert.equal((await api('admin', 'PATCH', `/site/pages/${id}`, { title: 'Race four' })).status, 200);
+  assert.equal((await api('admin', 'PATCH', `/site/pages/${id}`, { title: 'x', from: { title: 'a' } })).status, 400);
+  assert.equal((await api('admin', 'PATCH', `/site/pages/${id}`, { title: 'x', from: 'nope' })).status, 400);
+  assert.equal(db.prepare('SELECT title FROM site_pages WHERE id = ?').get(id).title, 'Race four');
+  assert.equal((await api('vol', 'PATCH', `/site/pages/${id}`, { title: 'No', from: { title: 'Race four', slug: 'race', nav_label: 'One' } })).status, 403);
 });

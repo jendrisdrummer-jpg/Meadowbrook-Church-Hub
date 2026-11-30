@@ -2,6 +2,7 @@
 // it holds) and FIELDS (what to call it), so a new block type needs no new panel code. Pure drawing: these
 // return html`` and never touch the page; editor.js wires the clicks and typing.
 import { html, icon, options, raw } from '../lib.js';
+import { iconSvg, ICON_CHOICES } from '../site/icons.js';
 import { BLOCKS, FIELDS, SECTION_FIELDS, SECTION_VARIANTS, LIMITS, has, sectionName, firstHeadingId } from '../site/registry.js';
 import { richToText } from '../site/richtext.js';
 import { locate, describe } from '../site/ops.js';
@@ -96,6 +97,10 @@ export function pagePanel(page, doc) {
   </div>`;
 }
 
+// The Icon block's symbols: a grid of 44 px buttons (not a list of words), the chosen one pressed.
+export const iconPicker = (current) => html`<fieldset class="field se-iconpick"><legend>${meta('icon', 'name').label}</legend>
+  <div class="se-icons">${Object.entries(ICON_CHOICES).map(([n, label]) => html`<button type="button" class="se-ico" data-act="pick-icon" data-value="${n}" data-f="pick:${n}" aria-pressed="${String(current === n)}" aria-label="${label}" title="${label}">${raw(iconSvg(n))}</button>`)}</div></fieldset>`;
+
 export function sectionPanel(doc, id) {
   const at = locate(doc, id);
   const s = at.section;
@@ -104,12 +109,7 @@ export function sectionPanel(doc, id) {
   return html`<div class="stack">
     <h2 class="se-h">${sectionName(s, n)}</h2>
     <p class="muted small" style="margin:0">Section ${n + 1} of ${doc.sections.length}</p>
-    ${actionBar('section', { up: n > 0, down: n < doc.sections.length - 1, section: true })}
-    <fieldset class="se-group"><legend>Look</legend>
-      ${['variant', 'scheme', 'space', 'width'].map((k) => field({ kind: { k: 'enum', values: Object.keys(SECTION_FIELDS[k].values) }, label: SECTION_FIELDS[k].label, values: SECTION_FIELDS[k].values, value: s[k], f: `sec:${k}` }))}
-      ${field({ kind: { k: 'text', max: 40 }, label: SECTION_FIELDS.anchor.label, hint: SECTION_FIELDS.anchor.hint, value: s.anchor, f: 'sec:anchor' })}
-      <p class="muted small" style="margin:0">${SECTION_VARIANTS[s.variant]?.hint || ''}</p>
-    </fieldset>
+    <p class="muted small" style="margin:0">Layout, colours and spacing are on the section’s toolbar (Style), and its width and order on the right edge. Add, move or remove it from the toolbar too.</p>
     <fieldset class="se-group"><legend>In this section</legend>
       ${s.blocks.length ? html`<ul class="se-tree">${blocks(s.blocks)}</ul>` : html`<p class="muted small" style="margin:0">This section is empty. Add a block, or remove the section.</p>`}
       ${addBlockRow(s.id, null, s.blocks.length < LIMITS.blocksPerSection)}
@@ -131,7 +131,7 @@ export function blockPanel(doc, id, pages) {
     <p class="muted small" style="margin:0">${where}. ${def.hint}</p>
     ${actionBar('block', { up: at.index > 0, down: at.index < at.list.length - 1, section: false })}
     <div class="se-group">
-      ${props.map(([name, kind]) => field({ kind, label: meta(b.type, name).label, hint: meta(b.type, name).hint, values: meta(b.type, name).values, value: b.props[name], f: `prop:${name}`, pages }))}
+      ${props.map(([name, kind]) => (b.type === 'icon' && name === 'name' ? iconPicker(b.props.name) : field({ kind, label: meta(b.type, name).label, hint: meta(b.type, name).hint, values: meta(b.type, name).values, value: b.props[name], f: `prop:${name}`, pages })))}
       ${b.type === 'image' ? html`<p class="muted small" style="margin:0">Choosing a picture comes in a later step. For now this shows a box where it will go.</p>` : ''}
       ${styles.map(([name, kind]) => field({ kind: { k: 'enum', values: kind.values }, label: meta(b.type, name).label, values: meta(b.type, name).values, value: b.style[name] ?? kind.values[0], f: `style:${name}` }))}
     </div>

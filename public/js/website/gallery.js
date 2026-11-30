@@ -7,35 +7,42 @@ import { SECTION_TEMPLATES, SECTION_CATEGORIES, has } from '../site/registry.js'
 import { renderPage } from '../site/render.js';
 import { addSection } from '../site/ops.js';
 
-const FRAME_W = 800; // the page is drawn this wide (the site's own tablet layout), then scaled to fit the card
+const FRAME_W = 640; // the page is drawn this wide, then scaled to fit the card
 const FRAME_H = 380;
 
 // One section as a small web page. Nothing here is typed by a person: the section comes from the registry, and the
 // renderer escapes everything. The frame is sandboxed with no scripts at all.
-export function thumbDoc(id) {
+export function thumbDoc(id, church = '') {
   const t = has(SECTION_TEMPLATES, id) ? SECTION_TEMPLATES[id] : null;
   if (!t) return '';
-  const doc = addSection({ v: 1, sections: [] }, 0, id).doc;
+  const doc = addSection({ v: 1, sections: [] }, 0, id, { sample: true, church }).doc;
   const body = renderPage(doc, {}, {}, {}).html;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${FRAME_W}"><link rel="stylesheet" href="/site/site.css"><style>html{overflow:hidden}body{background:#fff}</style></head><body><main>${body}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${FRAME_W}"><link rel="stylesheet" href="/site/site.css"><style>html{overflow:hidden}body{background:#fff}main{min-height:100vh;display:flex;flex-direction:column}main>.sec{flex:1;display:flex;flex-direction:column;justify-content:center}.sec-in:empty::after{content:'An empty section. Blocks go here.';display:block;padding:28px;text-align:center;color:#4a5565;border:2px dashed #6b7686;border-radius:12px}</style></head><body><main>${body}</main></body></html>`;
 }
 
 // What the grid shows for a category and a search. Pure, so it is tested without a browser.
+// The plain words a section's sample shows, so a search for "Sundays" or "kids" finds it.
+const wordsOf = (v, out = []) => {
+  if (typeof v === 'string') out.push(v);
+  else if (Array.isArray(v)) v.forEach((x) => wordsOf(x, out));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (['props', 'blocks', 'cols', 'text', 'label', 'body', 'runs', 't', 'items'].includes(k)) wordsOf(x, out);
+  return out;
+};
 export function galleryItems(category = 'All', query = '') {
   const q = query.trim().toLowerCase();
   return Object.entries(SECTION_TEMPLATES)
-    .filter(([, t]) => (category === 'All' || t.category === category) && (!q || `${t.label} ${t.hint}`.toLowerCase().includes(q)))
+    .filter(([, t]) => (category === 'All' || t.category === category) && (!q || `${t.label} ${t.hint} ${t.keywords || ''} ${wordsOf(t.sample).join(' ')}`.toLowerCase().includes(q)))
     .map(([id, t]) => ({ id, label: t.label, hint: t.hint, category: t.category }));
 }
 
-const card = (it) => html`<li class="se-card">
-  <div class="se-thumb" aria-hidden="true"><iframe class="se-thumb-f" sandbox="" inert tabindex="-1" loading="lazy" title="" srcdoc="${thumbDoc(it.id)}" style="width:${FRAME_W}px;height:${FRAME_H}px"></iframe></div>
+const card = (it, church) => html`<li class="se-card">
+  <div class="se-thumb" aria-hidden="true"><iframe class="se-thumb-f" sandbox="" inert tabindex="-1" loading="lazy" title="" srcdoc="${thumbDoc(it.id, church)}" style="width:${FRAME_W}px;height:${FRAME_H}px"></iframe></div>
   <button type="button" class="se-cardbtn" data-tpl="${it.id}"><b>${it.label}</b><span class="muted small">${it.hint}</span></button>
 </li>`;
 
 // Opens the gallery. `add(id)` is called for every choice; it throws nothing the gallery needs to handle.
 // Resolves when the gallery closes.
-export function openGallery({ add }) {
+export function openGallery({ add, church = '' }) {
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'se-gallery';
@@ -60,7 +67,7 @@ export function openGallery({ add }) {
     const fit = () => { const w = $('.se-thumb', d)?.clientWidth || 0; if (w) grid.style.setProperty('--k', String(w / FRAME_W)); };
     const drawGrid = () => {
       const items = galleryItems(category, query);
-      mount(grid, items.length ? html`<ul class="se-cards" role="list">${items.map(card)}</ul>` : html`<p class="muted se-note">No section called that.</p>`);
+      mount(grid, items.length ? html`<ul class="se-cards" role="list">${items.map((it) => card(it, church))}</ul>` : html`<div class="se-gal-none"><p>No sections match “${query.trim()}”.</p><button type="button" class="btn" data-act="show-all">Show all sections</button></div>`);
       fit();
     };
     drawCats();
@@ -75,6 +82,7 @@ export function openGallery({ add }) {
     d.addEventListener('click', (e) => {
       const c = e.target.closest('[data-cat]');
       if (c) { category = c.dataset.cat; drawCats(); drawGrid(); $(`[data-cat="${CSS.escape(category)}"]`, d)?.focus(); return; }
+      if (e.target.closest('[data-act="show-all"]')) { query = ''; category = 'All'; $('[data-gal-search]', d).value = ''; drawCats(); drawGrid(); $('[data-gal-search]', d).focus(); return; }
       const t = e.target.closest('[data-tpl]');
       if (t && has(SECTION_TEMPLATES, t.dataset.tpl)) {
         const keep = $('[data-keep]', d).checked;
