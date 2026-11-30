@@ -103,8 +103,10 @@ CREATE TABLE serving_rule_services (
 ALTER TABLE assignments ADD COLUMN outside_rule INTEGER NOT NULL DEFAULT 0;
 ```
 - Additive only; rollback = old code ignores the tables. No backfill.
-- A rule row stays if the person leaves the team (harmless; comes back if they rejoin). Removing a
-  rule = deleting the row (back to "any week").
+- **L2 (done):** a rule is deleted when the person leaves the team (removing them on the team screen, or
+  deleting the position that was their only place), in the same transaction, audited as
+  `serving_rule.clear` with `left_team`; rejoining starts with no rule. Merging and person/team deletion
+  already handled it (merge moves or drops; cascades). Removing a rule = deleting the row (back to "any week").
 - **Merge people** (`POST /people/:id/merge`): move rules to the kept person where they have none for
   that team; drop the duplicate's otherwise. Update the list in `docs/database.md#merging-people`.
 - Multi-church: both tables hang off `people`/`teams`, so a future `church_id` on those carries over.

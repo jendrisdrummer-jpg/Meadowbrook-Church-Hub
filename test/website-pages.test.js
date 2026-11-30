@@ -456,8 +456,8 @@ test('the editor’s canvas (?edit=1): the same page with handles and one script
   assert.equal(r.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.match(r.text, /<body class="editing">/);
-  assert.match(r.text, /<script src="\/js\/site\/edit\.js"><\/script>/);
-  assert.equal((r.text.match(/<script/g) || []).length, 1, 'exactly one script, and it is ours');
+  assert.match(r.text, /<script src="\/js\/site\/edit-rich\.js"><\/script><script src="\/js\/site\/edit\.js"><\/script>/);
+  assert.equal((r.text.match(/<script/g) || []).length, 2, 'exactly two scripts, both ours (the typing helper and the canvas script)');
   assert.ok(!/<script>|onclick=|javascript:/i.test(r.text));
   assert.match(r.text, /data-sid="[a-z0-9]+" data-label="Big welcome · Welcome to Test Church"/);
   assert.match(r.text, /href="\/site\/edit\.css"/);
@@ -481,7 +481,7 @@ test('the canvas is for the website team only, and a hostile page is as inert in
   const payload = '<img src=x onerror=alert(1)><script>alert(2)</script>';
   await api('admin', 'PUT', `/site/pages/${id}/draft`, { rev, doc: { v: 1, sections: [{ blocks: [{ type: 'heading', props: { text: payload } }, { type: 'text', props: { body: [{ k: 'p', runs: [{ t: payload, href: 'javascript:alert(3)' }] }] } }] }] } });
   const r = await preview('admin', '/site-preview/children?edit=1');
-  assert.equal((r.text.match(/<script/g) || []).length, 1);
+  assert.equal((r.text.match(/<script/g) || []).length, 2);
   assert.ok(!/<img|javascript:|onerror=/i.test(r.text.replace(/&lt;img[^&]*&gt;/g, '')));
   assert.match(r.text, /&lt;script&gt;alert\(2\)&lt;\/script&gt;/);
 });

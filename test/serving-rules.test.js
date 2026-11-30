@@ -471,3 +471,87 @@ test('members_set_rules is on only for true or 1', async () => {
     assert.equal(db.prepare('SELECT members_set_rules v FROM teams WHERE id = ?').get(ID.team).v, want, String(value));
   }
 });
+
+// ---------------------------------------------------------------- leaving a team ends the rule
+const ruleRows = (who, team) => db.prepare('SELECT COUNT(*) n FROM serving_rules WHERE person_id = ? AND team_id = ?').get(ID[who], team).n;
+const addMember = (team, who, pos) => db.prepare('INSERT OR IGNORE INTO team_members (team_id, person_id, position_id) VALUES (?, ?, ?)').run(team, ID[who], pos);
+
+test('removing someone from a team deletes their rule for that team only, and re-adding starts fresh', async () => {
+  reset();
+  addMember(ID.greet, 'vic', ID.gpos);
+  await rule('tom', 'vic', ID.team, { weeks: [1, 3], service_type_ids: [ID.nine] });
+  await rule('lee', 'vic', ID.greet, { weeks: [2] });
+  const res = await api('tom', 'DELETE', `/teams/${ID.team}/members/${ID.vic}`);
+  assert.equal(res.status, 200);
+  assert.equal(ruleRows('vic', ID.team), 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM serving_rule_services WHERE person_id = ? AND team_id = ?').get(ID.vic, ID.team).n, 0);
+  assert.equal(ruleRows('vic', ID.greet), 1, 'their rule on another team stays');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM team_members WHERE person_id = ? AND team_id = ?').get(ID.vic, ID.team).n, 0);
+  const line = db.prepare("SELECT detail FROM audit_log WHERE action = 'serving_rule.clear'").all().map((a) => a.detail).join();
+  assert.match(line, /left_team/);
+  // back on the team: no rule
+  const back = await api('tom', 'PUT', `/teams/${ID.team}/members/${ID.vic}`, { position_ids: [ID.pos] });
+  assert.equal(back.status, 200);
+  assert.equal(ruleRows('vic', ID.team), 0);
+  assert.equal((await api('tom', 'GET', `/people/${ID.vic}`)).status, 200);
+});
+
+test('changing someone’s positions on a team keeps their rule; leaving does not touch scheduled assignments', async () => {
+  reset();
+  await rule('tom', 'vic', ID.team, { weeks: [3] });
+  const put = await api('tom', 'PUT', `/teams/${ID.team}/members/${ID.vic}`, { position_ids: [ID.pos] });
+  assert.equal(put.status, 200);
+  assert.equal(ruleRows('vic', ID.team), 1);
+  db.prepare("INSERT INTO assignments (service_id, position_id, person_id, status) VALUES (?, ?, ?, 'accepted')").run(ID.mar15, ID.pos, ID.vic);
+  assert.equal((await api('tom', 'DELETE', `/teams/${ID.team}/members/${ID.vic}`)).status, 200);
+  assert.equal(ruleRows('vic', ID.team), 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM assignments WHERE person_id = ?').get(ID.vic).n, 1);
+});
+
+test('removing a member without a rule still works, and removal guards are unchanged', async () => {
+  reset();
+  addMember(ID.team, 'vic', ID.pos);
+  await rule('tom', 'vic', ID.team, { weeks: [3] });
+  // a leader of another team, a volunteer, and no sign-in can't remove them, and the rule survives
+  assert.equal((await api('lee', 'DELETE', `/teams/${ID.team}/members/${ID.vic}`)).status, 403);
+  assert.equal((await api('vic', 'DELETE', `/teams/${ID.team}/members/${ID.vic}`)).status, 403);
+  assert.equal((await api('nobody', 'DELETE', `/teams/${ID.team}/members/${ID.vic}`)).status, 401);
+  assert.equal((await api('tom', 'DELETE', `/teams/${ID.team}/members/${ID.vic}`, undefined, { 'x-mb': '' })).status, 403); // no x-mb
+  assert.equal(ruleRows('vic', ID.team), 1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM team_members WHERE person_id = ? AND team_id = ?').get(ID.vic, ID.team).n, 1);
+  assert.equal((await api('tom', 'DELETE', `/teams/${ID.team}/members/${ID.nora}`)).status, 200); // not a member, no rule
+});
+
+test('merging people (the only way a person is removed) leaves no rules behind for the duplicate', async () => {
+  reset();
+  db.prepare("INSERT INTO people (id, first_name, last_name, email) VALUES (901, 'Gone', 'Dup', 'gone@example.org')").run();
+  db.prepare('INSERT INTO team_members (team_id, person_id, position_id) VALUES (?, 901, ?)').run(ID.team, ID.pos);
+  db.prepare('INSERT INTO serving_rules (person_id, team_id, weeks) VALUES (901, ?, ?)').run(ID.team, '2');
+  db.prepare('INSERT INTO serving_rules (person_id, team_id, weeks) VALUES (901, ?, ?)').run(ID.greet, '4');
+  assert.equal((await api('admin', 'POST', `/people/${ID.nora}/merge`, { duplicate_id: 901 })).status, 200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM serving_rules WHERE person_id = 901').get().n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM serving_rule_services WHERE person_id = 901').get().n, 0);
+});
+
+test('deleting a person row removes their rules (cascade)', () => {
+  reset();
+  db.prepare("INSERT INTO people (id, first_name, last_name) VALUES (902, 'Temp', 'Person')").run();
+  db.prepare('INSERT INTO serving_rules (person_id, team_id) VALUES (902, ?)').run(ID.team);
+  db.prepare('INSERT INTO serving_rule_services (person_id, team_id, service_type_id) VALUES (902, ?, ?)').run(ID.team, ID.nine);
+  db.prepare('DELETE FROM people WHERE id = 902').run();
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM serving_rules WHERE person_id = 902').get().n, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM serving_rule_services WHERE person_id = 902').get().n, 0);
+});
+
+test('deleting a position ends the rule only for people it was the last place of', async () => {
+  reset();
+  const second = Number(db.prepare('INSERT INTO positions (team_id, name) VALUES (?, ?)').run(ID.team, 'Keys').lastInsertRowid);
+  addMember(ID.team, 'vic', ID.pos); // only on Vocals
+  addMember(ID.team, 'nora', ID.pos); addMember(ID.team, 'nora', second); // also on Keys
+  await rule('tom', 'vic', ID.team, { weeks: [1] });
+  await rule('tom', 'nora', ID.team, { weeks: [2] });
+  assert.equal((await api('tom', 'DELETE', `/positions/${ID.pos}`)).status, 200);
+  assert.equal(ruleRows('vic', ID.team), 0);
+  assert.equal(ruleRows('nora', ID.team), 1);
+  assert.match(db.prepare("SELECT detail FROM audit_log WHERE action = 'serving_rule.clear'").all().map((a) => a.detail).join(), /left_team/);
+});

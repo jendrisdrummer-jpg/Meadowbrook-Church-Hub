@@ -100,6 +100,18 @@ function parseLayout(text) {
   try { const v = text ? JSON.parse(text) : null; return v && Array.isArray(v.order) && Array.isArray(v.hidden) ? v : null; } catch { return null; }
 }
 
+// Where to go after signing in: a path on this site only. Browsers drop tab, CR and LF when
+// parsing a URL, so "/\t/evil.example/" would become "//evil.example/"; refuse control
+// characters, spaces and backslashes outright, then check the parsed address stays on this site.
+export function safeNext(v) {
+  if (typeof v !== 'string' || v.length > 300 || /[\x00-\x20\\]/.test(v) || !v.startsWith('/') || v.startsWith('//')) return '/';
+  try {
+    const base = 'https://hub.invalid';
+    const u = new URL(v, base);
+    return u.origin === base && u.pathname.startsWith('/') && !u.pathname.startsWith('//') ? v : '/';
+  } catch { return '/'; }
+}
+
 // The public address of this request's site: PUBLIC_URL (dashboard) or MB_APP_URL (member
 // app) when the request came in on that host, otherwise the request's own origin.
 export function siteOrigin(req) {
@@ -371,8 +383,6 @@ export function authRoutes(app, db) {
   // Sign-in returns to the address it started from: the dashboard (PUBLIC_URL) or the member
   // app (MB_APP_URL). Both callback URLs must be listed in the Google Cloud client.
   const callbackUrl = (req) => `${siteOrigin(req)}/auth/google/callback`;
-  // Where to go after signing in: a path on this site only.
-  const safeNext = (v) => (typeof v === 'string' && /^\/(?!\/)/.test(v) && !v.includes('\\') ? v.slice(0, 300) : '/');
 
   app.get('/auth/options', (_req, res) => {
     res.json({

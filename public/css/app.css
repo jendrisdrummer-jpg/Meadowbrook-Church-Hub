@@ -1881,3 +1881,58 @@ dialog.md-panel.se-settings { width: min(420px, 100vw); }
 .pill.outside { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .sch-chip .pill.outside { padding: 0 6px; font-size: 0.6875rem; flex: none; }
 .sch-chip.outside-rule { flex-wrap: wrap; white-space: normal; row-gap: 2px; } /* the tag drops under the name in a narrow cell instead of being clipped */
+
+/* ---- Website page editor (R5): typing in place, the "+" points, drag and drop ---- */
+.se-grip { cursor: grab; touch-action: none; }
+.se-grip:active { cursor: grabbing; }
+.se-over2 { z-index: 6; }
+/* The formatting bar and the link box replace the block's toolbar; pressed buttons look pressed in words too (aria-pressed). */
+.se-fb[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 2px var(--accent-text); } /* the ring is the shape cue: colour alone doesn't say “on” */
+.se-linkbar { flex-wrap: wrap; width: min(420px, calc(100% - 16px)); }
+.se-linkf { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.se-linkl { font-size: 0.75rem; font-weight: 600; color: var(--text); padding-left: 2px; }
+.se-linkf input[aria-invalid="true"] { border-color: var(--bad); }
+.se-linkf input { width: 100%; min-height: 34px; padding: 0 10px; box-sizing: border-box; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 0.875rem; }
+.se-linkf input:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.se-linkerr { flex-basis: 100%; margin: 2px 6px 4px; color: var(--bad); font-weight: 600; }
+.se-linkerr[hidden] { display: none; }
+@media (pointer: coarse), (max-width: 1099px) { .se-linkf input { min-height: 44px; } }
+/* The "+" between sections and blocks: one thin accent line and a round button, only where the pointer is. */
+.se-plusw { position: absolute; height: 0; pointer-events: none; }
+.se-plusw[hidden], .se-dropline[hidden], .se-ghost[hidden] { display: none; }
+.se-plusl { position: absolute; left: 0; right: 0; top: -1px; height: 2px; border-radius: 1px; background: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, #fff 70%, transparent); }
+.se-plus { position: absolute; left: 50%; top: 0; width: 24px; height: 24px; margin: -12px 0 0 -12px; display: grid; place-items: center; padding: 0; border: 2px solid var(--panel); border-radius: 50%; background: var(--accent); color: var(--accent-ink); cursor: pointer; pointer-events: auto; box-shadow: var(--shadow-pop); }
+.se-plus .ic { width: 14px; height: 14px; }
+.se-plus::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; } /* a bigger target than it looks */
+/* Between sections the pointer's "+" is a pill with words (a block's stays an icon). */
+.se-plus-w { display: none; font: 600 0.8125rem/1 var(--font); white-space: nowrap; }
+.se-plusw[data-kind="section"] .se-plus { width: auto; height: 28px; margin: 0; transform: translate(-50%, -50%); gap: 4px; padding: 0 12px 0 8px; border-radius: 14px; grid-auto-flow: column; }
+.se-plusw[data-kind="section"] .se-plus::before { border-radius: 18px; }
+.se-plusw[data-kind="section"] .se-plus-w { display: inline; }
+@media (pointer: coarse), (max-width: 1099px) {
+  .se-plusw[data-kind="block"] .se-plus { width: 44px; height: 44px; margin: -22px 0 0 -22px; } .se-plusw[data-kind="block"] .se-plus .ic { width: 22px; height: 22px; }
+  .se-plusw[data-kind="section"] .se-plus { height: 44px; border-radius: 22px; padding: 0 16px 0 12px; }
+}
+.se-plus:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+/* Drag and drop: where it will land, or why it can't. The page's own item fades (in the frame); the toolbars step aside. */
+.se-dropline { position: absolute; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, #fff 75%, transparent); pointer-events: none; }
+.se-dropline.same { opacity: .45; }
+/* A refused line is dashed in a fixed strong red (the theme's red is faint on dark) and keeps the white halo, so it shows on any section colour. */
+.se-dropline.no { background: repeating-linear-gradient(90deg, #b3342a 0 8px, transparent 8px 14px); box-shadow: 0 0 0 2px color-mix(in srgb, #fff 75%, transparent); }
+/* Round end caps say where the line starts and stops; a refused line has none. */
+.se-dropline::before, .se-dropline::after { content: ""; position: absolute; top: -3.5px; width: 10px; height: 10px; border-radius: 50%; background: inherit; box-shadow: inherit; }
+.se-dropline::before { left: -5px; }
+.se-dropline::after { right: -5px; }
+.se-dropline.no::before, .se-dropline.no::after { display: none; }
+.se-ghost { position: absolute; max-width: min(320px, 70%); padding: 6px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop); color: var(--text); font: 600 0.8125rem/1.25 var(--font); pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.se-ghost.no { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); white-space: normal; }
+.site-ed.is-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.site-ed.is-dragging .se-fbar, .site-ed.is-dragging .se-gutter { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) { .se-fbar, .se-gutter { transition: opacity .12s ease-out; } }
+.se-shield { position: absolute; inset: 0; z-index: 4; cursor: grabbing; touch-action: none; }
+.se-shield[hidden] { display: none; }
+/* The formatting bar stood on end when there is no room beside the words for the row: icons, with the Done word kept under its icon. */
+.se-fbar.vert { flex-direction: column; }
+.se-fbar.vert .se-fsep { width: auto; height: 1px; margin: 2px 4px; align-self: stretch; }
+.se-fbar.vert .se-fb:not(.sq) { flex-direction: column; gap: 2px; padding: 4px 0; min-width: 34px; font-size: 0.6875rem; }
+@media (pointer: coarse), (max-width: 1099px) { .se-fbar.vert .se-fb:not(.sq) { min-width: 44px; } }
