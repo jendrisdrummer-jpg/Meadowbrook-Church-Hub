@@ -306,7 +306,10 @@ function drawNav(focus) {
     : html`<a href="${first(g).external ? first(g).path : '#' + first(g).path}" class="nav-area ${here === g.key ? 'on' : ''}" data-area="${g.key}">${icon(g.icon)}<span>${g.group}</span><span class="nav-dot hidden" data-dot="${g.items.map((n) => n.badge).filter(Boolean).join(' ')}"><span class="sr-only">Something new inside</span></span>${icon('forward', 'ic chev')}</a>`);
   mount($('[data-nav]'), open
     ? html`<div class="nav-pane">
-        <button type="button" class="nav-back" data-back aria-label="Back to the main menu">${icon('back')}${icon('grid')}<span>All</span></button>
+        <div class="nav-top">
+          <button type="button" class="nav-back" data-back aria-label="Back to the main menu">${icon('back')}${icon('grid')}<span>All</span></button>
+          <a class="nav-home" href="#/" data-path="/" aria-label="Home">${icon('home')}<span>Home</span></a>
+        </div>
         <h2 class="nav-title" data-nav-title tabindex="-1">${open.group}</h2>
         ${open.items.map((n) => navLink(n))}
       </div>`
@@ -404,6 +407,11 @@ function openMore() {
   const camps = visibleCampuses();
   mount(dlg, html`<div class="sheet-body">
     <div class="sheet-head"><h2 id="more-title">More</h2><button type="button" class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
+    ${(() => {
+      const mine = profileLink();
+      const who = html`${avatar({ first_name: state.me.name, photo: state.me.photo })}<span class="sheet-me-text"><b>${state.me.name}</b><span class="muted small">${mine ? 'My profile' : NOT_LINKED_NOTE}</span></span>`;
+      return mine ? html`<a class="sheet-me" href="${mine}" data-profile>${who}${icon('forward', 'ic chev')}</a>` : html`<div class="sheet-me off">${who}</div>`;
+    })()}
     ${camps.length > 1 ? html`<label class="field">Campus<select data-campus></select></label>` : ''}
     ${groups.map((g) => html`<section aria-label="${g.group || 'Everyday'}"><div class="sheet-group">${g.group || 'Everyday'}</div><div class="sheet-tiles">${g.items.map(tile)}</div></section>`)}
     <div class="sheet-group">Appearance</div>
@@ -436,32 +444,59 @@ function openMore() {
   dlg.showModal();
 }
 
-// The signed-in person's menu: appearance and sign out.
+// Where "My profile" goes. Leaders and above open their own People page (GET /people/:id needs leader, and there is no
+// self-access on it, so below that we never point at it). Volunteers go to My info in the member app, where they
+// already edit their own details. An account with no linked person has nowhere to go yet (null).
+function profileLink() {
+  const id = state.me.personId;
+  if (!id) return null;
+  return can('leader') ? `#/people/${id}` : '/app/#/my-info';
+}
+const NOT_LINKED_NOTE = 'Your account isn’t linked to a person yet. The office can connect it.';
+
+// The signed-in person's menu: my profile, appearance and sign out.
 // On phones the sidebar is hidden, so the same menu also sits in the top bar.
-function drawMe(open = false, sel = '[data-me]') {
+function drawMe(open = false, sel = '[data-me]', focus = null) {
   if (sel === '[data-me]' && !open) drawMe(false, '[data-me-top]');
   const box = $(sel);
-  mount(box, html`${avatar({ first_name: state.me.name, photo: state.me.photo })}<span class="small">${state.me.name}<br><span class="muted">${state.me.role}</span></span>
-    ${open ? html`<div class="menu" role="menu">
-      <div class="menu-head">Appearance</div>
-      ${THEMES.map(([v, label]) => html`<button type="button" data-theme-pick="${v}" class="${state.me.theme === v ? 'on' : ''}">${state.me.theme === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
-      <hr><button type="button" data-logout>${icon('logout')} Sign out</button>
+  const mine = profileLink();
+  mount(box, html`<button type="button" class="me-btn" data-me-btn aria-haspopup="menu" aria-expanded="${String(open)}" aria-label="${state.me.name}, ${state.me.role}. Your menu">${avatar({ first_name: state.me.name, photo: state.me.photo })}<span class="small">${state.me.name}<br><span class="muted">${state.me.role}</span></span></button>
+    ${open ? html`<div class="menu" role="menu" aria-label="Your menu">
+      ${mine ? html`<a role="menuitem" href="${mine}" data-profile>${icon('user')} My profile</a>`
+        : html`<button type="button" role="menuitem" aria-disabled="true" data-profile-off aria-describedby="me-note">${icon('user')} My profile</button><p class="menu-note small muted" id="me-note">${NOT_LINKED_NOTE}</p>`}
+      <hr><div class="menu-head">Appearance</div>
+      ${THEMES.map(([v, label]) => html`<button type="button" role="menuitemradio" aria-checked="${String(state.me.theme === v)}" data-theme-pick="${v}" class="${state.me.theme === v ? 'on' : ''}">${state.me.theme === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
+      <hr><button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
     </div>` : ''}`);
+  const close = (refocus) => { drawMe(false, sel); if (refocus) $(sel).querySelector('[data-me-btn]')?.focus(); };
   box.onclick = async (e) => {
     // Keep the document listener below from closing the menu we're about to redraw.
     e.stopPropagation();
+    if (e.target.closest('[data-profile-off]')) return; // disabled: the note beside it says why
+    if (e.target.closest('[data-profile]')) return close(false); // the link itself navigates
     const pick = e.target.closest('[data-theme-pick]');
     if (pick) {
       state.me.theme = pick.dataset.themePick;
       applyTheme(state.me.theme, state.settings.brand_color);
       patch('/me', { theme: state.me.theme }).catch(fail);
-      return drawMe(true, sel);
+      return drawMe(true, sel, `[data-theme-pick="${state.me.theme}"]`);
     }
     if (e.target.closest('[data-logout]')) {
       return signOut();
     }
-    if (!e.target.closest('.menu')) drawMe(!open, sel);
+    if (e.target.closest('[data-me-btn]')) { if (open) close(true); else drawMe(true, sel, '[data-profile], [data-profile-off]'); }
   };
+  box.onkeydown = (e) => {
+    const items = [...box.querySelectorAll('.menu [role^="menuitem"]')];
+    if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); return close(true); }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) {
+      e.preventDefault();
+      const i = items.indexOf(document.activeElement);
+      items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    }
+    if (e.key === 'Tab' && open) setTimeout(() => { if (!box.contains(document.activeElement)) drawMe(false, sel); });
+  };
+  if (focus) box.querySelector(focus)?.focus();
   // Never let the menu run off the screen, whatever the layout puts the avatar next to.
   const menu = box.querySelector('.menu');
   if (menu) {

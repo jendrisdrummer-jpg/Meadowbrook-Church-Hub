@@ -1,6 +1,6 @@
 // The member app: what's on it comes from the dashboard's App Builder. Anyone can use it;
 // signing in adds the person's serving schedule, service plans and notifications.
-import { get, post, patch, html, raw, mount, icon, displayName, fmtDate, fmtTime, toast, fail, dialog, formData, options, scrollBehavior, fieldError, clearFieldErrors } from '../lib.js';
+import { get, post, patch, html, raw, mount, icon, avatar, displayName, fmtDate, fmtTime, toast, fail, dialog, formData, options, scrollBehavior, fieldError, clearFieldErrors } from '../lib.js';
 import { timeline } from '../plan.js';
 import { drawSchedule, drawNotifyCard, declineAssignment } from '../myschedule.js';
 import { isIOS, isMobile, isInstalled, inShell, canPromptInstall, promptInstall, currentSubscription, pushSupported, enableGuestPush, disableGuestPush } from '../push.js';
@@ -487,7 +487,7 @@ async function more(el, tab, q) {
   const forms = app.user && !preview ? await get('/forms').catch(() => []) : []; // forms for signed-in people
   const classes = app.user && !preview ? await get('/me/classes').catch(() => []) : []; // only shown to people who are in a class
   mount(el, html`<div class="card">${app.user
-      ? html`<div class="row"><b style="overflow-wrap:anywhere;min-width:0">${app.user.name}</b><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
+      ? html`<div class="row"><a class="m-me-row" href="#/my-info">${avatar({ first_name: app.user.name, photo: app.user.photo })}<span class="m-me-text"><b>${app.user.name}</b><span class="muted small">My profile</span></span></a><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
       : html`<div class="row"><span>Signed out</span><span class="spacer"></span><a class="btn small primary" href="${signInHref('/more')}">Sign in</a></div>`}</div>
     ${showInstall ? html`<div class="card"><h2>Get the app</h2>${isIOS
       ? html`<ol class="steps-inline small"><li>Open this page in <b>Safari</b>.</li><li>Tap the Share button ${share}.</li><li>Choose <b>Add to Home Screen</b>.</li></ol>`
@@ -601,7 +601,7 @@ async function chat(el, tab, id) {
 
 // ---------------------------------------------------------------- notifications
 function headerButtons() {
-  return app.user && !preview ? html`<a class="icon-btn bell" href="#/inbox" aria-label="Notifications">${icon('bell')}</a><a class="icon-btn m-chat-btn" href="#/chat" aria-label="Chat">${icon('chat')}<span class="nav-badge hidden" data-badge="chat"></span></a>` : '';
+  return app.user && !preview ? html`<a class="icon-btn bell" href="#/inbox" aria-label="Notifications">${icon('bell')}</a><a class="icon-btn m-chat-btn" href="#/chat" aria-label="Chat">${icon('chat')}<span class="nav-badge hidden" data-badge="chat"></span></a><a class="icon-btn m-me-btn" href="#/my-info" aria-label="My profile, ${app.user.name}">${avatar({ first_name: app.user.name, photo: app.user.photo })}</a>` : '';
 }
 
 async function inbox(el) {

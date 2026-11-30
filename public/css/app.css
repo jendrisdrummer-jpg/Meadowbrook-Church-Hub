@@ -146,6 +146,10 @@ h3 { font-size: 0.9375rem; font-weight: 600; margin: 0 0 6px; }
 .nav .nav-area .chev { width: 16px; height: 16px; margin-left: auto; }
 .nav-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; margin-left: -2px; }
 .nav-back { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 6px 12px 6px 8px; border: 0; background: none; border-radius: var(--r-ctl); color: var(--text-2); font: inherit; font-weight: 500; cursor: pointer; text-align: left; }
+.nav-top { display: flex; align-items: center; gap: 4px; }
+.nav-top .nav-back { flex: 1; min-width: 0; width: auto; }
+.nav .nav-home { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px 6px 10px; margin: 0; border-radius: var(--r-ctl); color: var(--text-2); font-weight: 500; flex: none; }
+.nav .nav-home .ic { width: 18px; height: 18px; color: var(--muted); }
 .nav-back:hover { background: var(--hover); color: var(--text); }
 .nav-back .ic { width: 18px; height: 18px; color: var(--muted); }
 .nav-title { margin: 10px 12px 6px; font: 500 1.25rem/1.2 var(--serif); letter-spacing: -.01em; }
@@ -167,6 +171,19 @@ h3 { font-size: 0.9375rem; font-weight: 600; margin: 0 0 6px; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .side-foot { margin-top: auto; padding: 10px 8px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .me { display: flex; align-items: center; gap: 9px; min-width: 0; }
+/* The name is a real button (keyboard, aria-expanded); it looks like the plain row it replaced. */
+.me-btn { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.me-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.menu a { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; color: inherit; text-decoration: none; }
+.menu a:hover { background: var(--hover); }
+.menu button[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.menu button[aria-disabled="true"]:hover { background: none; }
+.menu-note { margin: 0; padding: 0 8px 6px 32px; }
+.sheet-me { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--panel); color: inherit; text-decoration: none; min-height: 56px; }
+.sheet-me-text { display: grid; min-width: 0; flex: 1; }
+.sheet-me-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-me .chev { width: 18px; height: 18px; color: var(--muted); }
+.sheet-me.off { background: none; }
 /* Campus switcher at the top of the sidebar; Settings, Help and Feedback sit in a row under the user's name, which stays in view. */
 .side-campus { padding: 0 8px 8px; }
 .side-foot { position: sticky; bottom: -12px; padding-bottom: 12px; background: var(--bg); z-index: 2; }
@@ -199,7 +216,7 @@ h3 { font-size: 0.9375rem; font-weight: 600; margin: 0 0 6px; }
   .topbar h1.greeting { font-size: 1.4375rem; margin-bottom: 0; }
   .topbar .bell-wrap { order: 1; }
   .me-top { display: flex; order: 2; position: relative; cursor: pointer; }
-  .me-top > .small { display: none; }
+  .me-top .me-btn > .small { display: none; }
   .me-top .menu { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; width: min(240px, calc(100vw - 32px)); }
   .topbar [data-actions] { order: 4; flex: 0 0 100%; }
   .topbar [data-actions]:empty { display: none; }
