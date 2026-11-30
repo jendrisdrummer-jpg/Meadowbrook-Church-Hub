@@ -18,7 +18,7 @@ body.editing [data-sid].is-selected::before {
   box-shadow: 0 0 0 2px #fff; max-width: 90%; overflow: hidden; text-overflow: ellipsis;
 }
 body.editing [data-sid].is-selected::before { left: 8px; top: 8px; }
-body.editing .sec-in:empty::after { content: "This section is empty. Add a block from the panel."; display: block; padding: 28px; text-align: center; color: var(--c-muted); border: 2px dashed var(--c-line); border-radius: 12px; }
+body.editing .sec-in:empty::after { content: "This section is empty. Add a block from Blocks in the left bar."; display: block; padding: 28px; text-align: center; color: var(--c-muted); border: 2px dashed var(--c-line); border-radius: 12px; }
 /* A section that holds the selected block doesn't also light up under the mouse: one selected look at a time. */
 body.editing [data-sid]:has(.is-selected):hover { box-shadow: none; }
 /* In a narrow frame the toolbar fills the top edge, so the section's name tag moves to the bottom corner. */

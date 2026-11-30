@@ -107,6 +107,7 @@ test('the Spacer and Icon go through the editor’s operations and keep the docu
 
 test('the site stylesheet gives Spacer and Icon their sizes, and the symbol a modest size', () => {
   const css = read('site/site.css');
+  assert.match(css, /\.b-spacer \{ align-self: stretch; \}/, 'full width, so a centred section still has something to select');
   assert.match(css, /\.b-spacer\.sz-s \{ height: 12px; \}/);
   assert.match(css, /\.b-icon \.site-ic \{[^}]*width: 40px/);
   assert.match(css, /\.b-icon\.sz-l \.site-ic \{ width: 56px/);

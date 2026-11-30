@@ -65,6 +65,7 @@ img { max-width: 100%; height: auto; }
 .b-divider hr { border: 0; border-top: 1px solid var(--c-line); margin: 0; opacity: 0.6; }
 .b-divider.sz-s { padding-block: 6px; } .b-divider.sz-m { padding-block: 14px; } .b-divider.sz-l { padding-block: 28px; }
 .b-divider.look-space.sz-s { height: 12px; } .b-divider.look-space.sz-m { height: 28px; } .b-divider.look-space.sz-l { height: 56px; }
+.b-spacer { align-self: stretch; } /* full width even in a centred section, so it can be seen and selected in the editor */
 .b-spacer.sz-s { height: 12px; } .b-spacer.sz-m { height: 32px; } .b-spacer.sz-l { height: 64px; }
 .sec-in > .b-spacer { margin-block: -9px; } /* the section's own gap on each side is part of the space */
 .b-icon { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; color: var(--c-accent); }
