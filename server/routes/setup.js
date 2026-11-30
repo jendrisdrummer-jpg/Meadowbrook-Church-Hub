@@ -6,6 +6,7 @@ import { requireRole, requireAllCampuses, accountInReach, canCampus, rank, ROLES
 import { getSetting, setSetting, updateFields, ensureAccountLinkIndex, duplicateAccountLinks } from '../db.js';
 import { bad, notFound, forbidden, int, str, required, oneOf, audit, HttpError } from '../http.js';
 import { notify } from '../notify.js';
+import { publicDemoOn } from '../demo-profile.js';
 import { closeStreams } from '../live.js';
 import { revokeCheckin } from './checkin.js';
 import { syncLeaderAccessFor } from './teams.js';
@@ -177,7 +178,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
 
   r.get('/me', (req, res) => {
     if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
-    res.json(req.user);
+    res.json(publicDemoOn() ? { ...req.user, demo: true } : req.user); // demo: tells the pages to say "Not available in the demo"
   });
 
   // Personal preferences anyone can change for themselves.

@@ -56,7 +56,22 @@ Where data lives: [database.md](database.md#sensitive-data).
 | Audit | `audit_log` for significant changes | `http.js` |
 | Backups | AES-256-GCM with a key derived (scrypt) from `MB_BACKUP_PASSWORD`; Drive access limited to files the hub creates | `backup.js` |
 | The demo seed can't wipe real data | `scripts/seed-demo.js` deletes the database it points at, and the Docker image ships `scripts/` next to `MB_DB=/data/meadowbrook.db`. So the seed refuses to run when `NODE_ENV=production` or `RENDER` is set, when the target is outside this project's `data/` folder (symlinks followed), and when the file exists but lacks the `sample_data` marker (checked read-only before anything is deleted). The seed writes the marker | `server/sample.js`, `test/seed-guard.test.js` |
+| Public demo mode | `MB_PUBLIC_DEMO=1` makes a separate sample site. It refuses to start if a real-only setting is present (`STRIPE_*`, Google, Drive backup, email, YouTube, Mux, Daily, push, `MB_ADMIN_EMAILS`, `MB_DEV_LOGIN`; names only are logged) or if its database folder is `/data` or outside the temp and `data/` folders. One-click sign-in (`POST /auth/demo`) exists only in demo mode, takes one of four fixed keys (never an email), is rate limited and needs `x-mb`. Other sign-in routes, uploads and real-service routes answer 403. Outgoing requests are refused as in offline mode. See [Public demo threat notes](#public-demo-threat-notes) | `server/demo-profile.js`, `server/publicdemo.js`, `test/public-demo.test.js` |
 | Copies of real data on a laptop | Offline mode (`MB_OFFLINE=1`) refuses every outgoing web request except to the machine itself (redirects included), keeps email in the local outbox, listens on 127.0.0.1 only, and starts no background jobs, so a copy can't push to phones, send email or reminders, or touch the church's Drive. The restore script asks for the password without echo, never overwrites, writes files readable by you only, and refuses to write inside the code folder; the check opens copies read-only. Session tokens are stored hashed, so a decrypted copy holds no usable sign-ins | `offline.js`, `restore-check.js`, [restore-drill.md](restore-drill.md) |
+
+## Public demo threat notes
+
+The demo ([public-demo.md](public-demo.md)) is deliberately open: anyone with the link is signed in as an
+admin of a made-up church. That is safe only because nothing real is reachable from it.
+
+| Risk | Control |
+|---|---|
+| The demo is started against real data or keys (a copied environment, a wrong disk) | Refuses to start on any real-only variable or a `/data` or unknown folder; ignores `MB_DB`; never deletes a file that isn't marked sample data; no disk is attached |
+| The demo is used to reach real services (spam mail, push, charges, YouTube or Drive calls) | No keys exist in it; outgoing requests to other sites are refused; mail is kept in memory; push is a no-op; no background jobs; upload and integration routes answer 403 |
+| The demo sign-in is used to reach other accounts | The route takes a fixed key, not an email; it exists only in demo mode; a visitor-edited demo account's role is reset at sign-in |
+| Abuse: hammering sign-in, filling the free service | Rate limit on `/auth/demo`; request body limits unchanged; no uploads; a restart or the 3 a.m. reset clears everything |
+| A visitor mistakes it for the live Hub, or enters real details | The bar on every page says everything is made up and resets nightly; sign-in is by role buttons only, so nobody creates an account or types a password |
+| The flag reaches the live service by mistake | Settings → Checks on the live Hub would show test sign-in and keys as usual; the live service must never set `MB_PUBLIC_DEMO`. With it set on a service holding real keys, the server refuses to start instead of running |
 
 ## Severity scale (for findings)
 

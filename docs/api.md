@@ -174,6 +174,8 @@ without the owner's approval.**
 | Mux (dormant: not used by the church, no staff screen) | Live stream key, recordings, uploads, trims, podcast audio (polled every minute, no webhook) | `mux.js`, `podcast.js` | `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET` | `MB_MUX_API` |
 | Render | Hosting, disk, env vars | `Dockerfile` | `MB_TRUST_PROXY=2`, `PUBLIC_URL`, `MB_APP_URL` | |
 
+Public demo only (`MB_PUBLIC_DEMO=1`, see [public-demo.md](public-demo.md)): `POST /auth/demo` `{ who: pastor|staff|leader|volunteer }` signs into a fixed made-up account (404 when the flag is off); `/auth/options` gains `demo`; `/me` gains `demo: true`; upload and integration routes answer 403 "Not available in the demo." `MB_DEMO_DIR` moves the throwaway database folder.
+
 Other environment variables: `PORT`, `MB_DB`, `MB_UPLOADS`, `MB_BACKUP_PASSWORD`,
 `MB_BACKUP_DIR`, `MB_ADMIN_EMAILS`, `MB_DEV_LOGIN` (never in production). See `.env.example`.
 

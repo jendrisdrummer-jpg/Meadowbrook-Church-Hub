@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { stripeConfigured } from '../stripe.js';
+import { publicDemoOn } from '../demo-profile.js';
 import { courseLabels } from '../classes.js';
 import { WIDGETS, STYLES, ICONS, MAX_LINKS, DEFAULT_APP, isHex, isAppImage, isDay, linkableTab, upgradeHome } from '../../public/js/app-widgets.js';
 
@@ -158,6 +159,7 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
       today: appToday(db),
       hub_url: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
       giving: stripeConfigured(),
+      ...(publicDemoOn() ? { demo: true } : {}),
       user: req.user ? { name: req.user.name, role: req.user.role, linked: Boolean(req.user.personId), person_id: req.user.personId ?? null, campus_id: personCampus(req), photo: req.user.photo, theme: req.user.theme } : null,
     });
   });
