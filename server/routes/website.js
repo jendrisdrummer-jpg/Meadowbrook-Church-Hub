@@ -7,7 +7,7 @@ import { requireSiteEditor } from '../auth.js';
 import { getSetting } from '../db.js';
 import { HttpError, bad, notFound, int, str, audit } from '../http.js';
 import {
-  LIMITS, PAGE_TEMPLATES, byteLength, STARTER_SET, cleanDoc, cleanText, buildTemplate, templateTitle, slugProblem, slugify,
+  LIMITS, PAGE_TEMPLATES, byteLength, STARTER_SET, cleanDoc, cleanText, buildTemplate, templateTitle, slugProblem, slugify, publishWarnings,
 } from '../../public/js/site/registry.js';
 
 const MAX_ROWS = 200; // live and deleted pages together, so the list is always complete
@@ -70,6 +70,35 @@ export default function websiteRoutes(db) {
   // What the Website page asks first: whether any pages exist yet.
   r.get('/site/status', requireSiteEditor, (_req, res) => {
     res.json({ built: liveCount() > 0 });
+  });
+
+  // The Website Overview (R1): what the status card needs in one request, never the page documents. The warnings
+  // are the same "before you publish" lines the editor uses; the fold check is for the Home page only.
+  r.get('/site/overview', requireSiteEditor, (_req, res) => {
+    const rows = db.prepare(`SELECT id, slug, title, draft, draft_at, draft_by, published IS NOT NULL AS live, published_at FROM site_pages WHERE deleted_at IS NULL
+      ORDER BY slug != '', COALESCE(json_extract(nav, '$.sort'), 9999), slug LIMIT ${MAX_ROWS}`).all();
+    const warnings = [];
+    let planButtonInView = null;
+    for (const p of rows) {
+      const doc = parse(p.draft, { v: 1, sections: [] });
+      for (const text of publishWarnings(doc)) if (warnings.length < 60) warnings.push({ id: p.id, title: p.title, text });
+      if (p.slug === '') {
+        // Is a "Plan your visit" button in the first section, so it shows on a phone without scrolling?
+        const hasPlan = (blocks) => (blocks || []).some((b) => (b.type === 'button' && b.props?.link === '/plan-your-visit') || (b.type === 'columns' && (b.props?.cols || []).some(hasPlan)));
+        planButtonInView = hasPlan(doc.sections?.[0]?.blocks);
+      }
+    }
+    const last = rows.filter((p) => p.draft_at).sort((a, b) => (a.draft_at < b.draft_at ? 1 : -1))[0];
+    // A name from People, never an email.
+    const who = last?.draft_by ? db.prepare("SELECT TRIM(COALESCE(pe.first_name, '') || ' ' || COALESCE(pe.last_name, '')) name FROM users u LEFT JOIN people pe ON pe.id = u.person_id WHERE u.id = ?").get(last.draft_by) : null;
+    res.json({
+      church: church(),
+      pages: rows.map((p) => ({ id: p.id, slug: p.slug, title: p.title, draft_at: p.draft_at, published: Boolean(p.live), published_at: p.published_at })),
+      published_count: rows.filter((p) => p.live).length,
+      last_saved: last ? { at: last.draft_at, by: who?.name || '' } : null,
+      warnings,
+      plan_button_in_view: planButtonInView,
+    });
   });
 
   // The starter pages the editor can start from (names only; the content is built when a page is made).

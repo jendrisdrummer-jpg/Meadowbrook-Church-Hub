@@ -144,7 +144,7 @@ site." Sub-items of Settings fold open under it; the current one is marked with 
 - **One primary button: Edit this page.** The page picker above the preview changes both previews; the button then says
   "Edit this page" for whichever page is shown. **Publish** is a secondary button in the status card.
 - The laptop and phone previews are the same sandboxed frame the editor uses (`sandbox="allow-scripts"`, no
-  same-origin), with pointer events off and the first screen only, faded at the bottom. They show the **draft**; a
+  same-origin), with pointer events off and the first screen only, faded toward white inside the frame. They show the **draft**; a
   small switch "Draft | Published" shows what guests see now.
 - The status card: published or not, who and when, how many changes since, and the **Before you publish** list from
   `publishWarnings` (each line has "Show me", which opens the editor on that item). "Publish history" opens the
@@ -1095,7 +1095,7 @@ This **replaces W4 onward in plan.md section 15.** W1 to W3 stand. Each step is 
 
 | Step | What | Replaces | Owner can see when it lands | Hours |
 |---|---|---|---|---|
-| **R1** | The website space: Website menu replacing the Hub sidebar under `#/website/...`, routes, **Overview** (live laptop and phone previews, "Edit this page", status card) | | The new Website space | 8-10 |
+| **R1** (built; see [features](../../features.md)) | The website space: Website menu replacing the Hub sidebar under `#/website/...`, routes, **Overview** (live laptop and phone previews, "Edit this page", status card) | | The new Website space | 8-10 |
 | **R2** | **Pages** screen: tree with menu folders, "…" menu, search, large preview, reorder with keyboard alternative, menu structure in site globals | | Manage pages the SnapPages way | 12-16 |
 | **R3** | **Full-screen editor shell**: top bar, rail, real-size canvas, Screen switch, Page and Theme tabs (Theme tab empty), Pages drawer with outline, close; Hub chrome hidden; today's panel carried across; phone "edit text" route | The editor no longer cramped | 20-26 |
 | **R4** | Floating section and block toolbars, gutter icons, **Blocks drawer** (icon grid, current blocks plus Spacer and Icon), **Sections gallery** v1 (today's sections with themed thumbnails), Page settings drawer General tab | part of W4 | Feels like the reference builder | 14-18 |
