@@ -28,5 +28,12 @@ export function arrange(available, layout) {
   return order.map((id) => ({ id, hidden: hidden.has(id) }));
 }
 
-// Does this arrangement equal the standard Home (default order, nothing hidden)?
-export const isStandard = (cards, available) => cards.every((c, i) => !c.hidden && c.id === available[i]);
+// With the glance cards on Home, the old attendance and totals cards repeat their numbers, so the standard
+// Home leaves them out. They stay in Customise, and a layout someone already saved is never changed.
+export const hiddenByDefault = (available) => (available.includes('glance') ? ['attendance', 'totals'] : []);
+
+// Does this arrangement equal the standard Home (default order, the default cards hidden)?
+export const isStandard = (cards, available) => {
+  const off = hiddenByDefault(available);
+  return cards.length === available.length && cards.every((c, i) => c.id === available[i] && Boolean(c.hidden) === off.includes(c.id));
+};

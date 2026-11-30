@@ -15,24 +15,24 @@ function donut(chart) {
     return arc;
   });
   return html`<div class="g-donut"><svg viewBox="0 0 42 42" role="img" aria-label="${chart.alt}"><circle class="g-ring" cx="21" cy="21" r="15.9155"></circle>${arcs}</svg>
-    <ul class="g-legend" aria-hidden="true">${chart.slices.map((s) => html`<li><i class="g-d${s.i}"></i>${s.name} <b>${s.n.toLocaleString('en-US')}</b></li>`)}</ul></div>`;
+    <div class="g-leg">${chart.caption ? html`<p class="g-cap">${chart.caption}</p>` : ''}<ul class="g-legend" aria-hidden="true">${chart.slices.map((s) => html`<li><i class="g-d${s.i}"></i>${s.name} <b>${s.n.toLocaleString('en-US')}</b></li>`)}</ul></div></div>`;
 }
 
 const chartOf = (c) => (!c ? '' : c.kind === 'donut' ? donut(c) : html`<div class="att-spark-wrap g-spark">${sparkline(c.values, c.alt)}</div>`);
 
 export function glanceCard(m) {
   return html`<section class="card g-card" aria-labelledby="g-${m.key}">
-    <div class="g-head"><span class="g-ic">${icon(m.icon)}</span><h3 id="g-${m.key}">${m.title}</h3><span class="pill g-chip">${m.chip}</span></div>
-    <div class="g-main"><div class="g-num"><b>${m.big}</b><span>${m.label}</span></div>${chartOf(m.chart)}</div>
+    <div class="g-head"><span class="g-ic">${icon(m.icon)}</span><h3 id="g-${m.key}">${m.title}</h3>${m.scope ? html`<span class="g-scope">${m.scope}</span>` : ''}<span class="pill g-chip">${m.chip}</span></div>
+    ${m.sentence ? html`<p class="g-plain">${m.sentence}</p>` : html`<div class="g-main"><div class="g-num"><b>${m.big}</b><span>${m.label}</span></div>${chartOf(m.chart)}</div>`}
     ${m.secondary ? html`<p class="g-sub">${m.secondary}</p>` : ''}
-    <div class="g-acts">${m.actions.map((a) => html`<a class="g-act" href="${a.href}" ${a.add ? raw('data-g-add') : ''} ${a.people ? raw(`data-g-people="${a.people}"`) : ''}><span class="g-act-ic">${icon(a.icon)}</span><span>${a.add ? '+ ' : ''}${a.label}</span></a>`)}</div>
+    <div class="g-acts">${m.actions.map((a) => html`<a class="g-act" href="${a.href}" ${a.add ? raw('data-g-add') : ''} ${a.people ? raw(`data-g-people="${a.people}"`) : ''}><span class="g-act-ic">${icon(a.icon)}</span><span>${a.label}</span></a>`)}</div>
   </section>`;
 }
 
 // Loads the summary and returns the grid, or '' when it can't (Home never breaks because this did).
 export async function loadGlance(query, ctx) {
   const d = await get(`/dashboard/glance${query}`).catch(() => null);
-  const cards = (d?.cards || []).map((c) => glanceModel(c, ctx)).filter(Boolean);
+  const cards = (d?.cards || []).map((c) => glanceModel(c, { ...ctx, filtered: /campus_id=/.test(query || '') })).filter(Boolean);
   if (!cards.length) return '';
   return html`<div class="glance"><h2 class="home-label">Your church at a glance</h2><div class="g-grid">${cards.map(glanceCard)}</div></div>`;
 }

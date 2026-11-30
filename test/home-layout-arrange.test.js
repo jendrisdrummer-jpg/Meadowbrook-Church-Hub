@@ -1,7 +1,7 @@
 // Customise Home: how a saved layout is applied to the cards a person can see. No server, no dates.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, isStandard, DEFAULT_ORDER } from '../public/js/home-layout.js';
+import { arrange, isStandard, hiddenByDefault, DEFAULT_ORDER } from '../public/js/home-layout.js';
 import { HOME_CARDS } from '../server/routes/me.js';
 
 const ids = (cards) => cards.map((c) => c.id);
@@ -11,7 +11,7 @@ test('the front end and the server know the same cards', () => {
 });
 
 test('no saved layout is the standard Home', () => {
-  const a = arrange(DEFAULT_ORDER, null);
+  const a = arrange(DEFAULT_ORDER, { hidden: hiddenByDefault(DEFAULT_ORDER) });
   assert.deepEqual(ids(a), DEFAULT_ORDER);
   assert.ok(isStandard(a, DEFAULT_ORDER));
 });
@@ -39,4 +39,12 @@ test('hidden names only what it lists: new cards stay visible', () => {
 
 test('duplicates in a saved order are shown once', () => {
   assert.deepEqual(ids(arrange(['attention', 'services'], { order: ['services', 'services', 'attention'], hidden: [] })), ['services', 'attention']);
+});
+
+test('the standard Home leaves out attendance and totals when glance is there, but a saved layout still shows them', () => {
+  assert.deepEqual(hiddenByDefault(DEFAULT_ORDER), ['attendance', 'totals']);
+  assert.deepEqual(hiddenByDefault(['attention', 'services', 'attendance']), []);
+  assert.ok(!isStandard(arrange(DEFAULT_ORDER, null), DEFAULT_ORDER));
+  const saved = arrange(DEFAULT_ORDER, { order: DEFAULT_ORDER, hidden: [] });
+  assert.ok(saved.every((c) => !c.hidden));
 });

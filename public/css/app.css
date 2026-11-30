@@ -1484,38 +1484,41 @@ body:has(.site-ed) .content { max-width: none; }
 
 /* ------------------------------------------------------------- Home: your church at a glance */
 .glance { margin: 22px 0 6px; }
-.g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
-.g-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; }
-.g-head { display: flex; align-items: center; gap: 10px; }
-.g-head h3 { margin: 0; font-size: 1rem; flex: 1; min-width: 0; }
-.g-ic { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); flex: none; }
-.g-ic .ic { width: 18px; height: 18px; }
+.g-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+.g-card { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.g-head { display: flex; align-items: center; gap: 8px; }
+.g-head h3 { margin: 0; font: 400 1.125rem/1.2 var(--serif); letter-spacing: -.01em; flex: 1; min-width: 0; }
+.g-ic { display: inline-flex; color: var(--muted); flex: none; }
+.g-ic .ic { width: 16px; height: 16px; }
 .g-chip { font-weight: 550; }
+.g-scope { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
 .g-main { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 76px; }
+.g-plain { margin: 0; min-height: 76px; display: flex; align-items: center; color: var(--text-2); font-size: 0.9375rem; }
 .g-num { min-width: 0; }
 .g-num b { display: block; font: 400 2.5rem/1.05 var(--serif); letter-spacing: -.02em; font-variant-numeric: lining-nums tabular-nums; overflow-wrap: anywhere; }
 .g-num span { color: var(--text-2); font-size: 0.875rem; }
 .g-spark { flex: 0 0 46%; height: 52px; margin: 0; }
 .g-donut { display: flex; align-items: center; gap: 10px; flex: 0 1 56%; min-width: 0; }
-.g-donut svg { width: 76px; height: 76px; flex: none; transform: rotate(-90deg); }
+.g-donut svg { width: 64px; height: 64px; flex: none; transform: rotate(-90deg); }
 .g-donut circle { fill: none; stroke-width: 6; }
 .g-donut .g-ring { stroke: var(--line); }
-.g-legend { list-style: none; margin: 0; padding: 0; font-size: 0.75rem; color: var(--text-2); display: grid; gap: 2px; min-width: 0; }
+.g-leg { min-width: 0; display: grid; gap: 4px; }
+.g-cap { margin: 0; font-size: 0.75rem; color: var(--muted); }
+.g-legend { list-style: none; margin: 0; padding: 0; font-size: 0.75rem; color: var(--text-2); display: grid; gap: 4px; min-width: 0; }
 .g-legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .g-legend b { color: var(--text); font-weight: 650; }
 .g-legend i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
 .g-d0 { stroke: var(--accent); background: var(--accent); }
 .g-d1 { stroke: var(--good-fill); background: var(--good-fill); }
-.g-d2 { stroke: var(--warn-fill); background: var(--warn-fill); }
-.g-d3 { stroke: var(--text-2); background: var(--text-2); }
-.g-d4 { stroke: var(--line-2); background: var(--line-2); }
+.g-d2 { stroke: var(--text-2); background: var(--text-2); }
+.g-d3 { stroke: var(--line-2); background: var(--line-2); }
 .g-sub { margin: 0; color: var(--text-2); font-size: 0.8125rem; }
-.g-acts { display: flex; gap: 6px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+.g-acts { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
 .g-act { flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px; border-radius: var(--r-ctl); color: var(--text); text-decoration: none; font-size: 0.75rem; font-weight: 550; text-align: center; line-height: 1.2; }
+.g-act > span:last-child { min-height: 2.4em; }
 .g-act:hover { background: var(--hover); text-decoration: none; }
-.g-act-ic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--accent-text); }
+.g-act-ic { display: grid; place-items: center; width: 24px; height: 24px; border: 0; background: none; color: var(--accent-text); }
 .g-act-ic .ic { width: 18px; height: 18px; }
-.g-act:hover .g-act-ic { border-color: var(--accent); }
 @media (max-width: 640px) { .g-grid { grid-template-columns: 1fr; } .g-num b { font-size: 2.125rem; } }
 .home-flow .glance { margin-top: 0; }
 .g-grid > .g-card { margin: 0; }

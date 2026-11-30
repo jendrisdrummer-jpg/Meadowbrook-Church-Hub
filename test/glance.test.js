@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { buildGlance } from '../server/glance.js';
+import { glanceCard } from '../public/js/glance.js';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/index.js';
 import { startSession } from '../server/auth.js';
@@ -43,6 +45,8 @@ before(async () => {
   make('volunteer', 'volunteer', null);
   make('coursemgr', 'volunteer', '[1]', 'courses=1');
   make('groupteam', 'volunteer', '[1]', 'life_groups=1');
+  make('leaderfin', 'leader', '[1]', 'finance=1');
+  make('volfin', 'volunteer', null, 'finance=1');
 
   // People: created inside (10 Mar, 18 Feb) and outside (16 Feb, 1 Jan) the window, at both campuses.
   const person = (first, campus, status, created, extra = 0) => db.prepare('INSERT INTO people (first_name, last_name, campus_id, status, created_at, archived) VALUES (?, ?, ?, ?, ?, ?)').run(first, 'T', campus, status, created, extra);
@@ -196,7 +200,7 @@ test('every chart has a text alternative that spells out its numbers', () => {
 test('quick actions: at most three, and only ones this account can use', () => {
   const people = { key: 'people', new_30: 0, total: 0, by_status: {}, can_add: false };
   assert.deepEqual(glanceModel(people, ctx).actions.map((a) => a.label), ['All people', 'Guests']);
-  assert.deepEqual(glanceModel({ ...people, can_add: true }, ctx).actions.map((a) => a.label), ['All people', 'Guests', 'Person']);
+  assert.deepEqual(glanceModel({ ...people, can_add: true }, ctx).actions.map((a) => a.label), ['All people', 'Guests', 'Add a person']);
   const online = { key: 'online', added_30: 2, total: 10, needs_look: 0, weeks: [], plays: null };
   assert.deepEqual(glanceModel(online, ctx).actions.map((a) => a.label), ['Media']);
   assert.deepEqual(glanceModel(online, { ...ctx, me: { appEditor: true, siteEditor: true } }).actions.map((a) => a.label), ['Media', 'App', 'Website']);
@@ -205,9 +209,9 @@ test('quick actions: at most three, and only ones this account can use', () => {
 test('the church’s own words are used for groups and courses', () => {
   const g = glanceModel({ key: 'groups', people: 3, groups: 2, by_type: [], label: 'Life groups', can_add: true }, ctx);
   assert.equal(g.title, 'Life groups');
-  assert.deepEqual(g.actions.map((a) => a.label), ['All life groups', 'Life group']);
+  assert.deepEqual(g.actions.map((a) => a.label), ['All life groups', 'Add a life group']);
   const k = glanceModel({ key: 'grow', courses: { in_courses: 2, finished_30: 1, running: 1, can_add: true }, studies: null }, { ...ctx, courseOne: 'Class', courseMany: 'Classes' });
-  assert.deepEqual(k.actions.map((a) => a.label), ['Classes', 'Class']);
+  assert.deepEqual(k.actions.map((a) => a.label), ['Classes', 'Add a class']);
 });
 
 test('no empty filler: a card with nothing to say is dropped', () => {
@@ -218,9 +222,91 @@ test('no empty filler: a card with nothing to say is dropped', () => {
 
 test('donut slices fold the smallest into Other, and change text handles a zero baseline', () => {
   const s = slices(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name, i) => ({ name, n: 10 - i })));
-  assert.equal(s.length, 5);
-  assert.equal(s[4].name, 'Other');
-  assert.equal(s[4].n, 6 + 5 + 4);
+  assert.equal(s.length, 4); // the warning colour is never a category colour, so four slices at most
+  assert.equal(s[3].name, 'Other');
+  assert.equal(s[3].n, 7 + 6 + 5 + 4);
   assert.equal(vsText(5, 0), '');
   assert.equal(vsText(5, 5), 'same as the 30 days before');
+});
+
+test('flag holders below staff get their area’s card, matching that page’s own guard', async () => {
+  assert.deepEqual(Object.keys(await cards('leaderfin')), ['people', 'sundays', 'giving']);
+  assert.deepEqual(Object.keys(await cards('volfin')), ['giving']);
+});
+
+test('campus_id must be one whole number: "all" and a repeated value are 400', async () => {
+  assert.equal((await get('admin', '/dashboard/glance?campus_id=all')).status, 400);
+  assert.equal((await get('admin', '/dashboard/glance?campus_id=1&campus_id=2')).status, 400);
+});
+
+test('campus-limited staff do not count responses on church-wide forms', async () => {
+  const wide = Number(db.prepare("INSERT INTO forms (slug, title, campus_id) VALUES ('wide-form', 'wide', NULL)").run().lastInsertRowid);
+  db.prepare("INSERT INTO form_responses (form_id, name, answers, created_at) VALUES (?, 'n', '{}', '2026-03-10 10:00:00')").run(wide);
+  assert.equal((await cards('nstaff')).outreach.forms_30, 2);
+  assert.equal((await cards('admin')).outreach.forms_30, 4);
+});
+
+test('Sundays uses the campus’s own today: Saturday 8 PM Central picks the Sunday before', () => {
+  db.prepare("INSERT INTO services (campus_id, title, starts_at) VALUES (1, 'S', '2026-03-08T10:00')").run();
+  const sid = db.prepare("SELECT id FROM services WHERE starts_at = '2026-03-08T10:00'").get().id;
+  db.prepare("INSERT INTO headcounts (service_id, area, count) VALUES (?, 'main', 55)").run(sid);
+  const admin = { id: 1, role: 'admin', campusIds: null, finance: false };
+  // 8 PM Saturday 14 Mar in Chicago is already Sunday 15 Mar in UTC; the 15th has not happened yet there.
+  const utc = new Date('2026-03-15T01:00:00Z');
+  const c = buildGlance(db, admin, { campusId: null, today: '2026-03-14', at: utc, spots: () => ({ needed: 0, filled: 0 }) }).find((x) => x.key === 'sundays');
+  assert.equal(c.latest.week, '2026-03-08');
+  assert.equal(c.latest.total, 55);
+});
+
+test('attendanceSummary can skip the list of years, and the request cannot ask for that', async () => {
+  const { attendanceSummary } = await import('../server/routes/checkin.js');
+  const admin = { id: 1, role: 'admin', campusIds: null };
+  assert.deepEqual(attendanceSummary(db, admin, { weeks: 4 }, NOW, { years: false }).years, []);
+  assert.deepEqual(attendanceSummary(db, admin, { weeks: 4 }, NOW).years, [2026]);
+  const r = await get('admin', '/attendance/summary?weeks=4&years=false');
+  assert.deepEqual(r.body.years, [2026]);
+});
+
+test('giving says so when Home is filtered to one campus', () => {
+  const g = { key: 'giving', total_cents: 5000, gifts: 1, givers: 1, prev_cents: 0, weeks: [{ n: 0 }, { n: 5000 }, { n: 0 }] };
+  assert.equal(glanceModel(g, { ...ctx, filtered: true }).scope, 'Whole church');
+  assert.equal(glanceModel(g, ctx).scope, '');
+});
+
+test('a group type with markup comes out escaped', () => {
+  const m = glanceModel({ key: 'groups', people: 3, groups: 2, by_type: [{ name: '<img onerror=x>', n: 2 }], label: 'Life groups', can_add: false }, ctx);
+  const out = String(glanceCard(m));
+  assert.ok(!out.includes('<img onerror=x>'));
+  assert.ok(out.includes('&lt;img onerror=x&gt;'));
+});
+
+test('no big zeros: the next real fact, or one plain sentence', () => {
+  const grow = glanceModel({ key: 'grow', courses: { in_courses: 8, finished_30: 0, running: 1, can_add: false }, studies: null }, ctx);
+  assert.equal(grow.big, '8');
+  assert.equal(grow.label, 'people in 1 course');
+  assert.equal(glanceModel({ key: 'giving', total_cents: 0, gifts: 0, givers: 0, prev_cents: 0, weeks: [] }, ctx).sentence, 'No gifts recorded in the last 30 days.');
+  assert.equal(glanceModel({ key: 'grow', courses: { in_courses: 0, finished_30: 0, running: 0, can_add: false }, studies: null }, ctx).sentence.length > 0, true);
+});
+
+test('people: the big number is the total when everyone is new (or no one is), else the 30-day count', () => {
+  const by = { member: 3, regular: 1, guest: 2, inactive: 0 };
+  const same = glanceModel({ key: 'people', new_30: 6, total: 6, by_status: by, can_add: false }, ctx);
+  assert.deepEqual([same.big, same.label], ['6', 'people']);
+  const none = glanceModel({ key: 'people', new_30: 0, total: 6, by_status: by, can_add: false }, ctx);
+  assert.deepEqual([none.big, none.label], ['6', 'people']);
+  const some = glanceModel({ key: 'people', new_30: 4, total: 6, by_status: by, can_add: false }, ctx);
+  assert.deepEqual([some.big, some.label], ['4', 'new in the last 30 days']);
+  assert.equal(some.chart.caption, 'All 6 people');
+});
+
+test('a sparkline needs at least two weeks with something in them', () => {
+  const o = (weeks) => glanceModel({ key: 'outreach', total_30: 3, cards_30: 3, forms_30: 0, prev_30: 0, weeks: weeks.map((n) => ({ n })), events: 0, next_event: null }, ctx);
+  assert.equal(o([0, 0, 0, 0]).chart, null);
+  assert.equal(o([0, 0, 3, 0]).chart, null);
+  assert.equal(o([0, 1, 3, 0]).chart.kind, 'spark');
+});
+
+test('Sundays no longer repeats the open-spots line', () => {
+  const m = glanceModel({ key: 'sundays', latest: { week: '2026-03-15', total: 80, prev_total: 0 }, is_last_sunday: true, weeks: [{ total: 80 }], spots: { needed: 4, filled: 1 } }, ctx);
+  assert.equal(m.secondary, '');
 });

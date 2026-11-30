@@ -229,7 +229,8 @@ export default function dashboardRoutes(db, { now = () => new Date() } = {}) {
       }
       return { needed, filled };
     };
-    res.json({ today: scopeToday(req.user, campusId), cards: buildGlance(db, req.user, { campusId, today: scopeToday(req.user, campusId), at: now(), spots }) });
+    const today = scopeToday(req.user, campusId);
+    res.json({ today, cards: buildGlance(db, req.user, { campusId, today, at: now(), spots }) });
   });
 
   return r;

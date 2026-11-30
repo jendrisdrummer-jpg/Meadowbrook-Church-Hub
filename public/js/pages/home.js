@@ -2,23 +2,24 @@ import { get, patch, put, del, html, raw, mount, icon, fmtDate, fmtTime, toast, 
 import { state, can, setTitle, campusQuery, groupWords } from '../app.js';
 import { loadGlance } from '../glance.js';
 import { course, courses } from '../labels.js';
-import { greetingForHour } from '../greeting.js';
+import { greetingForHour, greetingName } from '../greeting.js';
 import { sparkline, pctChange, changeText } from '../attendance-chart.js';
 import { declineAssignment } from '../myschedule.js';
-import { DEFAULT_ORDER, CARD_NAMES, arrange, isStandard } from '../home-layout.js';
+import { DEFAULT_ORDER, CARD_NAMES, arrange, isStandard, hiddenByDefault } from '../home-layout.js';
 
 export default async function home(el) {
-  const first = state.me.name.split(' ')[0];
+  const first = greetingName(state.me.name);
   const hello = greetingForHour(new Date().getHours());
-  setTitle(`${hello}, ${first}`);
+  setTitle(first ? `${hello}, ${first}` : hello);
   // The name is set in italics; the text is the same for screen readers and the tab title.
   const h1 = document.querySelector('[data-title]');
   h1.classList.add('greeting');
-  h1.replaceChildren(`${hello}, `, Object.assign(document.createElement('em'), { textContent: first }));
+  h1.replaceChildren(...(first ? [`${hello}, `, Object.assign(document.createElement('em'), { textContent: first })] : [hello]));
   // Staff and admins also see last Sunday's attendance; a failure here just hides the card.
   const gw = groupWords();
   const [d, att, glance] = await Promise.all([get(`/dashboard${campusQuery()}`), can('staff') ? get(`/attendance/summary?weeks=12${campusQuery('&')}`).catch(() => null) : null,
-    // Volunteers have no summary cards (the server returns none); skip the request for them.
+    // Volunteers with none of these switches have no cards (the server returns none); skip the request for them.
+    // A flag holder below staff gets that area's card, as the area's own page allows.
     can('leader') || state.me.courses || state.managesClasses || state.me.studies || state.me.finance || state.me.lifeGroups
       ? loadGlance(campusQuery(), { me: state.me, groupOne: gw.one, groupMany: gw.many, courseOne: course(), courseMany: courses(), fmtDate }) : ''])
     ;
@@ -133,9 +134,9 @@ export default async function home(el) {
     ? html`${tileRow}
       <div class="grid two home-grid">
         <div class="stack">${services}</div>
-        <div class="stack">${yourTime}${staff ? attCard : ''}${awayCard}</div>
+        <div class="stack">${yourTime}${staff && !glance ? attCard : ''}${awayCard}</div>
       </div>
-      ${staff ? totals : ''}${glance}`
+      ${staff && !glance ? totals : ''}${glance}`
     : html`<div class="grid two home-grid home-flow">${arrange(available, layout).filter((c) => !c.hidden).map((c) => html`<div class="${['attention', 'totals', 'glance'].includes(c.id) ? 'wide' : ''}">${cards[c.id]}</div>`)}</div>`;
   mount(el, html`${setupHint}${teamHead}${tools}${body}`);
   el.querySelector('[data-customise]').onclick = () => customise(el, available);
@@ -182,7 +183,7 @@ function bind(el) {
 // "Customise": show or hide each Home card and move it up or down (buttons, no dragging, so it works
 // on a phone). Reset only changes the dialog; nothing is saved until Save.
 async function customise(el, available) {
-  let cards = arrange(available, state.me.homeLayout);
+  let cards = arrange(available, state.me.homeLayout || { hidden: hiddenByDefault(available) });
   const row = (c) => html`<li class="cust-row" data-id="${c.id}">
       <label class="cust-main"><input type="checkbox" class="switch" ${c.hidden ? '' : 'checked'} aria-label="Show ${CARD_NAMES[c.id]}"><b>${CARD_NAMES[c.id]}</b></label>
       <button type="button" class="icon-btn cust-move" data-move="-1" aria-label="Move ${CARD_NAMES[c.id]} up">${icon('up')}</button>
@@ -201,7 +202,7 @@ async function customise(el, available) {
     onOpen: (d) => {
       draw(d);
       d.addEventListener('click', (e) => {
-        if (e.target.closest('[data-reset]')) { cards = available.map((id) => ({ id, hidden: false })); draw(d); return; }
+        if (e.target.closest('[data-reset]')) { cards = available.map((id) => ({ id, hidden: hiddenByDefault(available).includes(id) })); draw(d); return; }
         const mv = e.target.closest('[data-move]');
         if (!mv || mv.disabled) return;
         cards = read(d);

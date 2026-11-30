@@ -53,7 +53,8 @@ export function buildGlance(db, user, { campusId, today, at, spots }) {
     // Attendance page (leaders and up) and the week's volunteer spots, as the Home services card counts them.
     sundays() {
       if (!leader) return null;
-      const a = attendanceSummary(db, user, { weeks: WEEKS, ...(campusId ? { campus_id: campusId } : {}) }, at);
+      const a = attendanceSummary(db, user, { weeks: WEEKS, ...(campusId ? { campus_id: campusId } : {}) },
+        new Date(`${today}T12:00:00Z`), { years: false }); // the campus's own today, not the server's UTC date
       const latest = [...a.weeks].reverse().find((w) => w.total != null) || null;
       return {
         key: 'sundays',
@@ -67,7 +68,7 @@ export function buildGlance(db, user, { campusId, today, at, spots }) {
     // Courses page and Bible studies page, each only for the accounts that can open it.
     grow() {
       let courses = null;
-      const classes = db.prepare('SELECT id, campus_id, archived FROM classes LIMIT 500').all();
+      const classes = db.prepare('SELECT id, campus_id, archived FROM classes ORDER BY archived, title').all();
       const managed = new Set(db.prepare('SELECT class_id FROM class_managers WHERE user_id = ?').all(user.id).map((m) => m.class_id));
       const mine = classes.filter((c) => (staffManages(user, c) || managed.has(c.id)) && (!campusId || c.campus_id == null || c.campus_id === campusId));
       if (canCourses(user) || managed.size) {
@@ -117,7 +118,7 @@ export function buildGlance(db, user, { campusId, today, at, spots }) {
       if (!staff) return null;
       const kf = campusFilter(user, 'k.campus_id');
       const kpick = strict('k.campus_id');
-      const forms = db.prepare('SELECT id, campus_id FROM forms LIMIT 200').all()
+      const forms = db.prepare('SELECT id, campus_id FROM forms').all()
         .filter((f) => canCampus(user, f.campus_id) && managesForm(user, f) && (!campusId || f.campus_id == null || f.campus_id === campusId)).map((f) => f.id);
       const cardsIn = (a, b) => db.prepare(`SELECT COUNT(*) n FROM connect_cards k WHERE k.created_at >= ? AND k.created_at < ? AND ${kf.sql}${kpick.sql}`).get(a, b, ...kf.args, ...kpick.args).n;
       const formsIn = (a, b) => (forms.length ? db.prepare(`SELECT COUNT(*) n FROM form_responses WHERE created_at >= ? AND created_at < ? AND form_id IN (${marks(forms)})`).get(a, b, ...forms).n : 0);

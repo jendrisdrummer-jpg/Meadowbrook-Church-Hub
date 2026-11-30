@@ -359,7 +359,8 @@ export default function checkinRoutes(db) {
 // at that service is not counted twice. Weeks start on Sunday. Query: year=YYYY, or weeks=N (default
 // 12, up to 104); optional campus_id and service_time=HH:MM. The same weeks a year earlier come back
 // as prev_week/prev_total (52 weeks before, so Sundays line up).
-export function attendanceSummary(db, user, query, at = new Date()) {
+// `opts` is internal and never read from the request: { years: false } skips the year list (Home only needs the weeks).
+export function attendanceSummary(db, user, query, at = new Date(), opts = {}) {
   const campusId = int(query.campus_id);
   if (campusId != null && !canCampus(user, campusId)) throw forbidden();
   const time = query.service_time ? str(query.service_time, 5) : '';
@@ -435,7 +436,7 @@ export function attendanceSummary(db, user, query, at = new Date()) {
     highest: best ? { week: best.week, total: best.total } : null,
     weeks_with_numbers: have.length,
   };
-  const years = db.prepare(`SELECT DISTINCT substr(s.starts_at, 1, 4) y FROM services s WHERE ${scope} AND (
+  const years = opts.years === false ? [] : db.prepare(`SELECT DISTINCT substr(s.starts_at, 1, 4) y FROM services s WHERE ${scope} AND (
       EXISTS (SELECT 1 FROM headcounts h WHERE h.service_id = s.id) OR EXISTS (SELECT 1 FROM attendance a WHERE a.service_id = s.id)
       OR EXISTS (SELECT 1 FROM checkins k WHERE k.service_id = s.id AND k.kind = 'kid')) ORDER BY y DESC`).all(...scopeArgs);
   return ({ from: first, to: last, year: year ?? null, weeks: weeksOut, stats,
