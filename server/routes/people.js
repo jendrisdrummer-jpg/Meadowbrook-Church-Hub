@@ -414,6 +414,10 @@ export default function peopleRoutes(db, { uploadDir }) {
       db.prepare('DELETE FROM study_people WHERE person_id = ?').run(dup.id);
       db.prepare('UPDATE OR IGNORE study_completions SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
       db.prepare('UPDATE study_requests SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
+      db.prepare('UPDATE study_sessions SET logged_for = ? WHERE logged_for = ?').run(keep.id, dup.id); // session logs follow the teacher
+      // Sessions list their students as JSON [{ id, name }]: point the duplicate's id at the kept person.
+      db.prepare(`UPDATE study_sessions SET students = (SELECT json_group_array(json(CASE WHEN json_extract(value, '$.id') = ? THEN json_set(value, '$.id', ?) ELSE value END)) FROM json_each(students))
+        WHERE EXISTS (SELECT 1 FROM json_each(study_sessions.students) WHERE json_extract(value, '$.id') = ?)`).run(dup.id, keep.id, dup.id);
       // One waiting request per person: keep the oldest, close the rest as duplicates.
       db.prepare("UPDATE study_requests SET status = 'closed', close_reason = 'duplicate', handled_at = datetime('now') WHERE person_id = ? AND status = 'waiting' AND id NOT IN (SELECT MIN(id) FROM study_requests WHERE person_id = ? AND status = 'waiting')").run(keep.id, keep.id);
       db.prepare(`UPDATE study_completions SET teacher_ids = (SELECT json_group_array(DISTINCT CASE WHEN value = ? THEN ? ELSE value END) FROM json_each(teacher_ids))

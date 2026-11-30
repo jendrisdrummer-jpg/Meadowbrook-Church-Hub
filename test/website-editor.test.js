@@ -566,7 +566,7 @@ test('editor source: the Hub steps aside while editing, the shortcuts and region
   assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\n  \.se-drawer \{ transition/, 'drawers slide only when motion is welcome');
   assert.ok(!/animation:[^;]*se-/.test(css.slice(css.indexOf('Website page editor (R3)'), css.indexOf('Website space (R1)'))), 'nothing in the editor replays an animation on a click');
   const ed = read('js/website/editor.js');
-  assert.match(ed, /const KEY_NAMES = new Set\(\['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'Enter', 'F6', '\/'/);
+  assert.match(ed, /const KEY_NAMES = new Set\(\['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'Enter', 'F6', 'F2', '\/'/);
   assert.match(ed, /function cycleRegions\(back\)/);
   assert.match(ed, /if \(S\.pop\) \{ closePop\(\{ back: true \}\); return true; \}/, 'a pop-up closes before a drawer, a drawer before the selection moves up');
   assert.match(ed, /k\.mod && name === '\/'/);

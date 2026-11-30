@@ -218,7 +218,7 @@ test('starter pages: all build, stay small, carry no doctrine and use only real 
 
 // ---------------------------------------------------------------- the renderer
 
-const ALLOWED_ATTRS = ['data-label', 'class', 'href', 'target', 'rel', 'src', 'srcset', 'sizes', 'alt', 'loading', 'role', 'aria-label', 'aria-hidden', 'id', 'data-sid', 'data-bid', 'data-field'];
+const ALLOWED_ATTRS = ['data-label', 'class', 'href', 'target', 'rel', 'src', 'srcset', 'sizes', 'alt', 'loading', 'role', 'aria-label', 'aria-hidden', 'id', 'data-sid', 'data-bid', 'data-field', 'data-col'];
 const XSS = ['<script>alert(1)</script>', '"><img src=x onerror=alert(1)>', "'; alert(1); //", '</h1><script>x</script>', '<svg onload=alert(1)>', '&lt;b&gt;', '${7*7}', '{{7*7}}'];
 
 test('renderer: every kind of text comes out inert', () => {
@@ -284,7 +284,7 @@ test('renderer: edit attributes appear only in edit mode', () => {
   assert.match(renderPage(cleanDoc({ sections: [{ blocks: [] }, { blocks: [] }] }).doc, {}, {}, { edit: true }).html, /data-label="Section 2"/, 'no heading and no kind: “Section N”');
   assert.match(renderPage(buildTemplate('kids', { church: 'X' }), {}, {}, { edit: true }).html, /data-label="Classes for every age"/, 'a section is named by its first heading');
   assert.match(edit, /data-label="Heading"/);
-  assert.equal(edit.replace(/ data-(sid|bid|field|label)="[^"]*"/g, ''), plain, 'edit mode adds those attributes and nothing else');
+  assert.equal(edit.replace(/ data-(sid|bid|field|label|col)="[^"]*"/g, ''), plain, 'edit mode adds those attributes and nothing else');
 });
 
 test('renderer: heading levels never skip, with one H1 per page', () => {

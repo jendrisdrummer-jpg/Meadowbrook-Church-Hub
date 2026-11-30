@@ -4,14 +4,15 @@
 // never anything else (no strings to draw, no HTML). placeBar() and placeGutter() are plain arithmetic, so a
 // toolbar can't leave the canvas whatever the numbers say. No DOM here, so all of it is tested without a browser.
 
-const MAX_ITEMS = 4;        // the frame only reports what is selected (and, later, what is hovered)
+const MAX_ITEMS = 4;        // the default cap: the toolbars only need the selected item
+export const MAX_ALL = 500; // R5: the frame reports every section, block and column, for the "+" points and drop lines
 const MAX_VIEW = 20000;     // the frame's own width and height
 const MAX_COORD = 100000;   // page coordinates, either side of the frame's top
 const ID = /^[a-z0-9]{6,12}$/;
 const num = (n, lo, hi) => (typeof n === 'number' && Number.isFinite(n) ? Math.round(Math.min(hi, Math.max(lo, n))) : null);
 
 // message → { view: { w, h }, items: [{ id, x, y, w, h }] } or null. `exists(id)` says whether the page has that item.
-export function cleanRects(m, exists) {
+export function cleanRects(m, exists, max = MAX_ITEMS) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   const v = m.view && typeof m.view === 'object' ? m.view : null;
   const vw = v ? num(v.w, 0, MAX_VIEW) : null;
@@ -19,15 +20,20 @@ export function cleanRects(m, exists) {
   if (vw == null || vh == null || !Array.isArray(m.items)) return null;
   const items = [];
   const seen = new Set();
-  for (const it of m.items.slice(0, MAX_ITEMS)) {
-    if (!it || typeof it !== 'object' || typeof it.id !== 'string' || !ID.test(it.id) || seen.has(it.id) || !exists(it.id)) continue;
+  for (const it of m.items.slice(0, max)) {
+    if (!it || typeof it !== 'object' || typeof it.id !== 'string' || !ID.test(it.id) || !exists(it.id)) continue;
+    // A column is its columns block's id and the column's number (0 to 3); nothing else may carry one.
+    const hasCol = Object.hasOwn(it, 'col');
+    if (hasCol && !(Number.isInteger(it.col) && it.col >= 0 && it.col <= 3)) continue;
+    const key = hasCol ? `${it.id}#${it.col}` : it.id;
+    if (seen.has(key)) continue;
     const x = num(it.x, -MAX_COORD, MAX_COORD);
     const y = num(it.y, -MAX_COORD, MAX_COORD);
     const w = num(it.w, 0, MAX_COORD);
     const h = num(it.h, 0, MAX_COORD);
     if (x == null || y == null || w == null || h == null) continue;
-    seen.add(it.id);
-    items.push({ id: it.id, x, y, w, h });
+    seen.add(key);
+    items.push(hasCol ? { id: it.id, col: it.col, x, y, w, h } : { id: it.id, x, y, w, h });
   }
   return { view: { w: vw, h: vh }, items };
 }
@@ -46,7 +52,7 @@ export const offscreen = (rect, bounds) => rect.y + rect.h <= bounds.t || rect.y
 // scrolled partly out of sight) it sits just inside the top. A block's sits above it, or below when there is no room.
 // Either way it is pulled back inside the bounds on every side. → { left, top, side: 'on' | 'inside' | 'above' | 'below' } or null.
 export function placeBar(rect, size, bounds, kind) {
-  if (offscreen(rect, bounds) || (kind === 'block' && mostlyHidden(rect, bounds))) return null;
+  if (offscreen(rect, bounds) || (kind !== 'section' && mostlyHidden(rect, bounds))) return null;
   const minTop = bounds.t + EDGE;
   const maxTop = bounds.b - size.h - EDGE;
   let top;
@@ -59,15 +65,29 @@ export function placeBar(rect, size, bounds, kind) {
       side = 'inside';
     }
   } else {
+    // The formatting bar for typing in place goes in the empty space beside the words when there is room (so it covers nothing),
+    // and below them (or above, near the bottom of the page) when there isn't.
+    const beside = rect.x + rect.w + 8;
+    if (kind === 'format' && beside + size.w <= bounds.r - EDGE) {
+      return { left: Math.round(beside), top: Math.round(clamp(rect.y, minTop, maxTop)), side: 'beside' };
+    }
     const above = rect.y - size.h - 6;
     const below = rect.y + rect.h + 6;
-    if (above >= minTop) { top = above; side = 'above'; } else if (below <= maxTop) { top = below; side = 'below'; } else {
+    // A block's own bar prefers above; the formatting bar prefers below (the words being typed are what the person is looking at,
+    // and a bar above them is what the eye crosses first). Neither ever covers the words unless there is no room at all.
+    const first = kind === 'format' ? 'below' : 'above';
+    const fits = { above: above >= minTop, below: below <= maxTop };
+    if (fits[first]) { top = first === 'above' ? above : below; side = first; } else if (fits[first === 'above' ? 'below' : 'above']) {
+      top = first === 'above' ? below : above;
+      side = first === 'above' ? 'below' : 'above';
+    } else {
       top = clamp(rect.y + 6, minTop, maxTop);
       side = 'inside';
     }
   }
   // A block's bar lines up with the block's right edge, so it doesn't sit over the words of the block above.
-  const left = kind === 'section' ? rect.x + rect.w / 2 - size.w / 2 : rect.x + rect.w - size.w;
+  // The formatting bar for typing in place lines up with the left of the words when it has to go above or below them.
+  const left = kind === 'section' ? rect.x + rect.w / 2 - size.w / 2 : kind === 'format' ? rect.x : rect.x + rect.w - size.w;
   return {
     left: Math.round(clamp(left, bounds.l + EDGE, bounds.r - size.w - EDGE)),
     top: Math.round(clamp(top, minTop, maxTop)),

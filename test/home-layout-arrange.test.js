@@ -25,9 +25,9 @@ test('order and hidden are applied; ids the role can’t see are ignored', () =>
 });
 
 test('a card missing from the saved order lands in its default place', () => {
-  assert.deepEqual(ids(arrange(DEFAULT_ORDER, { order: ['away', 'services', 'attention'], hidden: [] })), ['away', 'totals', 'glance', 'services', 'serving', 'attendance', 'attention']);
+  assert.deepEqual(ids(arrange(DEFAULT_ORDER, { order: ['away', 'services', 'attention'], hidden: [] })), ['away', 'totals', 'glance', 'services', 'serving', 'attendance', 'studies', 'attention']);
   // Its default neighbour was moved: it follows that neighbour.
-  assert.deepEqual(ids(arrange(DEFAULT_ORDER, { order: ['services', 'attention', 'serving', 'attendance', 'totals'], hidden: [] })), ['services', 'attention', 'serving', 'attendance', 'away', 'totals', 'glance']);
+  assert.deepEqual(ids(arrange(DEFAULT_ORDER, { order: ['services', 'attention', 'serving', 'attendance', 'totals'], hidden: [] })), ['services', 'attention', 'serving', 'attendance', 'studies', 'away', 'totals', 'glance']);
   // With nothing before it in the saved order, a new first card goes to the top.
   assert.equal(ids(arrange(DEFAULT_ORDER, { order: ['services', 'serving'], hidden: [] }))[0], 'attention');
 });
