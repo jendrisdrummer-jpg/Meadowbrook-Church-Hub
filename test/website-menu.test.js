@@ -63,7 +63,7 @@ test('before anything is stored: an empty site has an empty menu, and the starte
   assert.equal(r.data.items.length, 6, 'the first six main pages');
   assert.ok(r.data.items.every((i) => i.type === 'page'));
   assert.ok(r.data.home_id > 0 && !r.data.items.some((i) => i.id === r.data.home_id), 'Home is always first and is never in the list');
-  assert.deepEqual(r.data.limits, { top: 6, folder: 6, label: 40 });
+  assert.deepEqual(r.data.limits, { top: 6, folder: 6, label: 40, key: 12 });
   const list = (await api('admin', 'GET', '/site/pages')).data;
   for (const p of list) ids[p.slug || 'home'] = p.id;
 });
