@@ -1,29 +1,30 @@
 // The Home page: what needs attention this week, at the campuses you can see.
 import { Router } from 'express';
 import { requireRole, campusFilter, canCampus, rank } from '../auth.js';
-import { int, localNow } from '../http.js';
+import { int, localNow, forbidden } from '../http.js';
 import { ensureServices } from './series.js';
 import { ledTeamIds, ledPositionsClause } from '../team-scope.js';
 import { missingPeople } from '../attendance-missing.js';
 import { manages } from './forms.js';
 import { reviewCount } from '../media.js';
+import { buildGlance } from '../glance.js';
 
 const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 // Today's date at a campus, in its own time zone (a service at 9 pm Sunday is still "today"
 // even when it's already Monday in UTC).
-function localToday(tz) {
-  try { return localNow(tz || 'UTC').date; } catch { return localNow('UTC').date; }
+function localToday(tz, at = new Date()) {
+  try { return localNow(tz || 'UTC', at).date; } catch { return localNow('UTC', at).date; }
 }
 
-export default function dashboardRoutes(db) {
+export default function dashboardRoutes(db, { now = () => new Date() } = {}) {
   const r = Router();
 
   // The date that "today" means for this person: the campus they picked, else their first campus.
   function scopeToday(user, campusId) {
     const id = campusId || user.campusIds?.[0];
     const c = id ? db.prepare('SELECT timezone FROM campuses WHERE id = ?').get(id) : db.prepare('SELECT timezone FROM campuses ORDER BY sort, id LIMIT 1').get();
-    return localToday(c?.timezone);
+    return localToday(c?.timezone, now());
   }
 
   // Services in the next 7 days (counting today) at the campuses this person can see.
@@ -210,6 +211,26 @@ export default function dashboardRoutes(db) {
     out.attention = attention(req.user, campusId);
     out.my_teams = myTeams(req.user, campusId);
     res.json(out);
+  });
+
+  // "Your church at a glance": one request, one small summary per area this account can open (server/glance.js).
+  // Anyone signed in may ask; each card is built only if the account passes that page's own guard.
+  r.get('/dashboard/glance', requireRole('volunteer'), (req, res) => {
+    const campusId = int(req.query.campus_id);
+    if (campusId != null && !canCampus(req.user, campusId)) throw forbidden();
+    const spots = () => {
+      // Volunteer spots this week, counted exactly as "Needs your attention" counts them.
+      const stand = standing(req.user);
+      let needed = 0; let filled = 0;
+      for (const s of weekServices(req.user, campusId)) {
+        const st = stand(s.id);
+        needed += st.positions.reduce((a, p) => a + p.count, 0);
+        filled += st.positions.reduce((a, p) => a + p.filled, 0);
+      }
+      return { needed, filled };
+    };
+    const today = scopeToday(req.user, campusId);
+    res.json({ today, cards: buildGlance(db, req.user, { campusId, today, at: now(), spots }) });
   });
 
   return r;
