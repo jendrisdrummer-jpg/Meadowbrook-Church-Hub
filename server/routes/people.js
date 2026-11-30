@@ -10,8 +10,11 @@ import { closeStreams } from '../live.js';
 import { syncLeaderAccessFor } from './teams.js';
 import { bad, notFound, forbidden, int, str, required, oneOf, isDate, audit, HttpError, NOT_LINKED } from '../http.js';
 import { csvRecords, toCsv } from '../csv.js';
+import { eligibleCampuses } from '../eligibility.js';
 import { ledPositionsClause, seesTeamDetail } from '../team-scope.js';
 import { visibleFields, valueFromText, setValues } from './fields.js';
+import { ruleView, typeOptions } from './serving-rules.js';
+import { teamDay } from '../serving-rules.js';
 
 export const STATUSES = ['guest', 'regular', 'member', 'inactive'];
 const PERSON_FIELDS = ['first_name', 'last_name', 'nickname', 'email', 'phone', 'birthdate', 'gender', 'grade', 'campus_id',
@@ -161,9 +164,20 @@ export default function peopleRoutes(db, { uploadDir }) {
         members: db.prepare('SELECT id, first_name, last_name, nickname, household_role, birthdate, photo FROM people WHERE household_id = ? AND archived = 0 ORDER BY household_role, birthdate').all(household.id),
         ...(staff ? { pickups: db.prepare('SELECT * FROM household_pickups WHERE household_id = ?').all(household.id) } : {}),
       },
-      teams: db.prepare(`SELECT t.id, t.name, t.color, tm.is_leader, ps.name position FROM team_members tm
+      // Each team carries the person's serving rule (the note only for staff and that team's leaders)
+      // and whether the person may change it: the viewer's own team leadership or staff reach decides.
+      teams: db.prepare(`SELECT t.id, t.name, t.color, t.campus_id, t.members_set_rules, tm.is_leader, ps.name position FROM team_members tm
         JOIN teams t ON t.id = tm.team_id LEFT JOIN positions ps ON ps.id = tm.position_id
-        WHERE tm.person_id = ? AND t.archived = 0 ORDER BY t.name`).all(p.id),
+        WHERE tm.person_id = ? AND t.archived = 0 ORDER BY t.name`).all(p.id).map(({ campus_id, members_set_rules, ...t }) => ({
+        ...t,
+        members_set_rules: Boolean(members_set_rules),
+        // The rule (and its note) only for those who see the team in full, and the person's own page.
+        rule: seesTeamDetail(db, req.user, t.id) || p.id === req.user.personId
+          ? ruleView(db, p.id, t.id, { showNote: (seesTeamDetail(db, req.user, t.id) && canCampus(req.user, campus_id)) || p.id === req.user.personId }) : null,
+        can_set_rule: (staff || seesTeamDetail(db, req.user, t.id)) && canCampus(req.user, campus_id) && canCampus(req.user, p.campus_id),
+        service_types: typeOptions(db, { campus_id }),
+        day: teamDay(db, t.id),
+      })),
       upcoming: db.prepare(`SELECT a.id, a.status, a.sent_at, s.id service_id, s.starts_at, s.title, ps.name position, c.short_name campus
         FROM assignments a JOIN services s ON s.id = a.service_id JOIN positions ps ON ps.id = a.position_id
         JOIN campuses c ON c.id = s.campus_id
@@ -232,22 +246,77 @@ export default function peopleRoutes(db, { uploadDir }) {
 
   const servingList = (id) => db.prepare('SELECT campus_id FROM serving_campuses WHERE person_id = ? ORDER BY campus_id').all(id).map((x) => x.campus_id);
 
-  // Sets the campuses someone can serve at. Campus-limited staff can only add or remove campuses
-  // they can access; anything else already on the list stays as it is.
-  r.put('/people/:id/serving-campuses', requireRole('staff'), (req, res) => {
-    const p = visiblePerson(req, req.params.id);
-    if (!Array.isArray(req.body?.campus_ids)) throw bad('Choose which campuses this person serves at.');
-    const wanted = [...new Set(req.body.campus_ids.map((x) => int(x, 'Campus')).filter((x) => x != null))];
-    for (const id of wanted) if (!db.prepare('SELECT 1 FROM campuses WHERE id = ?').get(id)) throw bad('One of those campuses doesn’t exist.');
+  // Shared by the single, bulk and one-tap routes: cleans a campus id list, then checks who may change
+  // what. Campus-limited staff can only add or remove campuses they can access; anything else already
+  // on a list stays as it is. Nothing is written by the checks, so a bulk request can check everyone first.
+  const campusIdList = (v) => {
+    if (!Array.isArray(v)) throw bad('Choose which campuses this person serves at.');
+    const ids = [...new Set(v.map((x) => int(x, 'Campus')).filter((x) => x != null))];
+    for (const id of ids) if (!db.prepare('SELECT 1 FROM campuses WHERE id = ?').get(id)) throw bad('One of those campuses doesn’t exist.');
+    return ids;
+  };
+  function planServing(req, p, wanted) {
     const current = servingList(p.id);
     const changed = [...wanted.filter((x) => !current.includes(x)), ...current.filter((x) => !wanted.includes(x))];
     if (changed.some((id) => !canCampus(req.user, id))) throw forbidden();
-    tx(db, () => {
-      db.prepare('DELETE FROM serving_campuses WHERE person_id = ?').run(p.id);
-      for (const id of wanted) db.prepare('INSERT INTO serving_campuses (person_id, campus_id) VALUES (?, ?)').run(p.id, id);
-    });
+    return { current, changed };
+  }
+  function writeServing(p, wanted) {
+    db.prepare('DELETE FROM serving_campuses WHERE person_id = ?').run(p.id);
+    for (const id of wanted) db.prepare('INSERT INTO serving_campuses (person_id, campus_id) VALUES (?, ?)').run(p.id, id);
+  }
+
+  // Sets the campuses someone can serve at.
+  r.put('/people/:id/serving-campuses', requireRole('staff'), (req, res) => {
+    const p = visiblePerson(req, req.params.id);
+    const wanted = campusIdList(req.body?.campus_ids);
+    const { current } = planServing(req, p, wanted);
+    tx(db, () => writeServing(p, wanted));
     audit(db, req, 'person.serving_campuses', { id: p.id, from: current, to: wanted });
     res.json({ serving_campuses: wanted });
+  });
+
+  // Adds one campus to someone's serving campuses (the one-tap fix while scheduling). With no list yet
+  // their home campus is what counts, so it is written down too, instead of being lost when the list starts.
+  r.post('/people/:id/serving-campuses/add', requireRole('staff'), (req, res) => {
+    const p = visiblePerson(req, req.params.id);
+    const campusId = int(req.body?.campus_id, 'Campus');
+    if (campusId == null) throw bad('Choose a campus to add.');
+    const [add] = campusIdList([campusId]);
+    const base = eligibleCampuses(db, p.id);
+    // No list and no home campus: they can already serve anywhere, so there is nothing to add.
+    if (base === null) return res.json({ serving_campuses: [] });
+    const wanted = [...new Set([...base, add])].sort((a, b) => a - b);
+    const { current } = planServing(req, p, wanted);
+    tx(db, () => writeServing(p, wanted));
+    audit(db, req, 'person.serving_campuses', { id: p.id, from: current, to: wanted, added: add });
+    res.json({ serving_campuses: wanted });
+  });
+
+  // Sets the same serving campuses for many people at once (People → Select). Every person and campus
+  // is checked first, so one that isn't allowed refuses the whole request and nothing changes.
+  const BULK_MAX = 500;
+  r.post('/people/bulk/serving-campuses', requireRole('staff'), (req, res) => {
+    if (!Array.isArray(req.body?.person_ids) || !req.body.person_ids.length) throw bad('Choose at least one person.');
+    if (req.body.person_ids.length > BULK_MAX) throw bad(`Choose up to ${BULK_MAX} people at a time.`);
+    const ids = [...new Set(req.body.person_ids.map((x) => {
+      const n = int(x, 'Person');
+      if (n == null) throw bad('One of those people couldn’t be found.');
+      return n;
+    }))];
+    const wanted = campusIdList(req.body.campus_ids);
+    // Campuses already on someone's list that this account can't reach stay as they are (as the
+    // single route does); choosing a campus outside their reach is refused (403) for everyone.
+    const plans = ids.map((id) => {
+      const p = visiblePerson(req, id);
+      const kept = servingList(p.id).filter((c) => !canCampus(req.user, c) && !wanted.includes(c));
+      const final = [...wanted, ...kept].sort((x, y) => x - y);
+      return { p, final, ...planServing(req, p, final) };
+    });
+    tx(db, () => { for (const { p, final } of plans) writeServing(p, final); });
+    const changed = plans.filter((x) => x.changed.length).length;
+    audit(db, req, 'person.serving_campuses_bulk', { person_ids: ids, to: wanted, changed, from: Object.fromEntries(plans.filter((x) => x.changed.length).map((x) => [x.p.id, x.current])) });
+    res.json({ updated: ids.length, changed, serving_campuses: wanted });
   });
 
   r.patch('/people/:id', requireRole('staff'), (req, res) => {
@@ -288,6 +357,7 @@ export default function peopleRoutes(db, { uploadDir }) {
       const hh = getHousehold(dup.household_id);
       if (hh && !canCampus(req.user, hh.campus_id)) throw new HttpError(403, 'The duplicate belongs to a family at a campus you don’t cover, so it can’t be merged here. Ask an admin who covers that campus to merge them.');
     }
+    let rulesMoved = 0; let rulesDropped = 0; // serving rules carried over, and the duplicate's that lost to the kept person's
     let keptCustomer = false; // both had a Stripe customer: the duplicate's stays where it is
     const movedUsers = []; // accounts whose linked person changes: their live chat reconnects
     tx(db, () => {
@@ -295,6 +365,16 @@ export default function peopleRoutes(db, { uploadDir }) {
         db.prepare(`UPDATE OR IGNORE ${table} SET ${col} = ? WHERE ${col} = ?`).run(keep.id, dup.id);
       }
       db.prepare('UPDATE OR IGNORE team_members SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
+      // Serving rules: the kept person's rule for a team wins; the duplicate's moves only where there is none.
+      for (const rule of db.prepare('SELECT * FROM serving_rules WHERE person_id = ?').all(dup.id)) {
+        if (db.prepare('SELECT 1 FROM serving_rules WHERE person_id = ? AND team_id = ?').get(keep.id, rule.team_id)) { rulesDropped++; continue; }
+        rulesMoved++;
+        db.prepare(`INSERT INTO serving_rules (person_id, team_id, weeks, every_other_from, max_per_month, note, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(keep.id, rule.team_id, rule.weeks, rule.every_other_from, rule.max_per_month, rule.note, rule.updated_by, rule.updated_at);
+        db.prepare(`INSERT INTO serving_rule_services (person_id, team_id, service_type_id) SELECT ?, team_id, service_type_id FROM serving_rule_services WHERE person_id = ? AND team_id = ?`)
+          .run(keep.id, dup.id, rule.team_id);
+      }
+      db.prepare('DELETE FROM serving_rules WHERE person_id = ?').run(dup.id); // its chosen services go with it
       db.prepare('UPDATE OR IGNORE attendance SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
       db.prepare('DELETE FROM attendance WHERE person_id = ?').run(dup.id);
       // Profile answers: the kept person's answer wins; the duplicate's moves only where there was none.
@@ -363,7 +443,7 @@ export default function peopleRoutes(db, { uploadDir }) {
       if (dupNotes) db.prepare("UPDATE people SET notes = trim(coalesce(notes, '') || CASE WHEN trim(coalesce(notes, '')) = '' THEN '' ELSE char(10) END || ?) WHERE id = ?").run(`From merged record: ${dupNotes}`, keep.id);
     });
     for (const id of movedUsers) closeStreams({ userId: id });
-    audit(db, req, 'person.merge', `${dup.id} → ${keep.id}${keptCustomer ? ' (both had a giving customer; the duplicate’s was left in place)' : ''}`);
+    audit(db, req, 'person.merge', `${dup.id} → ${keep.id}${rulesMoved || rulesDropped ? ` (rules_moved: ${rulesMoved}, rules_dropped: ${rulesDropped})` : ''}${keptCustomer ? ' (both had a giving customer; the duplicate’s was left in place)' : ''}`);
     if (!keep.household_id && dup.household_id) audit(db, req, 'household.member_add', { person_id: keep.id, household_id: dup.household_id, role: getPerson(keep.id).household_role, via: 'merge' });
     // The duplicate's existing account moves with the merge (it was already linked; nobody new is linked).
     for (const x of dupUsers) audit(db, req, 'user.link', { user_id: x.id, person_id: keep.id, from_person_id: dup.id, via: 'merge' });
