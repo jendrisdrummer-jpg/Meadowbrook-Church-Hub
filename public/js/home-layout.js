@@ -1,11 +1,12 @@
 // Customise Home: which cards, in what order. Pure, so it can be tested without a browser.
 // DEFAULT_ORDER must match HOME_CARDS in server/routes/me.js (the server only accepts these ids).
-export const DEFAULT_ORDER = ['attention', 'services', 'serving', 'attendance', 'away', 'totals'];
+export const DEFAULT_ORDER = ['attention', 'services', 'serving', 'attendance', 'studies', 'away', 'totals'];
 export const CARD_NAMES = {
   attention: 'Needs your attention',
   services: 'This week’s services',
   serving: 'Your next time serving',
   attendance: 'Latest attendance',
+  studies: 'Bible studies last week',
   away: 'Away this week',
   totals: 'People totals',
 };

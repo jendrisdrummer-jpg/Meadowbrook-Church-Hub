@@ -17,7 +17,7 @@ const ADDRESS = { address: 200, city: 100, state: 50, zip: 20 };
 const canEditAddress = (p) => Boolean(p.household_id) && p.household_role !== 'child';
 
 // The Home cards a person can order and hide (public/js/pages/home.js draws them; keep both lists in step).
-export const HOME_CARDS = ['attention', 'services', 'serving', 'attendance', 'away', 'totals'];
+export const HOME_CARDS = ['attention', 'services', 'serving', 'attendance', 'studies', 'away', 'totals'];
 
 export default function meRoutes(db) {
   const r = Router();

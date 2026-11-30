@@ -1,18 +1,17 @@
 // Bible studies: for coordinators and staff. What's going on (tiles), who is waiting for a teacher,
 // every study, who teaches, and the approved materials. Studies are personal and mostly one-on-one,
 // so this page is the only place they show up; nobody else sees who studies with whom.
-import { get, post, patch, del, html, mount, icon, dialog, formData, options, toast, fail, confirm, fmtDate, debounce, $ } from '../lib.js';
+import { get, post, put, patch, del, html, mount, icon, dialog, formData, options, toast, fail, confirm, fmtDate, debounce, $ } from '../lib.js';
 import { state, can, setTitle, visibleCampuses, hashQuery } from '../app.js';
 import { progressText } from '../study-progress.js';
 import { drawStudiesCard } from '../studies-card.js';
+import { logSessionForm, sessionList, bindSessions, weekNumbers, teacherView, isCoordinator, churchToday } from '../study-sessions.js';
 
 export { progressText };
 
 const FORMATS = { one_on_one: 'One-on-one', small_group: 'Small group', either: 'One-on-one or a small group' };
 const STATUS = { active: 'Active', paused: 'Paused', finished: 'Finished' };
-const TABS = [['waiting', 'Waiting'], ['studies', 'Studies'], ['teachers', 'Teachers'], ['materials', 'Materials'], ['people', 'People']];
-// The church's own today (not the browser's), for a date that defaults to "today".
-const churchToday = () => { try { return new Date().toLocaleDateString('en-CA', { timeZone: state.campuses[0]?.timezone || undefined }); } catch { return new Date().toLocaleDateString('en-CA'); } };
+const TABS = [['waiting', 'Waiting'], ['studies', 'Studies'], ['sessions', 'Sessions'], ['teachers', 'Teachers'], ['materials', 'Materials'], ['people', 'People']];
 const NOTE_MAX = 280;
 
 // A person's name, linked to their page only for people who can open People (leaders and up).
@@ -29,22 +28,26 @@ function invite(list) {
 }
 
 export default async function studies(el) {
+  // A teacher who isn't a coordinator gets their own page: their studies, logging, and what they've logged.
+  if (!isCoordinator()) { setTitle('My Bible studies'); return teacherView(el); }
   let tab = TABS.some(([k]) => k === hashQuery().get('tab')) ? hashQuery().get('tab') : 'studies';
   const filters = { status: '', campus: '', group: 'teacher' };
   let year = String(new Date().getFullYear());
   let summary;
 
-  setTitle('Bible studies', html`<button class="btn primary" data-new>${icon('plus')} New study</button>`);
+  setTitle('Bible studies', html`<button class="btn" data-new>${icon('plus')} New study</button><button class="btn primary" data-log>${icon('plus')} Log a session</button>`);
   document.querySelector('[data-new]').onclick = async () => { if (await studyForm()) refresh(); };
+  document.querySelector('[data-log]').onclick = async () => { try { if (await logSessionForm()) refresh(); } catch (e) { fail(e); } };
 
+  let numbers;
   async function refresh() {
-    summary = await get('/studies/summary');
+    [summary, numbers] = await Promise.all([get('/studies/summary'), get('/studies/sessions/summary')]);
     draw();
   }
 
   async function draw() {
     const tile = (n, label, to) => html`<button type="button" class="stat" style="text-align:left;cursor:pointer;font:inherit;color:inherit" data-go="${to}"><b>${n}</b><span>${label}</span></button>`;
-    mount(el, html`<div class="stats">
+    mount(el, html`${weekNumbers(numbers)}<div class="stats">
         ${tile(summary.active, 'Active studies', 'studies:active')}${tile(summary.paused, 'Paused', 'studies:paused')}
         ${tile(summary.finished_this_year, 'Finished this year', 'studies:finished')}${tile(summary.waiting, 'Waiting for a match', 'waiting')}</div>
       <div class="tabs wrap" role="tablist">${TABS.map(([k, label]) => html`<button type="button" role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-tab="${k}">${label}${k === 'waiting' && summary.waiting ? html` <span class="pill info">${summary.waiting}</span>` : ''}</button>`)}</div>
@@ -61,7 +64,7 @@ export default async function studies(el) {
       }
     };
     const panel = $('[data-panel]', el);
-    try { await ({ waiting, studies: list, teachers, materials, people })[tab](panel); } catch (e) { fail(e); }
+    try { await ({ waiting, studies: list, sessions, teachers, materials, people })[tab](panel); } catch (e) { fail(e); }
   }
 
   // ---------------------------------------------------------------- waiting
@@ -134,6 +137,34 @@ export default async function studies(el) {
     panel.onclick = async (e) => {
       const c = e.target.closest('[data-study]');
       if (c) { await studyDialog(Number(c.dataset.study)); refresh(); }
+    };
+  }
+
+  // ---------------------------------------------------------------- sessions
+  // Recent sessions, who is overdue to log, and where logged sessions are posted in the chat.
+  async function sessions(panel) {
+    const [rows, settings] = await Promise.all([get('/studies/sessions?limit=50'), get('/studies/settings')]);
+    const quiet = numbers.quiet_teachers;
+    mount(panel, html`${quiet.length ? html`<div class="card" style="margin-bottom:14px"><div class="card-head"><h2>Haven’t logged in ${numbers.quiet_days / 7} weeks</h2><span class="pill warn">${quiet.length}</span></div>
+        <table class="list pair"><tbody>${quiet.map((t) => html`<tr><td><b>${who(t)}</b>${t.has_account ? '' : html` <span class="pill">No account yet</span>`}</td>
+          <td class="muted small">${t.last_session_on ? `Last session ${fmtDate(t.last_session_on)}` : 'Nothing logged yet'}</td></tr>`)}</tbody></table>
+        <p class="muted small" style="margin:8px 0 0">Teachers without an account can’t log for themselves. Use “Log a session” to do it for them.</p></div>` : ''}
+      <h2 style="margin:0 0 10px">Recent sessions</h2><div data-recent>${sessionList(rows, { empty: 'No sessions logged yet. Tap “Log a session” after a study meets.' })}</div>
+      <div class="card" style="margin-top:18px"><h2 style="margin:0 0 8px">Post in a chat</h2>
+        <p class="muted small" style="margin:0 0 10px">When a session is logged, a short message (who met, and the lesson) is posted in the chat you choose. Editing or deleting a session doesn’t change that message. Notes and contact details are never posted.</p>
+        <div class="form"><label class="check wide"><input type="checkbox" data-post ${settings.post_to_chat ? 'checked' : ''}> Post logged sessions in a chat</label>
+          <label class="field wide">Chat<select data-chat>${options(settings.chats.concat(settings.chat_id && !settings.chats.some((c) => c.id === settings.chat_id) ? [{ id: settings.chat_id, name: settings.chat_name || 'A chat you can’t open' }] : []).map((c) => ({ value: c.id, label: c.name })), settings.chat_id ?? '', { blank: 'Choose a chat…' })}</select>
+            ${settings.chats.length ? '' : html`<small class="muted">You don’t belong to any team or group chats yet. Ask to be added to the one for Bible studies, then come back.</small>`}</label></div>
+        ${settings.post_to_chat && !settings.chat_id ? html`<p class="small" style="margin:0 0 8px">Choose a chat to start posting.</p>` : ''}
+        <button type="button" class="btn small" data-save-chat>Save</button></div>`);
+    bindSessions($('[data-recent]', panel), rows, refresh);
+    $('[data-save-chat]', panel).onclick = async () => {
+      const chat = $('[data-chat]', panel).value;
+      try {
+        await put('/studies/settings', { post_to_chat: $('[data-post]', panel).checked, chat_id: chat ? Number(chat) : null });
+        toast('Saved.');
+        sessions(panel).catch(fail);
+      } catch (e) { fail(e); }
     };
   }
 

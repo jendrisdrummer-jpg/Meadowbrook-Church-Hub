@@ -80,6 +80,10 @@ Personal studies, mostly one-on-one. Their own small module: nothing here is a s
 | `study_completions` → people, study_materials | What profiles read; **outlives the study** (`study_id` is `SET NULL`). `material_title`, `teacher_names` and `teacher_ids` (JSON) are snapshots; `source` (`teacher`, `coordinator`, `profile`, `import`); `revoked_at` / `revoked_by` make an undo soft and audited. A partial unique index allows one live completion per `(study_id, person_id)` |
 | `study_requests` → people | The interest queue from the app: always the signed-in person's own record, `format`, `material_id` or `topic`, `times`, `share_contact`, `status` (`waiting`, `matched`, `closed`), `close_reason` (a short list), `study_id`, `handled_by`, `handled_at` |
 
+| `study_sessions` → studies, people, users | **Session logging (migration 49).** One row per meeting: `held_on` (the church's local date), `material_id` / `material_title` (the study's material, saved as text), `lesson` (optional, up to 120), `note` (optional, up to 280), `students` (JSON `[{id, name}]` snapshot of who took part), `logged_for` (the teacher, a person who may have no account), `logged_by` (the account that typed it in), `created_at`, `updated_at`. Cascades with its study (an admin can't delete a study that has sessions, so it only happens by hand). Indexes on `held_on`, `(study_id, held_on)` and `(logged_for, held_on)`. Weekly numbers are counted from `held_on` |
+
+Where a logged session is posted in chat is two settings, not columns: `study_chat_post` (default on) and `study_chat_id` (a team or group chat; no name is built in). A post is a `messages` row with `kind = 'study'` and no user (shown as "Bible studies"), or an ordinary message from the teacher when they are in that chat. Merging two people moves `study_sessions.logged_for` too. Migration 49 is the next after 48; if another branch also adds 49, renumber whichever merges second.
+
 Merging two people moves their `study_people`, `study_completions` (and the teacher ids inside them) and `study_requests`.
 
 ### Communication

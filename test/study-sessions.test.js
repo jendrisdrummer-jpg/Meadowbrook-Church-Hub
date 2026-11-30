@@ -1,0 +1,288 @@
+// Bible study session logging: who may log, the date rules, the chat post and the weekly numbers.
+// Own database and a fixed clock (Monday 15 June 2026 at the church), so nothing depends on today's date.
+// Weeks run Sunday to Saturday: "this week" is 14 June onward, "last week" is 7 to 13 June.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+import { openDb, SCHEMA_VERSION, getSetting } from '../server/db.js';
+import { createApp } from '../server/index.js';
+import { startSession } from '../server/auth.js';
+
+const TODAY = '2026-06-15';
+let server, base, db, upDir;
+const cookies = {};
+const U = {};
+const P = {};
+const S = {};
+let chatId;
+
+before(async () => {
+  db = openDb(':memory:');
+  upDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mb-sessions-'));
+  server = createApp({ db, uploadDir: upDir, now: () => new Date(`${TODAY}T17:00:00Z`) }).listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  db.exec(`INSERT INTO campuses (id, name, short_name, timezone) VALUES (1, 'North', 'North', 'America/Chicago'), (2, 'South', 'South', 'America/Chicago');`);
+  const person = (key, first, campus) => { P[key] = Number(db.prepare('INSERT INTO people (first_name, last_name, email, phone, campus_id) VALUES (?, ?, ?, ?, ?)').run(first, 'Test', `${key}@example.com`, '555-0199', campus).lastInsertRowid); };
+  person('sarah', 'Sarah', 1); person('tom', 'Tom', 1); person('tara', 'Tara', 2); person('john', 'John', 1); person('jane', 'Jane', 1); person('sue', 'Sue', 2);
+  for (const [key, role, campuses, flag, personKey] of [
+    ['admin', 'admin', null, 0], ['coord', 'volunteer', null, 1], ['northcoord', 'volunteer', '[1]', 1], ['southcoord', 'volunteer', '[2]', 1], ['vol', 'volunteer', null, 0],
+    ['sarah', 'volunteer', null, 0, 'sarah'], ['tara', 'volunteer', null, 0, 'tara']]) {
+    const id = Number(db.prepare('INSERT INTO users (email, role, campus_ids, studies, person_id) VALUES (?, ?, ?, ?, ?)').run(`${key}@mb.org`, role, campuses, flag, personKey ? P[personKey] : null).lastInsertRowid);
+    U[key] = id;
+    startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies[key] = v.split(';')[0]; } }, id);
+  }
+  const mat = Number(db.prepare("INSERT INTO study_materials (title) VALUES ('Foundations')").run().lastInsertRowid);
+  const study = (key, teacher, students, campus, started = '2026-01-05') => {
+    const id = Number(db.prepare('INSERT INTO studies (material_id, campus_id, started_on) VALUES (?, ?, ?)').run(mat, campus, started).lastInsertRowid);
+    db.prepare("INSERT INTO study_people (study_id, person_id, role) VALUES (?, ?, 'teacher')").run(id, P[teacher]);
+    for (const s of students) db.prepare("INSERT INTO study_people (study_id, person_id, role) VALUES (?, ?, 'student')").run(id, P[s]);
+    S[key] = id;
+  };
+  study('sarah', 'sarah', ['john'], 1);            // Sarah has an account
+  study('tom', 'tom', ['jane'], 1);                // Tom has no account
+  study('tara', 'tara', ['sue'], 2);               // at the other campus
+  chatId = Number(db.prepare("INSERT INTO chats (kind, name) VALUES ('group', 'Bible study team')").run().lastInsertRowid);
+  db.prepare('INSERT INTO chat_members (chat_id, person_id, is_admin) VALUES (?, ?, 0)').run(chatId, P.sarah);
+  db.prepare('INSERT INTO chat_members (chat_id, person_id, is_admin) VALUES (?, ?, 1)').run(chatId, P.tara);
+});
+after(() => { server.close(); fs.rmSync(upDir, { recursive: true, force: true }); });
+
+async function api(who, method, url, body) {
+  const res = await fetch(base + '/api' + url, { method, headers: { 'content-type': 'application/json', 'x-mb': '1', ...(who ? { cookie: cookies[who] } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return { status: res.status, data: res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text() };
+}
+const audits = (action) => db.prepare('SELECT user_id, detail FROM audit_log WHERE action = ? ORDER BY id').all(action);
+const chatMessages = () => db.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY id').all(chatId);
+// Inserts a session straight into the table (for the numbers), without posting anything.
+const seed = (study, on, by = U.coord) => db.prepare("INSERT INTO study_sessions (study_id, held_on, students, logged_for, logged_by) VALUES (?, ?, '[]', ?, ?)").run(S[study], on, P[study === 'tara' ? 'tara' : study], by);
+
+test('migration 49 adds the sessions table', () => {
+  assert.ok(SCHEMA_VERSION >= 49);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
+  const cols = db.prepare('PRAGMA table_info(study_sessions)').all().map((c) => c.name);
+  for (const c of ['study_id', 'held_on', 'material_title', 'lesson', 'note', 'students', 'logged_for', 'logged_by', 'created_at']) assert.ok(cols.includes(c), c);
+});
+
+test('a plain volunteer gets 403 and a teacher cannot log for someone else’s study', async () => {
+  assert.equal((await api('vol', 'POST', `/studies/${S.sarah}/sessions`, {})).status, 403);
+  assert.equal((await api('vol', 'GET', '/studies/sessions/summary')).status, 403);
+  assert.equal((await api('vol', 'GET', '/studies/settings')).status, 403);
+  assert.equal((await api('sarah', 'POST', `/studies/${S.tom}/sessions`, { lesson: 'x' })).status, 403);
+  assert.equal((await api('sarah', 'POST', `/studies/${S.tara}/sessions`, { lesson: 'x' })).status, 403);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM study_sessions').get().n, 0);
+  // Writes need the x-mb header like everything else.
+  const res = await fetch(`${base}/api/studies/${S.sarah}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: cookies.sarah }, body: '{}' });
+  assert.equal(res.status, 403);
+});
+
+test('posting is on by default but needs a chat: nothing is posted until a coordinator picks one', async () => {
+  const st = (await api('coord', 'GET', '/studies/settings')).data;
+  assert.equal(st.post_to_chat, true);
+  assert.equal(st.chat_id, null);
+  const r = await api('sarah', 'POST', `/studies/${S.sarah}/sessions`, { held_on: '2026-06-01', lesson: 'Lesson 1' });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.posted, false);
+  assert.equal(chatMessages().length, 0);
+  assert.equal((await api('sarah', 'DELETE', `/studies/sessions/${r.data.id}`)).status, 200);
+});
+
+test('settings: coordinators choose a chat from their team and group chats; turning it off stops posts', async () => {
+  // A coordinator who cannot open that chat cannot pick it, and an unknown chat is refused.
+  assert.equal((await api('coord', 'PUT', '/studies/settings', { chat_id: chatId })).status, 400);
+  assert.equal((await api('coord', 'PUT', '/studies/settings', { chat_id: 9999 })).status, 400);
+  assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: 'yes' })).status, 400);
+  // Staff by role can open team chats; a group chat needs membership. Make an admin a member via a person.
+  const adminPerson = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id) VALUES ('Ada', 'Admin', 1)").run().lastInsertRowid);
+  db.prepare('UPDATE users SET person_id = ? WHERE id = ?').run(adminPerson, U.admin);
+  db.prepare('INSERT INTO chat_members (chat_id, person_id) VALUES (?, ?)').run(chatId, adminPerson);
+  const list = (await api('admin', 'GET', '/studies/settings')).data;
+  assert.deepEqual(list.chats.map((c) => c.name), ['Bible study team']);
+  const set = await api('admin', 'PUT', '/studies/settings', { post_to_chat: true, chat_id: chatId });
+  assert.equal(set.status, 200);
+  assert.equal(set.data.chat_name, 'Bible study team');
+  assert.equal(getSetting(db, 'study_chat_id'), chatId);
+  assert.equal(audits('study.settings').length, 1);
+  // Coordinators (not just admins) can read and change it once it is set up.
+  assert.equal((await api('coord', 'GET', '/studies/settings')).data.chat_id, chatId);
+  assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: false })).status, 200);
+  assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: true })).status, 200);
+  // Posting needs a chat: it cannot be left on with none.
+  assert.equal((await api('admin', 'PUT', '/studies/settings', { chat_id: null })).status, 400);
+});
+
+test('a teacher logs their own study: posts as them in the chat as plain text, leaving the note and contacts out', async () => {
+  const r = await api('sarah', 'POST', `/studies/${S.sarah}/sessions`, { lesson: 'Lesson 3, Who is <b>God</b>', note: 'John struggles with mornings', held_on: '2026-06-12' });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.posted, true);
+  const [m] = chatMessages();
+  assert.equal(m.body, 'Sarah Test met with John Test: Foundations, Lesson 3, Who is <b>God</b>');
+  assert.equal(m.user_id, U.sarah, 'Sarah is in the chat, so it is hers');
+  assert.ok(!m.body.includes('mornings') && !m.body.includes('555') && !m.body.includes('example.com'));
+  const row = db.prepare('SELECT * FROM study_sessions WHERE id = ?').get(r.data.id);
+  assert.equal(row.logged_for, P.sarah);
+  assert.equal(row.logged_by, U.sarah);
+  assert.equal(row.held_on, '2026-06-12');
+  assert.equal(row.material_title, 'Foundations');
+  assert.deepEqual(JSON.parse(row.students).map((s) => s.name), ['John Test']);
+  const a = audits('study.session_log').at(-1);
+  assert.equal(a.user_id, U.sarah);
+  assert.ok(!a.detail.includes('mornings'));
+  assert.equal(JSON.parse(a.detail).on_behalf, false);
+  // Today's own sessions come back for the teacher, with the note.
+  const mine = (await api('sarah', 'GET', '/studies/sessions')).data;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].can_edit, true);
+  assert.equal(mine[0].note, 'John struggles with mornings');
+});
+
+test('a coordinator logs for a teacher with no account: posted as Bible studies, audited as on behalf', async () => {
+  const r = await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-06-10', lesson: 'Lesson 2' });
+  assert.equal(r.status, 201);
+  const m = chatMessages().at(-1);
+  assert.equal(m.user_id, null);
+  assert.equal(m.kind, 'study');
+  assert.equal(m.body, 'Tom Test met with Jane Test: Foundations, Lesson 2');
+  const row = db.prepare('SELECT * FROM study_sessions WHERE id = ?').get(r.data.id);
+  assert.equal(row.logged_for, P.tom);
+  assert.equal(row.logged_by, U.coord);
+  assert.equal(JSON.parse(audits('study.session_log').at(-1).detail).on_behalf, true);
+  // The chat shows the sender as "Bible studies".
+  const msgs = (await api('sarah', 'GET', `/chats/${chatId}/messages`)).data;
+  const list = Array.isArray(msgs) ? msgs : msgs.messages;
+  assert.equal(list.find((x) => x.id === m.id).name, 'Bible studies');
+});
+
+test('a teacher who is not in the chat is posted as Bible studies; a teacher on a campus a coordinator cannot reach is refused', async () => {
+  db.prepare('DELETE FROM chat_members WHERE chat_id = ? AND person_id = ?').run(chatId, P.sarah);
+  const r = await api('sarah', 'POST', `/studies/${S.sarah}/sessions`, { held_on: '2026-06-09' });
+  assert.equal(r.data.posted, true);
+  const m = chatMessages().at(-1);
+  assert.equal(m.user_id, null);
+  assert.equal(m.body, 'Sarah Test met with John Test: Foundations');
+  db.prepare('INSERT INTO chat_members (chat_id, person_id) VALUES (?, ?)').run(chatId, P.sarah);
+  // Campus scoping follows studies: the North coordinator cannot log for a South study.
+  assert.equal((await api('northcoord', 'POST', `/studies/${S.tara}/sessions`, {})).status, 403);
+  assert.equal((await api('southcoord', 'POST', `/studies/${S.tara}/sessions`, { held_on: '2026-06-08' })).status, 201);
+});
+
+test('the date rules: today by default, not in the future, no more than 60 days back, no repeats', async () => {
+  const ok = await api('coord', 'POST', `/studies/${S.tom}/sessions`, {});
+  assert.equal(ok.status, 201);
+  assert.equal(db.prepare('SELECT held_on FROM study_sessions WHERE id = ?').get(ok.data.id).held_on, TODAY);
+  assert.equal((await api('coord', 'POST', `/studies/${S.tom}/sessions`, {})).status, 409, 'same study, same day');
+  assert.equal((await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-06-16' })).status, 400);
+  assert.equal((await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-02-30' })).status, 400);
+  assert.equal((await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-04-15' })).status, 400, '61 days back');
+  assert.equal((await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-04-16' })).status, 201, '60 days back');
+});
+
+test('text limits and who took part', async () => {
+  const long = await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-05-20', note: 'x'.repeat(281) });
+  assert.equal(long.status, 400);
+  assert.match(long.data.error, /280/);
+  assert.equal((await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-05-20', lesson: 'x'.repeat(121) })).status, 400);
+  assert.equal((await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-05-20', student_ids: [P.john] })).status, 400, 'not a student here');
+  assert.equal((await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-05-20', student_ids: [] })).status, 400);
+  assert.equal((await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-05-20', teacher_id: P.sarah })).status, 400, 'not this study’s teacher');
+  assert.equal((await api('sarah', 'POST', `/studies/${S.sarah}/sessions`, { held_on: '2026-05-20', teacher_id: P.tom })).status, 400);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM study_sessions WHERE held_on = ?').get('2026-05-20').n, 0);
+});
+
+test('edit and delete: whoever logged it (still teaching) or a coordinator; audited without the note', async () => {
+  const id = (await api('sarah', 'POST', `/studies/${S.sarah}/sessions`, { held_on: '2026-05-25', lesson: 'Lesson 9' })).data.id;
+  const posts = chatMessages().length;
+  assert.equal((await api('sarah', 'PATCH', `/studies/sessions/${id}`, { lesson: 'Lesson 10', note: 'secret words' })).status, 200);
+  assert.equal(db.prepare('SELECT lesson FROM study_sessions WHERE id = ?').get(id).lesson, 'Lesson 10');
+  assert.equal(chatMessages().length, posts, 'editing never touches the chat');
+  const upd = audits('study.session_update').at(-1);
+  assert.deepEqual(JSON.parse(upd.detail).fields.sort(), ['lesson', 'note']);
+  assert.ok(!upd.detail.includes('secret'));
+  // Not another teacher, not a volunteer, not a coordinator at another campus.
+  assert.equal((await api('tara', 'PATCH', `/studies/sessions/${id}`, { lesson: 'x' })).status, 403);
+  assert.equal((await api('vol', 'DELETE', `/studies/sessions/${id}`)).status, 403);
+  assert.equal((await api('southcoord', 'DELETE', `/studies/sessions/${id}`)).status, 403);
+  assert.equal((await api('sarah', 'PATCH', `/studies/sessions/${id}`, { held_on: '2026-06-16' })).status, 400);
+  assert.equal((await api('coord', 'PATCH', `/studies/sessions/${id}`, { note: 'y'.repeat(300) })).status, 400);
+  // A coordinator can edit anyone's, and delete.
+  assert.equal((await api('coord', 'PATCH', `/studies/sessions/${id}`, { lesson: 'Lesson 11' })).status, 200);
+  // A teacher taken off the study can no longer touch what they logged.
+  db.prepare("UPDATE study_people SET removed_at = datetime('now') WHERE study_id = ? AND person_id = ?").run(S.sarah, P.sarah);
+  assert.equal((await api('sarah', 'DELETE', `/studies/sessions/${id}`)).status, 403);
+  db.prepare('UPDATE study_people SET removed_at = NULL WHERE study_id = ? AND person_id = ?').run(S.sarah, P.sarah);
+  assert.equal((await api('sarah', 'DELETE', `/studies/sessions/${id}`)).status, 200);
+  assert.equal(audits('study.session_delete').at(-1).detail.includes(`"id":${id}`), true);
+  assert.equal((await api('sarah', 'DELETE', `/studies/sessions/${id}`)).status, 404);
+});
+
+test('a study with sessions logged cannot be deleted by mistake', async () => {
+  const r = await api('admin', 'DELETE', `/studies/${S.tom}`);
+  assert.equal(r.status, 409);
+  assert.ok(db.prepare('SELECT 1 FROM studies WHERE id = ?').get(S.tom));
+});
+
+test('the numbers: last week, this week so far, twelve weeks, active studies and quiet teachers, all from fixed dates', async () => {
+  db.exec('DELETE FROM study_sessions');
+  // This week (Sun 14 and Mon 15 June): 2. Last week (7 to 13 June): 3, with edges on Sunday and Saturday.
+  seed('sarah', '2026-06-15'); seed('tom', '2026-06-14');
+  seed('sarah', '2026-06-13'); seed('tom', '2026-06-07'); seed('tara', '2026-06-10');
+  // Older weeks: one on 31 May to 6 June, none the week before, two on 17 to 23 May.
+  seed('sarah', '2026-06-06'); seed('sarah', '2026-05-19'); seed('tom', '2026-05-17');
+  // The week before the 12 shown (starting 22 March), and the first shown (22 March to 28 March).
+  seed('sarah', '2026-03-21'); seed('sarah', '2026-03-22');
+  const d = (await api('admin', 'GET', '/studies/sessions/summary')).data;
+  assert.equal(d.today, TODAY);
+  assert.deepEqual(d.last_week, { start: '2026-06-07', end: '2026-06-13', count: 3 });
+  assert.deepEqual(d.this_week, { start: '2026-06-14', count: 2 });
+  assert.equal(d.weeks.length, 12);
+  assert.equal(d.weeks[0].week, '2026-03-22');
+  assert.equal(d.weeks.at(-1).week, '2026-06-07');
+  assert.deepEqual(d.weeks.map((w) => w.count), [1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 3]);
+  assert.equal(d.active_studies, 3);
+  // Campus filter: just North, then just South.
+  assert.equal((await api('admin', 'GET', '/studies/sessions/summary?campus=1')).data.last_week.count, 2);
+  assert.equal((await api('admin', 'GET', '/studies/sessions/summary?campus=2')).data.last_week.count, 1);
+  // A coordinator limited to South sees only South's numbers.
+  assert.equal((await api('southcoord', 'GET', '/studies/sessions/summary')).data.last_week.count, 1);
+});
+
+test('teachers who have not logged in three weeks, with new studies given time to start', async () => {
+  db.exec('DELETE FROM study_sessions');
+  seed('sarah', '2026-05-26'); // 20 days before the 15th: counts as within three weeks
+  seed('tara', '2026-05-24'); // 22 days: too long ago
+  db.prepare("UPDATE studies SET started_on = '2026-06-10' WHERE id = ?").run(S.tom); // started this week: not quiet yet
+  let d = (await api('coord', 'GET', '/studies/sessions/summary')).data;
+  assert.deepEqual(d.quiet_teachers.map((t) => t.name), ['Tara Test']);
+  assert.equal(d.quiet_teachers[0].last_session_on, '2026-05-24');
+  db.prepare("UPDATE studies SET started_on = '2026-01-05' WHERE id = ?").run(S.tom);
+  d = (await api('coord', 'GET', '/studies/sessions/summary')).data;
+  assert.deepEqual(d.quiet_teachers.map((t) => t.name), ['Tom Test', 'Tara Test'], 'never logged comes first');
+  assert.equal(d.quiet_teachers[0].last_session_on, null);
+  assert.equal(d.quiet_teachers[0].has_account, false);
+  // A finished study is not waiting on anyone.
+  db.prepare("UPDATE studies SET status = 'finished', finished_on = '2026-06-01' WHERE id = ?").run(S.tom);
+  d = (await api('coord', 'GET', '/studies/sessions/summary')).data;
+  assert.deepEqual(d.quiet_teachers.map((t) => t.name), ['Tara Test']);
+  db.prepare("UPDATE studies SET status = 'active', finished_on = NULL WHERE id = ?").run(S.tom);
+});
+
+test('the recent list: coordinators see every study they reach, a teacher only their own, newest first', async () => {
+  db.exec('DELETE FROM study_sessions');
+  seed('sarah', '2026-06-12'); seed('tom', '2026-06-13'); seed('tara', '2026-06-11');
+  assert.deepEqual((await api('coord', 'GET', '/studies/sessions')).data.map((x) => x.held_on), ['2026-06-13', '2026-06-12', '2026-06-11']);
+  assert.equal((await api('northcoord', 'GET', '/studies/sessions')).data.length, 2);
+  assert.equal((await api('sarah', 'GET', '/studies/sessions')).data.length, 1);
+  assert.equal((await api('tara', 'GET', '/studies/sessions')).data.length, 1);
+  assert.equal((await api('vol', 'GET', '/studies/sessions')).data.length, 0);
+  assert.equal((await api('coord', 'GET', `/studies/sessions?study=${S.tom}&limit=1`)).data.length, 1);
+});
+
+test('people merge moves the sessions to the kept person', async () => {
+  const dup = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id) VALUES ('Tommy', 'Test', 1)").run().lastInsertRowid);
+  db.prepare('UPDATE study_sessions SET logged_for = ? WHERE study_id = ?').run(dup, S.tom);
+  const r = await api('admin', 'POST', `/people/${P.tom}/merge`, { duplicate_id: dup });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(db.prepare('SELECT logged_for FROM study_sessions WHERE study_id = ?').get(S.tom).logged_for, P.tom);
+});

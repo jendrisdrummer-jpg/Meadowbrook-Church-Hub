@@ -1269,6 +1269,29 @@ const MIGRATIONS = [
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
+  // 49: Bible study session logging. One row per meeting between a teacher and their student(s). `held_on` is
+  // the church's local date. `material_title` and `students` are snapshots, so the history still reads right
+  // after a material is retired or a person leaves the study. `logged_for` is the teacher the session is for
+  // (they may have no account); `logged_by` is who typed it in. The chat post is a copy and is not tracked here.
+  `
+  CREATE TABLE study_sessions (
+    id INTEGER PRIMARY KEY,
+    study_id INTEGER NOT NULL REFERENCES studies(id) ON DELETE CASCADE,
+    held_on TEXT NOT NULL,
+    material_id INTEGER REFERENCES study_materials(id) ON DELETE SET NULL,
+    material_title TEXT NOT NULL DEFAULT '',
+    lesson TEXT NOT NULL DEFAULT '',                 -- optional lesson taught, e.g. "Lesson 3, Who is God" (up to 120)
+    note TEXT NOT NULL DEFAULT '',                   -- optional short note (up to 280)
+    students TEXT NOT NULL DEFAULT '[]',             -- JSON [{id, name}] who took part
+    logged_for INTEGER REFERENCES people(id) ON DELETE SET NULL,
+    logged_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT
+  );
+  CREATE INDEX study_sessions_held ON study_sessions (held_on);
+  CREATE INDEX study_sessions_study ON study_sessions (study_id, held_on);
+  CREATE INDEX study_sessions_teacher ON study_sessions (logged_for, held_on);
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

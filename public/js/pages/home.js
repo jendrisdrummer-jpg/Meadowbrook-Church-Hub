@@ -14,7 +14,9 @@ export default async function home(el) {
   h1.classList.add('greeting');
   h1.replaceChildren(`${hello}, `, Object.assign(document.createElement('em'), { textContent: first }));
   // Staff and admins also see last Sunday's attendance; a failure here just hides the card.
-  const [d, att] = await Promise.all([get(`/dashboard${campusQuery()}`), can('staff') ? get(`/attendance/summary?weeks=12${campusQuery('&')}`).catch(() => null) : null]);
+  // Bible study coordinators (and staff) also see last week's studies; a failure here just hides the card.
+  const [d, att, studyNums] = await Promise.all([get(`/dashboard${campusQuery()}`), can('staff') ? get(`/attendance/summary?weeks=12${campusQuery('&')}`).catch(() => null) : null,
+    can('staff') || state.me.studies ? get(`/studies/sessions/summary${state.campusId ? `?campus=${state.campusId}` : ''}`).catch(() => null) : null]);
 
   // Volunteers: anything waiting for a reply comes first, then what's coming up.
   const row = (a) => html`<tr>
@@ -107,6 +109,14 @@ export default async function home(el) {
         <div class="att-spark-wrap">${sparkline(att.weeks.map((w) => w.total), 'Attendance over the last 12 weeks')}</div></a>`
     : '';
 
+  // Bible studies: last week (the latest complete week) is the number, because people don't always log straight away.
+  const studiesCard = studyNums
+    ? html`<a class="card att-home" href="#/studies?tab=sessions"><div class="card-head"><h2>Bible studies last week</h2><span class="muted small">${fmtDate(studyNums.last_week.start, { month: 'short', day: 'numeric' })} to ${fmtDate(studyNums.last_week.end, { month: 'short', day: 'numeric' })}</span></div>
+        <div class="att-big">${studyNums.last_week.count}</div>
+        <div class="muted small">${plural(studyNums.last_week.count, 'study met', 'studies met')} · ${studyNums.this_week.count} so far this week · ${studyNums.active_studies} active</div>
+        <div class="att-spark-wrap">${sparkline(studyNums.weeks.map((w) => w.count), 'Studies per week over the last 12 weeks')}</div></a>`
+    : '';
+
   const away = d.blockouts_this_week;
   const awayCard = html`<div class="card"><div class="card-head"><h2>${teams.length ? 'Away on your team' : 'Away this week'}</h2>${away.length ? html`<span class="pill">${away.length} ${plural(away.length, 'person', 'people')}</span>` : ''}</div>${away.length
     ? html`<table class="list pair"><tbody>${away.map((b) => html`<tr><td>${b.nickname || b.first_name} ${b.last_name}${b.reason ? html`<br><span class="muted small">${b.reason}</span>` : ''}</td><td class="muted small">${fmtDate(b.start_date)}${b.end_date !== b.start_date ? ` – ${fmtDate(b.end_date)}` : ''}</td></tr>`)}</tbody></table>`
@@ -116,7 +126,7 @@ export default async function home(el) {
   const yourTime = html`<div class="card"><div class="card-head"><h2>Your next time serving</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>`;
   const totals = html`<p class="home-totals muted small"><b>${p.total ?? 0}</b> people · <b>${p.members ?? 0}</b> members · <b>${p.new_guests ?? 0}</b> new guests in 30 days</p>`;
   // Every card has a stable id; the ones this role can't see simply aren't in `cards`.
-  const cards = { attention: tileRow, services, serving: yourTime, away: awayCard, ...(staff ? { attendance: attCard, totals } : {}) };
+  const cards = { attention: tileRow, services, serving: yourTime, away: awayCard, ...(staff ? { attendance: attCard, totals } : {}), ...(studyNums ? { studies: studiesCard } : {}) };
   const available = DEFAULT_ORDER.filter((id) => cards[id]);
   const layout = state.me.homeLayout;
   const tools = html`<div class="home-tools"><button type="button" class="btn small ghost" data-customise>${icon('settings')} Customise</button></div>`;
@@ -126,7 +136,7 @@ export default async function home(el) {
     ? html`${tileRow}
       <div class="grid two home-grid">
         <div class="stack">${services}</div>
-        <div class="stack">${yourTime}${staff ? attCard : ''}${awayCard}</div>
+        <div class="stack">${yourTime}${staff ? attCard : ''}${studiesCard}${awayCard}</div>
       </div>
       ${staff ? totals : ''}`
     : html`<div class="grid two home-grid home-flow">${arrange(available, layout).filter((c) => !c.hidden).map((c) => html`<div class="${c.id === 'attention' || c.id === 'totals' ? 'wide' : ''}">${cards[c.id]}</div>`)}</div>`;
