@@ -13,6 +13,7 @@ import path from 'node:path';
 import express from 'express';
 import { stripeConfigured } from '../stripe.js';
 import { courseLabels } from '../classes.js';
+import { outsideNote } from '../serving-rules.js';
 import { WIDGETS, STYLES, ICONS, MAX_LINKS, DEFAULT_APP, isHex, isAppImage, isDay, linkableTab, upgradeHome } from '../../public/js/app-widgets.js';
 
 // Ready-made tab types. "more" (account, notifications, settings) is always last.
@@ -176,7 +177,7 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
   // ---------------------------------------------------------------- email reply links
   // Accept or decline from the link in a "you're scheduled" email, without signing in.
   const signed = (req) => {
-    const a = db.prepare(`SELECT a.*, s.starts_at, s.title, ps.name position, t.name team, c.name campus, c.address, c.timezone, p.first_name, p.nickname
+    const a = db.prepare(`SELECT a.*, s.starts_at, s.title, ps.name position, ps.team_id, t.name team, c.name campus, c.address, c.timezone, p.first_name, p.nickname
       FROM assignments a JOIN services s ON s.id = a.service_id JOIN positions ps ON ps.id = a.position_id JOIN teams t ON t.id = ps.team_id
       JOIN campuses c ON c.id = s.campus_id JOIN people p ON p.id = a.person_id WHERE a.id = ?`).get(int(req.params.id));
     const want = a ? assignmentSig(db, a.id, a.person_id) : 'x'.repeat(24);
@@ -191,7 +192,7 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
     return a.starts_at < `${n.date}T${n.time}`;
   };
   const view = (a) => ({ church_name: getSetting(db, 'church_name', 'Church'), brand_color: getSetting(db, 'brand_color', '#135fd1'), first_name: a.nickname || a.first_name,
-    position: a.position, team: a.team, campus: a.campus, address: a.address, starts_at: a.starts_at, title: a.title, status: a.status, past: isPast(a) });
+    position: a.position, team: a.team, outside_rule_text: a.outside_rule ? outsideNote(db, a.person_id, a.team_id, a.team) : null, campus: a.campus, address: a.address, starts_at: a.starts_at, title: a.title, status: a.status, past: isPast(a) });
 
   r.get('/public/assignments/:id/:sig', (req, res) => res.json(view(signed(req))));
   r.post('/public/assignments/:id/:sig', (req, res) => {

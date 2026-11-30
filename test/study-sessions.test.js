@@ -59,8 +59,8 @@ const chatMessages = () => db.prepare('SELECT * FROM messages WHERE chat_id = ? 
 // Inserts a session straight into the table (for the numbers), without posting anything.
 const seed = (study, on, by = U.coord) => db.prepare("INSERT INTO study_sessions (study_id, held_on, students, logged_for, logged_by) VALUES (?, ?, '[]', ?, ?)").run(S[study], on, P[study === 'tara' ? 'tara' : study], by);
 
-test('migration 49 adds the sessions table', () => {
-  assert.ok(SCHEMA_VERSION >= 49);
+test('migration 50 adds the sessions table', () => {
+  assert.ok(SCHEMA_VERSION >= 50);
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
   const cols = db.prepare('PRAGMA table_info(study_sessions)').all().map((c) => c.name);
   for (const c of ['study_id', 'held_on', 'material_title', 'lesson', 'note', 'students', 'logged_for', 'logged_by', 'created_at']) assert.ok(cols.includes(c), c);

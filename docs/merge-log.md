@@ -106,6 +106,6 @@ The owner merged it after a fresh backup; Render showed Live and Checks were cle
 
 No migrations. The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far.
 
-Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, written as migration 44; 44–48 are now shipped, so it becomes 49). The held child-safety stack renumbers after it.
+Held: #162 (two-campus features, security-reviewed and fixed; brought up to date with milestone-1 on 2026-11-30, adds no migration, ready for the owner to merge) and #163 (the Mux and YouTube archive, written as migration 44; 44–48 are now shipped, so it becomes 49). The held child-safety stack renumbers after it.
 
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).

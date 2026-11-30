@@ -1269,7 +1269,34 @@ const MIGRATIONS = [
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   `,
-  // 49: Bible study session logging. One row per meeting between a teacher and their student(s). `held_on` is
+  `
+  -- Serving rules: which Sundays someone serves with a team (weeks of the month, every other week,
+  -- a monthly cap, certain services). One row per person per team; no row = any week.
+  CREATE TABLE serving_rules (
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    team_id   INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    weeks TEXT NOT NULL DEFAULT '',                -- '1,3' = 1st and 3rd; '' = any week
+    every_other_from TEXT,                         -- 'YYYY-MM-DD' anchor for every other week; NULL = off
+    max_per_month INTEGER CHECK (max_per_month IS NULL OR max_per_month BETWEEN 1 AND 5),
+    note TEXT NOT NULL DEFAULT '',
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (person_id, team_id),
+    CHECK (weeks = '' OR every_other_from IS NULL)
+  );
+  CREATE TABLE serving_rule_services (
+    person_id INTEGER NOT NULL,
+    team_id   INTEGER NOT NULL,
+    service_type_id INTEGER NOT NULL REFERENCES service_types(id) ON DELETE CASCADE,
+    PRIMARY KEY (person_id, team_id, service_type_id),
+    FOREIGN KEY (person_id, team_id) REFERENCES serving_rules(person_id, team_id) ON DELETE CASCADE
+  );
+  -- Scheduled by hand outside the person's rule (kept so it is never silent).
+  ALTER TABLE assignments ADD COLUMN outside_rule INTEGER NOT NULL DEFAULT 0;
+  -- Whether volunteers may set their own serving rule for this team (leaders and staff always may).
+  ALTER TABLE teams ADD COLUMN members_set_rules INTEGER NOT NULL DEFAULT 1;
+  `,
+  // 50: Bible study session logging. One row per meeting between a teacher and their student(s). `held_on` is
   // the church's local date. `material_title` and `students` are snapshots, so the history still reads right
   // after a material is retired or a person leaves the study. `logged_for` is the teacher the session is for
   // (they may have no account); `logged_by` is who typed it in. The chat post is a copy and is not tracked here.

@@ -28,12 +28,36 @@ phone. **Nobody hears anything until you tap Send requests**, so you can take yo
 2. Pick your team in the **Team** box, or leave **All teams**.
 3. Tap **Schedule someone** next to an open position and pick a person. Labels warn you if someone
    is away, already serving at that time, or doesn't usually serve at this campus; you'll be asked
-   before you **Schedule anyway**.
+   before you **Schedule anyway**. If the message says "{Campus} isn't one of {name}'s serving
+   campuses", staff and admins also see **Add {Campus} for them**: it adds that campus to the
+   person's serving campuses and schedules them in one tap. Leaders see **Schedule anyway** only.
 4. Short on time? **Fill open spots** beside a team fills that team's gaps.
 5. People you add show **Not asked yet**. Tap **Send N requests**, check the list, then send.
 
+## Serving rules: "3rd Sundays only"
+
+Some people can only serve certain weeks. A **serving rule** records that for one person on one team,
+and scheduling follows it.
+
+1. Open the person (**People**), find the team under **Teams and serving** and tap **Change** on the
+   line beneath it. It reads **Any week** until a rule is set.
+2. Pick **Certain weeks of the month** (tick 1st to 5th) or **Every other week** and the date it starts
+   from. If you like, add **at most N times a month** and tick **only these services** (shown when the
+   team has more than one). A sentence at the bottom says what you are saving. Tap **Save**.
+3. Volunteers can set their own: in the app, **Serve → My teams**, open the team, **When I can serve**.
+   Nothing about it appears on Home. To stop that for a team (for example when you need everyone
+   available), untick **Members can set their own serving rule** on the team's page. You and staff can
+   always set it for them. The team page also says how many people have a rule.
+4. When you schedule: people outside their rule are left out of **Fill open spots**, sit lower in the
+   pick list with an **Outside rule** tag, and need your confirmation if you choose them. The spot keeps
+   the tag, and their request says "This is outside your usual serving rule for Worship: 3rd Sundays only",
+   so they can easily decline.
+
+Every change to a rule is recorded (who, when). The person's page shows "Set by" under it.
+
 ## What the labels mean
 
+- **Outside rule**: scheduled by hand outside the person's serving rule (see above).
 - **Not asked yet**: added, but no request sent. **Waiting**: asked, no reply yet.
   **Accepted** and **Declined** (with their reason underneath, if they gave one).
 - **Can't be reached**: this person has no email or account, or has turned notices off. Tap the
@@ -71,6 +95,8 @@ email and from **My schedule**.
   team**, or **Someone not on the team…**, or tick people for the position on the team's page.
 - **"No one available to fill the open spots":** check who's on the team, who's away, and who
   serves at this campus.
-- **Someone serves at both campuses but isn't offered:** ask an admin to add their serving campuses.
+- **Someone serves at both campuses but isn't offered:** staff and admins can tap **Add {Campus} for
+  them** when you schedule them, or ask the office. To set a whole group at once, the office opens
+  **People**, taps **Select**, ticks the people and chooses **Set serving campuses…**.
 - **The month grid lets you place people on Sundays that have already passed.** Check the date at
   the top of the column before you place someone.

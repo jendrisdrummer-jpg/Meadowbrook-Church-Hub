@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (48 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (49 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -48,15 +48,16 @@ Arrows show the main references.
 ### Teams, services and scheduling
 | Table | Purpose |
 |---|---|
-| `teams`, `positions`, `team_members` → people | Ministry teams, their positions, members and leaders (`is_leader`). |
+| `teams`, `positions`, `team_members` → people | Ministry teams, their positions, members and leaders (`is_leader`). `teams.members_set_rules` (migration 49, default 1): whether volunteers may set their own serving rule for the team; leaders and staff always may. |
 | `blockouts` → people | Dates a volunteer is away. |
+| `serving_rules` (+ `serving_rule_services`) → people, teams, service types | **Serving rules** (migration 49): one row per person per team saying which weeks they serve with that team. `weeks` (`'1,3'` = 1st and 3rd of the month, `''` = any week), or `every_other_from` (a `YYYY-MM-DD` anchor; the two can't both be set, enforced by a CHECK), `max_per_month` (1 to 5 distinct service days this month on this team), a short `note` (120 characters), `updated_by`/`updated_at` (shown as "Set by …"). `serving_rule_services` lists the service types the rule is limited to (none = any); deleted with the rule or the service type. No row = any week. A rule stays if the person leaves the team (it comes back if they rejoin); removing a rule deletes the row. "Week N" is `ceil(day / 7)`; every-other-week counts whole weeks from the anchor and works before it too. Logic in `server/serving-rules.js` (pure week maths, `outsideRule`), routes in `routes/serving-rules.js`. |
 | `service_types` (+ `service_type_needs`, `service_skips`) | Repeating services ("every Sunday 9:00 at North") that create services ahead of time. |
 | `services` → campuses, service_types | Each service: time, title, series, `locked`. |
 | `service_needs` → services, positions | How many of each position a service needs. |
 | `plan_items` → services, songs, people | Order of service (headers, songs, items; `category`, `info`, `is_start`, `placeholder`). |
 | `service_templates`, `template_items`, `template_needs` | Reusable orders of service with fill-in slots. |
 | `songs`, `song_files` → songs | Song library and charts/lyrics/audio files. |
-| `assignments` → services, positions, people | Who serves where; `status` pending/accepted/declined; draft until `sent_at`; `reminded_at` = automatic reminder sent, `nudged_at` = leader’s manual “Remind” (kept apart so a nudge never cancels the automatic one; migration 34). |
+| `assignments` → services, positions, people | Who serves where; `status` pending/accepted/declined; draft until `sent_at`; `outside_rule` = 1 when a leader scheduled the person by hand outside their serving rule (migration 49; the tag stays on the assignment and the request says so), `reminded_at` = automatic reminder sent, `nudged_at` = leader’s manual “Remind” (kept apart so a nudge never cancels the automatic one; migration 34). |
 
 ### Attendance and check-in
 | Table | Purpose |
@@ -80,9 +81,9 @@ Personal studies, mostly one-on-one. Their own small module: nothing here is a s
 | `study_completions` → people, study_materials | What profiles read; **outlives the study** (`study_id` is `SET NULL`). `material_title`, `teacher_names` and `teacher_ids` (JSON) are snapshots; `source` (`teacher`, `coordinator`, `profile`, `import`); `revoked_at` / `revoked_by` make an undo soft and audited. A partial unique index allows one live completion per `(study_id, person_id)` |
 | `study_requests` → people | The interest queue from the app: always the signed-in person's own record, `format`, `material_id` or `topic`, `times`, `share_contact`, `status` (`waiting`, `matched`, `closed`), `close_reason` (a short list), `study_id`, `handled_by`, `handled_at` |
 
-| `study_sessions` → studies, people, users | **Session logging (migration 49).** One row per meeting: `held_on` (the church's local date), `material_id` / `material_title` (the study's material, saved as text), `lesson` (optional, up to 120), `note` (optional, up to 280), `students` (JSON `[{id, name}]` snapshot of who took part), `logged_for` (the teacher, a person who may have no account), `logged_by` (the account that typed it in), `created_at`, `updated_at`. Cascades with its study (an admin can't delete a study that has sessions, so it only happens by hand). Indexes on `held_on`, `(study_id, held_on)` and `(logged_for, held_on)`. Weekly numbers are counted from `held_on` |
+| `study_sessions` → studies, people, users | **Session logging (migration 50).** One row per meeting: `held_on` (the church's local date), `material_id` / `material_title` (the study's material, saved as text), `lesson` (optional, up to 120), `note` (optional, up to 280), `students` (JSON `[{id, name}]` snapshot of who took part), `logged_for` (the teacher, a person who may have no account), `logged_by` (the account that typed it in), `created_at`, `updated_at`. Cascades with its study (an admin can't delete a study that has sessions, so it only happens by hand). Indexes on `held_on`, `(study_id, held_on)` and `(logged_for, held_on)`. Weekly numbers are counted from `held_on` |
 
-Where a logged session is posted in chat is two settings, not columns: `study_chat_post` (default on) and `study_chat_id` (a team or group chat; no name is built in). A post is a `messages` row with `kind = 'study'` and no user (shown as "Bible studies"), or an ordinary message from the teacher when they are in that chat. Merging two people moves `study_sessions.logged_for` too. Migration 49 is the next after 48; if another branch also adds 49, renumber whichever merges second.
+Where a logged session is posted in chat is two settings, not columns: `study_chat_post` (default on) and `study_chat_id` (a team or group chat; no name is built in). A post is a `messages` row with `kind = 'study'` and no user (shown as "Bible studies"), or an ordinary message from the teacher when they are in that chat. Merging two people moves `study_sessions.logged_for` too. Migration 50, after serving rules (49).
 
 Merging two people moves their `study_people`, `study_completions` (and the teacher ids inside them) and `study_requests`.
 
@@ -147,7 +148,7 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 
 `POST /people/:id/merge` runs in one transaction and moves the duplicate's rows to the kept person: assignments, check-ins, blockouts,
 plan items, team, group and serving-campus membership, Bible-study rows, `users.person_id`, **and** `gifts`, `recurring_gifts`,
-`tasks.assignee_id`, `connect_cards`, `form_responses`, `event_signups`, `study_pending_people` and `template_items`. Rows keyed by
+`tasks.assignee_id`, `connect_cards`, `form_responses`, `event_signups`, `study_pending_people` and `template_items`. **Serving rules** move to the kept person for each team where they have none; where both have one, the kept person's wins and the duplicate's is deleted (with its chosen services). Rows keyed by
 person are merged: `chat_members` and `profile_values` keep the kept person's row when both have one (the duplicate's leftovers are
 deleted); `giving_customers` (person is the key) moves only if the kept person has none, otherwise it stays on the archived duplicate
 and the `person.merge` audit line says so. The duplicate's non-empty notes are appended to the kept person's notes as

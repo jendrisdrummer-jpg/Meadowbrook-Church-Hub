@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { getSetting, setSetting } from './db.js';
 import { vapidKeys, sendPush } from './push.js';
 import { seesTeamDetail } from './team-scope.js';
+import { outsideNote } from './serving-rules.js';
 import { sendMail, mailConfigured, canSendMail } from './mail.js';
 
 export const KINDS = ['announcement', 'media', 'scheduled', 'reminder', 'declined', 'accepted', 'connect', 'form', 'chat', 'task', 'call', 'email', 'account', 'study', 'class'];
@@ -123,11 +124,15 @@ const usersOf = (db, personIds) => (personIds.length
   ? db.prepare(`SELECT id, person_id FROM users WHERE active = 1 AND person_id IN (${personIds.map(() => '?').join(',')})`).all(...personIds)
   : []);
 
-const assignmentRows = (db, ids) => (ids.length ? db.prepare(`SELECT a.id, a.person_id, a.status, a.decline_reason, a.sent_at, a.service_id, s.starts_at,
+const assignmentRows = (db, ids) => (ids.length ? db.prepare(`SELECT a.id, a.outside_rule, a.person_id, a.status, a.decline_reason, a.sent_at, a.service_id, s.starts_at,
     ps.name position, ps.team_id, t.name team, c.short_name campus_short, c.name campus, p.first_name, p.last_name, p.nickname
   FROM assignments a JOIN services s ON s.id = a.service_id JOIN positions ps ON ps.id = a.position_id JOIN teams t ON t.id = ps.team_id
   JOIN campuses c ON c.id = s.campus_id JOIN people p ON p.id = a.person_id
   WHERE a.id IN (${ids.map(() => '?').join(',')}) ORDER BY s.starts_at`).all(...ids) : []);
+
+// "This is outside your usual serving rule for Worship: 3rd Sundays only." for spots a leader scheduled by hand
+// outside the person's rule, so they can decline easily. Empty for everything else.
+const ruleNotes = (db, list) => [...new Set(list.filter((a) => a.outside_rule).map((a) => outsideNote(db, a.person_id, a.team_id, a.team)).filter(Boolean))];
 
 // ---------------------------------------------------------------- email
 // Accept/decline links in emails work without signing in: each is signed for one assignment.
@@ -197,12 +202,13 @@ export function notifyScheduled(db, assignmentIds) {
   for (const [personId, list] of byPerson) {
     const one = list.length === 1 ? list[0] : null;
     const title = one ? `You’re scheduled: ${one.position}` : `You’re scheduled ${list.length} times`;
+    const notes = ruleNotes(db, list);
     if (users.get(personId)) {
       notify(db, [users.get(personId)], {
         kind: 'scheduled',
         title,
-        body: one ? `${when(one.starts_at)} · ${one.campus_short || one.campus}. Can you make it?`
-          : `${list.map((a) => `${when(a.starts_at).split(' at ')[0]} (${a.position})`).join(', ')}. Please accept or decline each one.`,
+        body: `${one ? `${when(one.starts_at)} · ${one.campus_short || one.campus}. Can you make it?`
+          : `${list.map((a) => `${when(a.starts_at).split(' at ')[0]} (${a.position})`).join(', ')}. Please accept or decline each one.`}${notes.length ? ` ${notes.join(' ')}` : ''}`,
         url: '/#/my',
         app_url: '/app/#/serve',
         tag: one ? `assignment-${one.id}` : undefined,
@@ -212,7 +218,7 @@ export function notifyScheduled(db, assignmentIds) {
     }
     if (emails.has(personId)) {
       mail(db, emails.get(personId), one ? `${title} on ${when(one.starts_at).split(' at ')[0]}` : title,
-        [`Hi ${list[0].nickname || list[0].first_name},`, one ? 'You’ve been scheduled to serve. Can you make it?' : `You’ve been scheduled to serve ${list.length} times. Please let us know about each one.`],
+        [`Hi ${list[0].nickname || list[0].first_name},`, one ? 'You’ve been scheduled to serve. Can you make it?' : `You’ve been scheduled to serve ${list.length} times. Please let us know about each one.`, ...notes],
         { spots: list });
     }
   }
@@ -287,13 +293,13 @@ function remindOne(db, a, uid, to) {
   const day = when(a.starts_at).split(' at ')[0];
   if (to) {
     mail(db, to, pending ? `Can you serve ${day}?` : `Reminder: you’re serving ${day}`,
-      [`Hi ${a.nickname || a.first_name},`, pending ? 'We haven’t heard back yet. Can you make it?' : `Thanks for serving! ${a.position} at ${when(a.starts_at)}, ${a.campus}.`], { spots: pending ? [a] : [] });
+      [`Hi ${a.nickname || a.first_name},`, pending ? 'We haven’t heard back yet. Can you make it?' : `Thanks for serving! ${a.position} at ${when(a.starts_at)}, ${a.campus}.`, ...(pending ? ruleNotes(db, [a]) : [])], { spots: pending ? [a] : [] });
   }
   if (uid) {
     notify(db, [uid], {
       kind: 'reminder',
       title: pending ? `Can you serve ${day}?` : `You’re serving ${day}`,
-      body: `${a.position} at ${when(a.starts_at).split(' at ')[1]} · ${a.campus_short || a.campus}.${pending ? ' Please accept or decline.' : ' Thank you!'}`,
+      body: `${a.position} at ${when(a.starts_at).split(' at ')[1]} · ${a.campus_short || a.campus}.${pending ? ` Please accept or decline.${ruleNotes(db, [a]).map((n) => ` ${n}`).join('')}` : ' Thank you!'}`,
       url: pending ? '/#/my' : `/#/services/${a.service_id}`,
       app_url: pending ? '/app/#/serve' : `/app/#/plan/${a.service_id}`,
       tag: `assignment-${a.id}`,

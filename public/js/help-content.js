@@ -62,10 +62,22 @@ const SECTIONS = [
       html`Under your team, tap ${b('Schedule someone')} next to an open position.`,
       html`Pick a person. The best choices are first. Labels warn you if someone is away, already serving at that time, or doesn’t usually serve at this campus.`,
       html`If a warning shows, you’ll be asked to confirm. Tap ${b('Schedule anyway')} only if you’ve already talked with them.`,
+      html`Someone with a serving rule (for example “3rd Sundays only”) who is outside it shows an ${b('Outside rule')} tag and sits lower in the list, and ${b('Fill open spots')} leaves them out. If you schedule them anyway, you’ll be asked to confirm, the spot keeps the tag, and their request tells them it’s outside their usual rule so they can easily say no.`,
       html`Short on time? Under a team, tap ${b('Fill open spots')} to add available people fairly (one team at a time). Look the names over and change any you don’t want (tap the ✕ beside a name).`,
       html`People you add show a ${b('Not asked yet')} label. When you’re happy, tap ${b('Send requests')}, check the list, then tap ${b('Send to')} the people shown.`,
     ],
     note: 'To plan a whole month, open Volunteer schedule (under Sundays) in the menu and pick a team and use Fill the month there. Both fill one team at a time.',
+  },
+  {
+    id: 'servingrule', title: 'Set when someone serves (serving rules)', min: 'leader',
+    intro: 'A serving rule says which weeks someone serves with a team, such as 3rd Sundays only, or every other week. It is set for one person on one team, and scheduling follows it.',
+    hub: [
+      html`Open ${b('People')} and tap the person. Under ${b('Teams and serving')}, find the team and tap ${b('Change')} beside the line under it (it reads ${b('Any week')} until a rule is set).`,
+      html`Choose ${b('Any week')}, ${b('Certain weeks of the month')} (tick 1st to 5th) or ${b('Every other week')}. Add a limit such as 2 times a month, or tick the services they serve at, if you like. A sentence at the bottom says what you’re saving.`,
+      html`Tap ${b('Save')}. To undo it, open the same box and tap ${b('Remove this pattern')}.`,
+      html`On a team’s page, ${b('Members can set their own serving rule')} decides whether volunteers can set their own (from that team inside the app). Turn it off if the team needs everyone available; leaders and staff can still set rules. The team page shows how many people have one.`,
+    ],
+    note: 'Nobody is told when their rule is set for them. It shows on their page as “Set by” with your name and the date.',
   },
   {
     id: 'remind', title: 'Remind people who haven’t replied', min: 'leader',

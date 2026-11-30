@@ -1489,3 +1489,20 @@ body:has(.site-ed) .content { max-width: none; }
 .se-save.bad { color: var(--bad); font-weight: 600; }
 .se-only-narrow { display: none; }
 @media (max-width: 699px) { .se-edit-link { display: none; } .se-tpls { grid-template-columns: 1fr; } .se-only-wide { display: none; } .se-only-narrow { display: inline; } }
+
+/* Serving rules: the editor's big tick boxes, the live sentence, and the quiet line under a team. */
+.rule-form fieldset.field { display: grid; gap: 4px; }
+.rule-form .rule-opt, .rule-form .rule-week { min-height: 44px; font-size: 0.9375rem; }
+.rule-weeks { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 12px; padding-left: 26px; }
+.rule-from { padding-left: 26px; max-width: 260px; }
+.rule-preview { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--panel-2); color: var(--text); font-size: 0.875rem; }
+.rule-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px 18px; min-height: 28px; }
+.rule-line .btn.small { min-height: 36px; }
+.team-detail > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.team-detail > summary::-webkit-details-marker { display: none; }
+.team-detail > summary::after { content: ''; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; }
+.team-detail[open] > summary::after { transform: rotate(-135deg); }
+.team-detail > .rule-line { margin-left: 18px; }
+.pill.outside { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.sch-chip .pill.outside { padding: 0 6px; font-size: 0.6875rem; flex: none; }
+.sch-chip.outside-rule { flex-wrap: wrap; white-space: normal; row-gap: 2px; } /* the tag drops under the name in a narrow cell instead of being clipped */
