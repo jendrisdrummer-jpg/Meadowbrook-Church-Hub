@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (49 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (51 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -81,6 +81,10 @@ Personal studies, mostly one-on-one. Their own small module: nothing here is a s
 | `study_completions` → people, study_materials | What profiles read; **outlives the study** (`study_id` is `SET NULL`). `material_title`, `teacher_names` and `teacher_ids` (JSON) are snapshots; `source` (`teacher`, `coordinator`, `profile`, `import`); `revoked_at` / `revoked_by` make an undo soft and audited. A partial unique index allows one live completion per `(study_id, person_id)` |
 | `study_requests` → people | The interest queue from the app: always the signed-in person's own record, `format`, `material_id` or `topic`, `times`, `share_contact`, `status` (`waiting`, `matched`, `closed`), `close_reason` (a short list), `study_id`, `handled_by`, `handled_at` |
 
+| `study_sessions` → studies, people, users | **Session logging (migration 50).** One row per meeting: `held_on` (the church's local date), `material_id` / `material_title` (the study's material, saved as text), `lesson` (optional, up to 120), `note` (optional, up to 280), `students` (JSON `[{id, name}]` snapshot of who took part), `logged_for` (the teacher, a person who may have no account), `logged_by` (the account that typed it in), `created_at`, `updated_at`. Cascades with its study (an admin can't delete a study that has sessions, so it only happens by hand). Indexes on `held_on`, `(study_id, held_on)` and `(logged_for, held_on)`. Weekly numbers are counted from `held_on` |
+
+Where a logged session is posted in chat is two settings, not columns: `study_chat_post` (default on), `study_chat_id` and `study_chat_campuses` (the campus list of whoever last saved it; null = all) (a team or group chat; no name is built in). A post is a `messages` row with `kind = 'study'` and no user (shown as "Bible studies"), or an ordinary message from the teacher when they are in that chat. Merging two people moves `study_sessions.logged_for` too. Migration 50, after serving rules (49).
+
 Merging two people moves their `study_people`, `study_completions` (and the teacher ids inside them) and `study_requests`.
 
 ### Communication
@@ -134,6 +138,7 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 | Table | Purpose |
 |---|---|
 | `media` | The library: YouTube or Mux source, the app's own title/picture/trim/tags, upload state, trimmed copy (`clip_*`), podcast audio (`audio_*`), `status` published / hidden / skipped (left out by a rule) / **review** (“Needs a look”: `skip_reason` holds why). `status` is free text, so adding `review` needed no migration. The playlist, skip words and minimum length are keys inside the `media` settings value (`playlist_id`, `playlist_input`, `playlist_title`, `skip_words`, `min_minutes`). |
+| `media_views` | **Media stats** (migration 51): anonymous daily play counts. Primary key `(media_id, day, source, live)`, plus `count`. `media_id` is the library video (0 for a live stream that isn’t a library video), `day` the church’s own date, `source` `app` or `website` (CHECK), `live` 0 or 1. Counted by an upsert; **no person, address, device or time of day is stored**. Index `media_views_day`. Migration 51 also writes the setting `media_views_since` (the day counting began, shown on an empty Media stats page). Numbering: 51 because Bible study sessions (#194) took 50; the held Mux archive PR (#163) must renumber after this. The number is written once, in the migration’s comment, and in the undo lists in `test/app-choices-migration.test.js` and `test/courses.test.js`. |
 
 ### Operations
 | Table | Purpose |

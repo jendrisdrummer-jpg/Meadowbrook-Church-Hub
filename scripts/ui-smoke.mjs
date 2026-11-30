@@ -40,7 +40,7 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
@@ -123,6 +123,11 @@ async function main() {
     db.prepare("INSERT INTO study_completions (person_id, material_id, material_title, teacher_names, teacher_ids, completed_on, source) VALUES (?, ?, 'Foundations', 'A past teacher', ?, '2025-11-02', 'profile')").run(ppl[1], foundations, JSON.stringify([ppl[0]]));
     db.prepare("INSERT INTO study_requests (person_id, format, topic, times, share_contact) VALUES (?, 'one_on_one', ?, 'Weekday evenings', 1)").run(ppl[4], `Prayer and the life of a disciple ${'with very long words like supercalifragilisticexpialidocious '.repeat(3)}`.slice(0, 200));
     smokeStudyPerson = ppl[0];
+    // Logged sessions over recent weeks (relative to the real clock), so the numbers, trend and list have something to show.
+    const sess = db.prepare("INSERT INTO study_sessions (study_id, held_on, material_id, material_title, lesson, students, logged_for) VALUES (?, date('now', ?), ?, 'Foundations', ?, ?, ?)");
+    for (const [days, lesson] of [[-1, 'Lesson 3, Who is God'], [-4, 'Lesson 2'], [-9, 'Lesson 1'], [-12, ''], [-16, ''], [-23, ''], [-30, ''], [-37, ''], [-44, '']]) {
+      sess.run(s1, `${days} days`, foundations, lesson, JSON.stringify([{ id: ppl[1], name: 'A student' }]), ppl[0]);
+    }
     // A paired check-in iPad, so the Stations page is checked with a real row (its table once ran off phones).
     db.prepare("INSERT INTO checkin_devices (name, campus_id, token_hash, device) VALUES ('Kids hallway iPad', (SELECT MIN(id) FROM campuses), 'ui-smoke-token-hash', 'iPad (10th generation)')").run();
     // Long names, titles and emails, and repeating services: layouts that only broke on real phones.
@@ -188,6 +193,58 @@ async function main() {
           const name = `${area}-${who}-${size}${p.replace(/\//g, '_') || '_'}.png`;
           await page.screenshot({ path: path.join(out, name), fullPage: true });
           results.push({ area, page: p, who, size, ok: !problems.length, denied: state.broken && denied, problems, screenshot: name });
+        }
+        // Home: sections in the right order for the role, "This week" cards one height, Away opens its page, Customise works.
+        if (only !== 'app' && ['admin', 'leader', 'volunteer'].includes(who)) {
+          problems = [];
+          await page.goto(`${base}/#/`);
+          await page.waitForSelector('.home-body');
+          await page.waitForTimeout(600);
+          const order = await page.$$eval('.home-body > .home-sec', (secs) => secs.map((x) => (x.querySelector('.glance') ? 'glance' : x.querySelector('.home-cards') ? 'cards' : x.querySelector('.attn, .attn-clear') ? 'attention' : 'other')));
+          const want = { admin: 'attention,glance,cards', leader: 'attention,cards,glance', volunteer: 'cards,glance' }[who];
+          // A role with no glance cards (a volunteer with no switches) just has the serving card.
+          if (!order.join(',').startsWith(want.replace(/,glance$/, '')) || (order.includes('glance') && order.join(',') !== want)) problems.push(`Home sections are [${order.join(', ')}], expected [${want}]`);
+          const boxes = await page.$$eval('.home-cards', (rows) => rows.map((r) => [...r.children].map((c) => { const b = c.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), w: Math.round(b.width) }; })));
+          for (const row of boxes) {
+            for (const c of row) if (size === 'phone' && c.w < 390 - 40) problems.push(`a Home card is only ${c.w}px wide on a phone`);
+            const tops = [...new Set(row.map((c) => c.top))];
+            for (const t of tops) { const hs = row.filter((c) => c.top === t).map((c) => c.h); if (hs.length > 1 && Math.max(...hs) - Math.min(...hs) > 1) problems.push(`cards in one Home row differ in height (${hs.join(', ')})`); }
+          }
+          if (who !== 'volunteer') {
+            if ((await page.locator('.home-card').count()) !== 3) problems.push('This week should show three cards');
+            const awayHref = await page.locator('.home-card-link[href="#/away"]').getAttribute('href');
+            if (awayHref !== '#/away') problems.push('the Away card does not link to the Away page');
+            await page.click('.home-card-link[href="#/away"]');
+            await page.waitForSelector('.away-bar');
+            if (!(await page.locator('.away-count, .empty').count())) problems.push('the Away page shows neither a list nor a kind empty message');
+            await page.click('[data-shift="7"]');
+            await page.waitForTimeout(400);
+            if (!/Week of/.test(await page.locator('.away-range').textContent())) problems.push('the Away page did not move to the next week');
+            results.push({ area: 'hub', page: '/away', who, size, ok: !problems.length, problems: [...problems], screenshot: '' });
+            problems = [];
+          }
+          // Customise (admin, desktop): move a card down, save, see it move; Reset puts the standard Home back.
+          if (who === 'admin' && size === 'desktop') {
+            await page.goto(`${base}/#/`);
+            await page.waitForSelector('[data-customise]');
+            const titles = () => page.$$eval('.home-card .home-card-link', (as) => as.map((a) => a.textContent.trim()));
+            const before = (await titles()).join('|');
+            await page.click('[data-customise]');
+            await page.waitForSelector('.cust-row');
+            await page.click('.cust-row[data-id="serving"] [data-move="1"]');
+            if (!(await page.evaluate(() => document.activeElement?.matches('.cust-row[data-id="serving"] [data-move]')))) problems.push('after Move down, focus left the moved card');
+            await page.click('dialog button[type=submit], dialog .btn.primary');
+            await page.waitForTimeout(800);
+            const moved = (await titles()).join('|');
+            if (moved === before) problems.push('Customise: moving a card down changed nothing on Home');
+            await page.click('[data-customise]');
+            await page.waitForSelector('[data-reset]');
+            await page.click('[data-reset]');
+            await page.click('dialog button[type=submit], dialog .btn.primary');
+            await page.waitForTimeout(800);
+            if ((await titles()).join('|') !== before) problems.push('Customise: Reset to default did not restore the standard Home');
+          }
+          results.push({ area: 'hub', page: '/ (Home cards)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
         // The menu is the first thing people see: check the sidebar lists exactly what this role should.
         if (size === 'desktop' && only !== 'app') {
@@ -286,6 +343,33 @@ async function main() {
           results.push({ area: 'hub', page: '/ (sidebar menu)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
         // The Website space (R1): the menu replaces the sidebar, Overview draws the page twice and offers one edit button.
+        // Media stats: Home's Online card shows the 30-day views and opens the stats page, which draws its chart,
+        // the live/recorded and place splits and the most-watched table (the demo seed counts some views).
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/`);
+          await page.waitForSelector('.g-card');
+          const card = page.locator('.g-card', { has: page.locator('h3', { hasText: 'Online' }) });
+          const label = ((await card.locator('.g-num').textContent().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
+          if (!/^[\d,]+ ?views?$/.test(label)) problems.push(`the Online card says "${label}", not a number of views`);
+          if (!(await card.locator('.g-spark svg').count())) problems.push('the Online card has no daily sparkline');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-home-online-card.png`) });
+          await card.locator('a[href="#/media/stats"]').click();
+          await page.waitForSelector('.ms-chart');
+          const stat = await page.evaluate((vw) => ({
+            tiles: document.querySelectorAll('.stats .stat').length, bars: document.querySelectorAll('.ms-col').length, rows: document.querySelectorAll('.ms-rows li').length,
+            top: document.querySelectorAll('table.list tbody tr').length, overflow: document.documentElement.scrollWidth - vw, hash: location.hash,
+          }), viewport.width);
+          if (stat.hash !== '#/media/stats') problems.push(`the card opened ${stat.hash}`);
+          if (stat.tiles !== 3 || stat.bars !== 30 || stat.rows !== 4 || stat.top < 1) problems.push(`Media stats looks wrong: ${JSON.stringify(stat)}`);
+          if (size === 'phone' && stat.overflow > 2) problems.push(`Media stats scrolls sideways by ${stat.overflow}px`);
+          await page.click('[data-days="90"]');
+          await page.waitForFunction(() => document.querySelectorAll('.ms-col').length === 90);
+          await page.click('[data-days="30"]');
+          await page.waitForFunction(() => document.querySelectorAll('.ms-col').length === 30);
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-media-stats.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/media/stats (Online card and stats page)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-media-stats.png` });
+        }
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website`);
@@ -947,13 +1031,25 @@ async function main() {
           const tiles = await page.$$eval('.stats .stat span', (s) => s.map((x) => x.textContent.trim()));
           if (tiles.join('|') !== 'Active studies|Paused|Finished this year|Waiting for a match') problems.push(`tiles show [${tiles.join(', ')}]`);
           const tabs = await page.$$eval('[role=tab]', (s) => s.map((x) => x.textContent.trim().replace(/\s+\d+$/, '')));
-          if (tabs.join('|') !== 'Waiting|Studies|Teachers|Materials|People') problems.push(`tabs show [${tabs.join(', ')}]`);
+          if (tabs.join('|') !== 'Waiting|Studies|Sessions|Teachers|Materials|People') problems.push(`tabs show [${tabs.join(', ')}]`);
           await page.click('[data-tab=waiting]');
           await page.waitForSelector('[data-start]', { timeout: 3000 }).catch(() => problems.push('The waiting request did not show'));
           // A 200-character topic must wrap, not push the page sideways.
           const over = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
           if (size === 'phone' && over > 2) problems.push(`The Waiting tab scrolls sideways by ${over}px on a phone`);
           await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-waiting.png`), fullPage: true });
+          // Sessions: the headline number, the recent list, the chat setting, and the log form.
+          if (!(await page.locator('.sess-week .att-spark').count())) problems.push('The last-week number and trend did not show');
+          await page.click('[data-tab=sessions]');
+          await page.waitForSelector('[data-recent] table', { timeout: 3000 }).catch(() => problems.push('The recent sessions did not show'));
+          const overS = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+          if (size === 'phone' && overS > 2) problems.push(`The Sessions tab scrolls sideways by ${overS}px on a phone`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-sessions.png`), fullPage: true });
+          await page.click('[data-log]');
+          await page.waitForSelector('dialog[open] [name=held_on]', { timeout: 3000 }).catch(() => problems.push('The Log a session form did not open'));
+          await page.selectOption('dialog[open] [name=study_id]', { index: 1 }).catch(() => {});
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-log-form.png`) });
+          await page.keyboard.press('Escape');
           await page.click('[data-tab=materials]');
           await page.waitForSelector('[data-add-material]', { timeout: 3000 }).catch(() => problems.push('The materials tab did not open'));
           await page.click('[data-tab=studies]');

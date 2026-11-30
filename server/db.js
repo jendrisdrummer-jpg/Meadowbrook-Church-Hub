@@ -1272,7 +1272,6 @@ const MIGRATIONS = [
   `
   -- Serving rules: which Sundays someone serves with a team (weeks of the month, every other week,
   -- a monthly cap, certain services). One row per person per team; no row = any week.
-  -- Number 49 may need renumbering if another branch merges a migration first.
   CREATE TABLE serving_rules (
     person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
     team_id   INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
@@ -1296,6 +1295,46 @@ const MIGRATIONS = [
   ALTER TABLE assignments ADD COLUMN outside_rule INTEGER NOT NULL DEFAULT 0;
   -- Whether volunteers may set their own serving rule for this team (leaders and staff always may).
   ALTER TABLE teams ADD COLUMN members_set_rules INTEGER NOT NULL DEFAULT 1;
+  `,
+  // 50: Bible study session logging. One row per meeting between a teacher and their student(s). `held_on` is
+  // the church's local date. `material_title` and `students` are snapshots, so the history still reads right
+  // after a material is retired or a person leaves the study. `logged_for` is the teacher the session is for
+  // (they may have no account); `logged_by` is who typed it in. The chat post is a copy and is not tracked here.
+  `
+  CREATE TABLE study_sessions (
+    id INTEGER PRIMARY KEY,
+    study_id INTEGER NOT NULL REFERENCES studies(id) ON DELETE CASCADE,
+    held_on TEXT NOT NULL,
+    material_id INTEGER REFERENCES study_materials(id) ON DELETE SET NULL,
+    material_title TEXT NOT NULL DEFAULT '',
+    lesson TEXT NOT NULL DEFAULT '',                 -- optional lesson taught, e.g. "Lesson 3, Who is God" (up to 120)
+    note TEXT NOT NULL DEFAULT '',                   -- optional short note (up to 280)
+    students TEXT NOT NULL DEFAULT '[]',             -- JSON [{id, name}] who took part
+    logged_for INTEGER REFERENCES people(id) ON DELETE SET NULL,
+    logged_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT
+  );
+  CREATE INDEX study_sessions_held ON study_sessions (held_on);
+  CREATE INDEX study_sessions_study ON study_sessions (study_id, held_on);
+  CREATE INDEX study_sessions_teacher ON study_sessions (logged_for, held_on);
+  `,
+  `
+  -- Media stats: the Hub counts video plays itself, anonymously. One row per video, church day,
+  -- place it was played and live-or-recorded, with a running count. No person, address or device is
+  -- stored, so nobody's viewing can be looked up. media_id 0 is a live stream that isn't a library video.
+  -- Number 51 (after Bible study sessions, 50). The Mux archive PR (#163) will need renumbering to 52 or later.
+  CREATE TABLE media_views (
+    media_id INTEGER NOT NULL DEFAULT 0,
+    day TEXT NOT NULL,                              -- YYYY-MM-DD, the church's own date
+    source TEXT NOT NULL CHECK (source IN ('app', 'website')),
+    live INTEGER NOT NULL DEFAULT 0 CHECK (live IN (0, 1)),
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (media_id, day, source, live)
+  ) WITHOUT ROWID;
+  CREATE INDEX media_views_day ON media_views (day);
+  -- The day counting began, so an empty page can say "views are counted from ...".
+  INSERT OR IGNORE INTO settings (key, value) VALUES ('media_views_since', json_quote(date('now')));
   `,
 ];
 

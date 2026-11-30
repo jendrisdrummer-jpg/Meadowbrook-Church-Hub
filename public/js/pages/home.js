@@ -5,7 +5,7 @@ import { course, courses } from '../labels.js';
 import { greetingForHour, greetingName } from '../greeting.js';
 import { sparkline, pctChange, changeText } from '../attendance-chart.js';
 import { declineAssignment } from '../myschedule.js';
-import { DEFAULT_ORDER, CARD_NAMES, arrange, isStandard, hiddenByDefault } from '../home-layout.js';
+import { orderFor, blocks, shortRange, CARD_NAMES, arrange, isStandard, hiddenByDefault } from '../home-layout.js';
 
 export default async function home(el) {
   const first = greetingName(state.me.name);
@@ -21,8 +21,7 @@ export default async function home(el) {
     // Volunteers with none of these switches have no cards (the server returns none); skip the request for them.
     // A flag holder below staff gets that area's card, as the area's own page allows.
     can('leader') || state.me.courses || state.managesClasses || state.me.studies || state.me.finance || state.me.lifeGroups
-      ? loadGlance(campusQuery(), { me: state.me, groupOne: gw.one, groupMany: gw.many, courseOne: course(), courseMany: courses(), fmtDate }) : ''])
-    ;
+      ? loadGlance(campusQuery(), { me: state.me, groupOne: gw.one, groupMany: gw.many, courseOne: course(), courseMany: courses(), fmtDate }) : '']);
 
   // Volunteers: anything waiting for a reply comes first, then what's coming up.
   const row = (a) => html`<tr>
@@ -42,9 +41,26 @@ export default async function home(el) {
     ? html`<div class="alert info" style="margin-bottom:14px">Welcome! Start in <a href="#/settings/campuses">Settings → Campuses</a> to add your campuses, then import people from Faith Teams in <a href="#/settings/import">Settings → Import</a>.</div>`
     : '';
 
-  if (!can('leader')) {
-    mount(el, html`${setupHint}<div class="card"><div class="card-head"><h2>${volunteer && waitingReply.length ? 'Please reply' : 'Your next times serving'}</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>${glance}`);
+  const plural = (n, one1, many) => (n === 1 ? one1 : many);
+  const role = can('staff') ? 'staff' : can('leader') ? 'leader' : 'volunteer';
+  const layout = state.me.homeLayout;
+  // Draws the page from the cards this account can see, in the saved order (or the standard one for its role).
+  const finish = (cards, extra = '') => {
+    const available = orderFor(role).filter((id) => cards[id]);
+    const shown = arrange(available, layout || { hidden: hiddenByDefault(available) }).filter((c) => !c.hidden).map((c) => c.id);
+    const tools = available.length > 1 ? html`<div class="home-tools"><button type="button" class="btn small ghost" data-customise>${icon('settings')} Customise</button></div>` : '';
+    const THIS_WEEK = ['serving', 'services', 'away'];
+    const body = blocks(shown).map((b) => (b.wide
+      ? html`<div class="home-sec">${cards[b.ids[0]]}</div>`
+      : html`<div class="home-sec">${b.ids.some((id) => THIS_WEEK.includes(id)) && role !== 'volunteer' ? html`<h2 class="home-label">This week</h2>` : ''}<div class="home-cards" data-n="${b.ids.length}">${b.ids.map((id) => cards[id])}</div></div>`));
+    mount(el, html`${setupHint}${extra}${tools}<div class="home-body">${body}</div>`);
+    el.querySelector('[data-customise]')?.addEventListener('click', () => customise(el, available));
     bind(el);
+  };
+
+  if (!can('leader')) {
+    // Volunteers keep the fuller list: anything waiting for a reply first, then what's coming up.
+    finish({ serving: html`<div class="card"><div class="card-head"><h2>${volunteer && waitingReply.length ? 'Please reply' : 'Your next times serving'}</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>`, ...(glance ? { glance } : {}) });
     return;
   }
 
@@ -59,7 +75,6 @@ export default async function home(el) {
     const day = t.slice(0, 10), now = today(), n = Math.round((new Date(`${day}T12:00:00Z`) - new Date(`${now}T12:00:00Z`)) / 864e5);
     return n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `${n >= 7 ? 'next' : 'this'} ${dayName(t)}`;
   };
-  const plural = (n, one1, many) => (n === 1 ? one1 : many);
   // Each tile is hidden at zero and links to where it's fixed. Connect cards and app sign-ups show for
   // every leader, the same people the menu badge counts (/attention), so the two always agree.
   const tiles = [
@@ -76,7 +91,7 @@ export default async function home(el) {
   ].filter(Boolean);
   const tileRow = tiles.length
     ? html`<h2 class="home-label">${staff ? 'Needs your attention' : one ? 'Your team this week' : 'Needs your attention'}</h2>
-        <div class="attn">${tiles.map((t) => html`<a class="attn-tile ${t.warn ? 'warn' : ''}" href="${t.href}" ${t.tab ? raw(`data-tab-go="${t.tab}"`) : ''}><b>${t.n}</b><span>${t.text}</span></a>`)}</div>`
+        <div class="attn" data-n="${tiles.length}">${tiles.map((t) => html`<a class="attn-tile ${t.warn ? 'warn' : ''}" href="${t.href}" ${t.tab ? raw(`data-tab-go="${t.tab}"`) : ''}><b>${t.n}</b><span>${t.text}</span></a>`)}</div>`
     : html`<div class="attn-clear">${icon('check')} You’re all caught up. Nothing needs your attention right now.</div>`;
 
   const teamHead = teams.length
@@ -88,23 +103,26 @@ export default async function home(el) {
         <a class="btn primary" href="#/schedule" ${one ? raw(`data-sched-team="${one.id}"`) : ''}>${icon('teams')} Schedule ${one ? 'this team' : 'a team'}</a></div>`
     : '';
 
-  const svcRow = (s) => {
+  // The three "This week" cards share one pattern: the title is a link that stretches over the whole card
+  // (so the card opens its page); buttons and lines inside sit above it and do their own thing.
+  const svcLine = (s) => {
     const pct = s.needed ? Math.min(100, Math.round((s.filled / s.needed) * 100)) : 0;
-    const sub = teams.length && s.positions.length ? s.positions.map((p) => `${p.name} ${p.filled} of ${p.needed}`).join(' · ') : [s.series, s.title].filter(Boolean).join(' · ');
-    return html`<div class="home-svc">
-      <div class="home-svc-main"><span class="dot" style="background:${s.campus_color}"></span><a href="#/services/${s.id}"><b>${fmtDate(s.starts_at)} · ${fmtTime(s.starts_at)}</b></a> <span class="muted">${s.campus_short || s.campus}</span>
-        ${sub ? html`<div class="muted small">${sub}</div>` : ''}
-        ${s.items ? '' : html`<div class="small warn-text">No order of service yet</div>`}</div>
-      <div class="home-svc-bar">${s.needed ? html`<div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
-          <span class="muted small">${s.filled} of ${s.needed} filled${s.waiting ? ` · ${s.waiting} waiting to reply` : ''}${s.declined ? ` · ${s.declined} declined` : ''}</span>`
-        : html`<span class="muted small">${s.accepted} accepted${s.waiting ? ` · ${s.waiting} waiting to reply` : ''}</span>`}</div>
-      ${s.needed ? (s.open_total ? html`<span class="pill warn">${s.open_total} open</span>` : html`<span class="pill good">${icon('check')} Filled</span>`) : ''}
-      <div class="home-svc-go"><a class="btn small" href="#/services/${s.id}" data-tab-go="people">Schedule</a><a class="btn small ghost" href="#/services/${s.id}" data-tab-go="counts">Attendance</a></div>
-    </div>`;
+    return html`<a class="home-line" href="#/services/${s.id}" data-tab-go="people">
+      <span class="home-line-when"><b>${fmtDate(s.starts_at)} · ${fmtTime(s.starts_at)}</b><span class="muted small"><span class="dot" style="background:${s.campus_color}"></span>${s.campus_short || s.campus}</span></span>
+      ${s.needed ? html`<span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span>` : html`<span></span>`}
+      ${s.needed ? (s.open_total ? html`<span class="pill warn">${s.open_total} open</span>` : html`<span class="pill good">${icon('check')} Filled</span>`) : html`<span class="muted small">${s.accepted} accepted</span>`}
+    </a>`;
   };
+  const openSpots = d.services.reduce((n, s) => n + s.open_total, 0);
+  const spotsNeeded = d.services.reduce((n, s) => n + s.needed, 0);
+  const svcHead = `${d.services.length} ${plural(d.services.length, 'service', 'services')}${spotsNeeded ? ` · ${openSpots ? `${openSpots} open ${plural(openSpots, 'spot', 'spots')}` : 'every spot filled'}` : ''}`;
+  const SHOW = 6;
   const services = d.services.length
-    ? html`<div class="card"><div class="card-head"><h2>${one ? `${one.name} this week` : 'This week’s services'}</h2><a href="#/services" class="btn small">All services</a></div>${d.services.map(svcRow)}</div>`
-    : html`<div class="card empty">No services in the next 7 days. ${staff ? html`<a href="#/services">Add services</a>` : ''}</div>`;
+    ? html`<div class="card home-card"><div class="card-head"><h2><a class="home-card-link" href="#/services">${one ? `${one.name} this week` : 'This week’s services'}</a></h2></div>
+        <p class="home-big">${svcHead}</p>
+        <div class="home-lines">${d.services.slice(0, SHOW).map(svcLine)}</div>
+        ${d.services.length > SHOW ? html`<p class="muted small home-more">and ${d.services.length - SHOW} more</p>` : ''}<span class="home-go" aria-hidden="true">All services ›</span></div>`
+    : html`<div class="card home-card"><div class="card-head"><h2><a class="home-card-link" href="#/services">${one ? `${one.name} this week` : 'This week’s services'}</a></h2></div><div class="empty">No services in the next 7 days. ${staff ? html`<a href="#/services" class="home-above">Add services</a>` : ''}</div></div>`;
 
   // "Last Sunday" attendance: the latest week with a number, a sparkline of the 12 weeks, and the change vs a year ago.
   const latest = att?.weeks.filter((w) => w.total != null).pop();
@@ -115,32 +133,29 @@ export default async function home(el) {
         <div class="att-spark-wrap">${sparkline(att.weeks.map((w) => w.total), 'Attendance over the last 12 weeks')}</div></a>`
     : '';
 
-  const away = d.blockouts_this_week;
-  const awayCard = html`<div class="card"><div class="card-head"><h2>${teams.length ? 'Away on your team' : 'Away this week'}</h2>${away.length ? html`<span class="pill">${away.length} ${plural(away.length, 'person', 'people')}</span>` : ''}</div>${away.length
-    ? html`<table class="list pair"><tbody>${away.map((b) => html`<tr><td>${b.nickname || b.first_name} ${b.last_name}${b.reason ? html`<br><span class="muted small">${b.reason}</span>` : ''}</td><td class="muted small">${fmtDate(b.start_date)}${b.end_date !== b.start_date ? ` – ${fmtDate(b.end_date)}` : ''}</td></tr>`)}</tbody></table>`
-    : html`<div class="muted">Nobody has marked themselves away.</div>`}</div>`;
+  // Away this week: a count and a few first names; the card opens the Away page (everyone, with dates and reasons).
+  const away = d.away;
+  const awayCard = html`<div class="card home-card"><div class="card-head"><h2><a class="home-card-link" href="#/away">${teams.length ? 'Away on your team' : 'Away this week'}</a></h2></div>${away.count
+    ? html`<p class="home-big"><b>${away.count}</b> away this week</p>
+        <ul class="home-away">${away.people.map((x) => html`<li><b>${x.name}</b><span class="muted">${shortRange(x.start_date, x.end_date)}</span></li>`)}</ul>
+        ${away.count > away.people.length ? html`<p class="muted small home-more">and ${away.count - away.people.length} more</p>` : ''}<span class="home-go" aria-hidden="true">See who’s away ›</span>`
+    : html`<p class="home-big">Nobody away this week</p><p class="muted">Nobody has marked themselves away.</p><span class="home-go" aria-hidden="true">See who’s away ›</span>`}</div>`;
 
+  // Your next time serving: just the next one, with the reply buttons on the card; the card opens My schedule.
+  const next = waitingReply[0] || comingUp[0];
+  const moreReplies = waitingReply.length - (next?.status === 'pending' ? 1 : 0);
+  const yourTime = html`<div class="card home-card"><div class="card-head"><h2><a class="home-card-link" href="#/my">Your next time serving</a></h2></div>${next
+    ? html`<p class="muted small home-when">${fmtDate(next.starts_at)} · ${fmtTime(next.starts_at)} · ${next.campus_short || next.campus}</p>
+        <p class="home-big">${next.position}</p>
+        ${next.status === 'pending'
+    ? html`<div class="row home-act"><button class="btn small primary" data-accept="${next.id}">Accept</button><button class="btn small" data-decline="${next.id}">Can’t make it</button></div>`
+    : html`<div><span class="pill good">${icon('check')} Accepted</span></div>`}
+        ${moreReplies ? html`<p class="warn-text small home-more">${moreReplies} more ${plural(moreReplies, 'needs', 'need')} a reply</p>` : ''}`
+    : html`<div class="empty">You’re not scheduled for anything coming up.</div>`}<span class="home-go" aria-hidden="true">My schedule ›</span></div>`;
   const p = d.people;
-  const yourTime = html`<div class="card"><div class="card-head"><h2>Your next time serving</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>`;
   const totals = html`<p class="home-totals muted small"><b>${p.total ?? 0}</b> people · <b>${p.members ?? 0}</b> members · <b>${p.new_guests ?? 0}</b> new guests in 30 days</p>`;
   // Every card has a stable id; the ones this role can't see simply aren't in `cards`.
-  const cards = { attention: tileRow, services, serving: yourTime, away: awayCard, ...(staff ? { attendance: attCard, totals } : {}), ...(glance ? { glance } : {}) };
-  const available = DEFAULT_ORDER.filter((id) => cards[id]);
-  const layout = state.me.homeLayout;
-  const tools = html`<div class="home-tools"><button type="button" class="btn small ghost" data-customise>${icon('settings')} Customise</button></div>`;
-
-  // Nobody who hasn't customised sees any change: the standard two-column Home.
-  const body = !layout
-    ? html`${tileRow}
-      <div class="grid two home-grid">
-        <div class="stack">${services}</div>
-        <div class="stack">${yourTime}${staff && !glance ? attCard : ''}${awayCard}</div>
-      </div>
-      ${staff && !glance ? totals : ''}${glance}`
-    : html`<div class="grid two home-grid home-flow">${arrange(available, layout).filter((c) => !c.hidden).map((c) => html`<div class="${['attention', 'totals', 'glance'].includes(c.id) ? 'wide' : ''}">${cards[c.id]}</div>`)}</div>`;
-  mount(el, html`${setupHint}${teamHead}${tools}${body}`);
-  el.querySelector('[data-customise]').onclick = () => customise(el, available);
-  bind(el);
+  finish({ attention: tileRow, services, serving: yourTime, away: awayCard, ...(staff ? { attendance: attCard, totals } : {}), ...(glance ? { glance } : {}) }, teamHead);
 }
 
 // After "+ Person" / "+ Group" / "+ Course" the page opens by itself; press its add button once it has drawn

@@ -5,6 +5,7 @@
 import { api, get, post, put, patch, html, mount, icon, notInDemo, dialog, toast, fail, fmtDate, fmtTime, options, debounce, confirm, shrinkImage, chips, trapTab } from '../lib.js';
 import { setTitle, go, state, refreshAttentionBadges } from '../app.js';
 import { hms, parseHms, mountPlayer } from '../video.js';
+import mediaStats from './media-stats.js';
 
 // The three places a video can be, with the chip that shows each.
 const GROUPS = [['app', 'In the app'], ['out', 'Not in the app'], ['look', 'Needs a look']];
@@ -25,6 +26,7 @@ const when = (m) => fmtDate(m.day, { month: 'short', day: 'numeric', year: 'nume
 // on that chip). opts.open: a video to open in the panel (the deep link /media/12).
 export default async function media(el, tab, opts = {}) {
   if (tab === 'setup') return drawSetup(el);
+  if (tab === 'stats') return mediaStats(el);
   const lib = await get('/media');
   const cfg = lib.settings;
   const count = (g) => lib.items.filter((m) => groupOf(m) === g).length;
@@ -36,6 +38,7 @@ export default async function media(el, tab, opts = {}) {
 
   setTitle('Media', html`<button class="btn primary" data-add>${icon('plus')} Add a video</button>
     <button class="btn" data-sync ${connected ? '' : 'disabled'}>${icon('download')} Check for new videos</button>
+    <a class="btn ghost" href="#/media/stats">${icon('chart')} Stats</a>
     <a class="btn ghost" href="#/media/setup">${icon('settings')} Setup</a>`);
   const actions = document.querySelector('[data-actions]');
   actions.querySelector('[data-sync]').onclick = async (e) => {
@@ -173,6 +176,7 @@ async function openPanel(id, ctx) {
             <span class="row small" style="gap:8px"><button type="button" class="btn small ghost" data-refill ${m.service_id ? '' : 'disabled'}>${icon('wand')} Fill in from the order of service</button></span></label>
         </div></details>
       <p class="muted small" style="margin:0">${m.was_live ? 'Streamed live' : 'Added'} ${fmtDate(new Date(`${m.recorded_at.replace(' ', 'T')}Z`).toLocaleDateString('en-CA'), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}${m.duration ? ` · ${hms(m.duration)} long` : ''}</p>
+      ${m.views?.total ? html`<p class="muted small" style="margin:0">${icon('play')} ${m.views.total.toLocaleString('en-US')} ${m.views.total === 1 ? 'view' : 'views'} counted (${m.views.last_30.toLocaleString('en-US')} in the last 30 days), last watched ${fmtDate(m.views.last_day, { month: 'short', day: 'numeric' })}.</p>` : ''}
     </div>
     <div class="md-panel-foot">
       ${m.status === 'published' ? html`<button type="button" class="btn" data-status="hidden">Hide from the app</button>` : html`<button type="button" class="btn ${group === 'app' ? '' : 'primary'}" data-status="published">${icon('check')} Show in app</button>`}

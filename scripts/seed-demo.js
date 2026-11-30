@@ -327,18 +327,14 @@ export function seedDemo(db, P = LOCAL_PROFILE) {
       teach(s1, adultsNorth[1]); teach(s1, adultsNorth[9], 'student');
       const s2 = ins('studies', { material_id: mat[1], campus_id: north, status: 'active', started_on: iso(daysFrom(-35)), rhythm: 'Thursday evenings, over video', planned_lessons: 21, lesson: 4, sessions: 5, created_by: 1 });
       teach(s2, adultsNorth[2]); teach(s2, adultsNorth[10], 'student'); teach(s2, adultsNorth[11], 'student');
+      // Logged sessions over recent weeks, counted back from today so "last week" always has numbers (one a week per study, a gap in one).
+      const logSession = (studyId, matId, title, teacher, students, back, lesson) => ins('study_sessions', { study_id: studyId, held_on: iso(daysFrom(-back)), material_id: matId, material_title: title, lesson, students: JSON.stringify(students.map((p) => ({ id: p.id, name: `${p.first} ${p.last}` }))), logged_for: teacher.id, logged_by: 1 });
+      for (const w of [0, 1, 2, 4, 5, 6, 7]) logSession(s1, mat[0], 'Foundations of Faith', adultsNorth[1], [adultsNorth[9]], 2 + 7 * w, `Lesson ${7 - w > 0 ? 7 - w : 1}`);
+      for (const w of [0, 1, 2, 3, 4]) logSession(s2, mat[1], 'Gospel of John', adultsNorth[2], [adultsNorth[10], adultsNorth[11]], 4 + 7 * w, `Chapter ${4 - w > 0 ? 4 - w : 1}`);
       const s3 = ins('studies', { material_id: mat[2], campus_id: south, status: 'finished', started_on: iso(daysFrom(-120)), finished_on: iso(daysFrom(-30)), rhythm: 'Sundays after church', planned_lessons: 8, lesson: 8, sessions: 9, created_by: 1 });
       teach(s3, adultsSouth[0]); teach(s3, adultsSouth[1], 'student');
       ins('study_completions', { person_id: adultsSouth[1].id, material_id: mat[2], study_id: s3, material_title: 'Prayer: Talking With God', teacher_names: `${adultsSouth[0].first} ${adultsSouth[0].last}`, teacher_ids: JSON.stringify([adultsSouth[0].id]), completed_on: iso(daysFrom(-30)), source: 'teacher' });
       ins('study_requests', { person_id: adultsNorth[12].id, campus_id: north, format: 'one_on_one', material_id: mat[0], topic: 'Starting from the beginning', times: 'Weekday evenings', share_contact: 1 });
-
-      // Media: placeholders only. No pictures, and ids that are not real videos.
-      [['Rooted: Deep Roots', 'Colossians 2:6-7', 'Rooted'], ['Rooted: Good Soil', 'Mark 4:1-20', 'Rooted'], ['Rooted: Growing Together', 'Ephesians 4:11-16', 'Rooted'],
-        ['Advent Hope: Waiting', 'Isaiah 9:2-7', 'Advent Hope'], ['Advent Hope: Light in the Dark', 'John 1:1-14', 'Advent Hope'], ['Psalms: A Song for Every Season', 'Psalm 23', 'Psalms of Summer']]
-        .forEach(([title, scripture, series], i) => {
-          const day = iso(daysFrom(-(7 * (i + 1)) - new Date().getDay()));
-          ins('media', { video_id: `demo-placeholder-${i + 1}`, title, yt_title: title, description: 'A placeholder for the demo. In a real Hub, the message plays here.', duration: 2400 + i * 90, recorded_at: `${day}T16:00:00Z`, day, campus_id: north, speaker: P.speaker, series, scripture, topics: JSON.stringify(['faith', 'hope']) });
-        });
 
       // A second form: a connect card.
       ins('forms', {
@@ -346,6 +342,30 @@ export function seedDemo(db, P = LOCAL_PROFILE) {
         questions: JSON.stringify([{ id: 'how', label: 'How did you hear about us?', type: 'choice', options: ['A friend', 'Online', 'Drove by', 'Other'], required: false }, { id: 'pray', label: 'Is there anything we can pray about?', type: 'longtext', required: false }]),
         ask_contact: JSON.stringify({ name: 'required', email: 'optional', phone: 'optional' }),
       });
+    }
+
+    // Media: placeholders only (no pictures, and ids that are not real videos), in the local and the public demo.
+    const mediaIds = [];
+    [['Rooted: Deep Roots', 'Colossians 2:6-7', 'Rooted'], ['Rooted: Good Soil', 'Mark 4:1-20', 'Rooted'], ['Rooted: Growing Together', 'Ephesians 4:11-16', 'Rooted'],
+      ['Advent Hope: Waiting', 'Isaiah 9:2-7', 'Advent Hope'], ['Advent Hope: Light in the Dark', 'John 1:1-14', 'Advent Hope'], ['Psalms: A Song for Every Season', 'Psalm 23', 'Psalms of Summer']]
+      .forEach(([title, scripture, series], i) => {
+        const day = iso(daysFrom(-(7 * (i + 1)) - new Date().getDay()));
+        mediaIds.push(ins('media', { video_id: `demo-placeholder-${i + 1}`, title, yt_title: title, description: 'A placeholder for the demo. In a real Hub, the message plays here.', duration: 2400 + i * 90, recorded_at: `${day}T16:00:00Z`, day, campus_id: north, speaker: P.speaker, series, scripture, topics: JSON.stringify(['faith', 'hope']) }));
+      });
+
+    // Made-up views for the last 60 days so Home's Online card and Media stats look alive: a bump after each Sunday,
+    // the newest messages watched most, live views on Sundays. Daily totals only, like the real thing.
+    const VIEW_DAYS = 60;
+    setSetting(db, 'media_views_since', iso(daysFrom(-(VIEW_DAYS - 1))));
+    for (let back = VIEW_DAYS - 1; back >= 0; back--) {
+      const date = daysFrom(-back);
+      const dow = date.getDay();
+      const lift = dow === 0 ? 3 : dow === 1 ? 2.2 : dow === 3 ? 1.2 : 0.7;
+      mediaIds.forEach((id, i) => {
+        const n = Math.round(rand() * 5 * lift * (1.5 - i * 0.2));
+        if (n > 0) db.prepare('INSERT INTO media_views (media_id, day, source, live, count) VALUES (?, ?, ?, 0, ?)').run(id, iso(date), 'app', Math.max(1, Math.round(n * 0.85)));
+      });
+      if (dow === 0) db.prepare('INSERT INTO media_views (media_id, day, source, live, count) VALUES (0, ?, ?, 1, ?)').run(iso(date), 'app', 18 + Math.round(rand() * 22));
     }
   });
 }
