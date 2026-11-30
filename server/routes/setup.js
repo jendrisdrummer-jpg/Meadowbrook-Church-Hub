@@ -6,6 +6,7 @@ import { requireRole, requireAllCampuses, accountInReach, canCampus, rank, ROLES
 import { getSetting, setSetting, updateFields, ensureAccountLinkIndex, duplicateAccountLinks } from '../db.js';
 import { bad, notFound, forbidden, int, str, required, oneOf, audit, HttpError } from '../http.js';
 import { notify } from '../notify.js';
+import { publicDemoOn, NOT_IN_DEMO, isDemoAccount } from '../demo-profile.js';
 import { closeStreams } from '../live.js';
 import { revokeCheckin } from './checkin.js';
 import { syncLeaderAccessFor } from './teams.js';
@@ -21,6 +22,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   // The installed app's home-screen icon, one PNG per size (the page resizes the upload).
   const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   r.post('/app-icon/:size', requireRole('admin'), requireAllCampuses, express.raw({ type: 'image/png', limit: '2mb' }), (req, res) => {
+    if (publicDemoOn()) return res.status(403).json({ error: NOT_IN_DEMO }); // the demo takes no files, whatever the address looked like
     if (!['180', '192', '512'].includes(req.params.size)) throw bad('Sizes are 180, 192 and 512.');
     if (!Buffer.isBuffer(req.body) || !req.body.subarray(0, 4).equals(PNG)) throw bad('Send a PNG image.');
     fs.mkdirSync(path.join(uploadDir, 'app-icon'), { recursive: true });
@@ -135,7 +137,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
 
   r.patch('/settings', requireRole('admin'), requireAllCampuses, (req, res) => {
     for (const [k, v] of Object.entries(req.body || {})) {
-      if (!(k in SETTINGS)) continue;
+      if (!Object.hasOwn(SETTINGS, k)) continue; // not `in`: "constructor" and "toString" are not settings
       if (typeof v !== typeof SETTINGS[k] || Array.isArray(v) !== Array.isArray(SETTINGS[k])) throw bad(`Invalid value for ${k}.`);
       if (k === 'sign_in_policy' && !SIGN_IN_POLICIES.includes(v)) throw bad('Unknown sign-in option.');
       if ((k === 'group_label' || k === 'group_label_plural') && !(v.trim() && v.trim().length <= 30)) throw bad('Give the name up to 30 letters, for example “Small group” and “Small groups”.');
@@ -149,6 +151,9 @@ export default function setupRoutes(db, { uploadDir } = {}) {
         if (text.length > MAX_GROUP_INTRO) throw bad(`Keep the description to ${MAX_GROUP_INTRO} letters or fewer.`);
         setSetting(db, k, text || GROUP_INTRO); continue; // blank puts the default back
       }
+      if (k === 'church_name' && !(v.trim() && v.length <= 120)) throw bad('Give the church name up to 120 letters.');
+      if (typeof v === 'string' && v.length > 500) throw bad(`Keep ${k.replace(/_/g, ' ')} to 500 letters or fewer.`);
+      if (Array.isArray(v) && (v.length > 20 || v.some((x) => typeof x !== 'string' || x.length > 60))) throw bad(`Give up to 20 entries of up to 60 letters for ${k.replace(/_/g, ' ')}.`);
       if (k === 'brand_color' && !/^#[0-9a-f]{6}$/i.test(v)) throw bad('Colours look like #135fd1.');
       if (k === 'plan_edit_role' && !['leader', 'staff', 'admin'].includes(v)) throw bad('Unknown option.');
       if (k === 'reminder_hours' && !(Number.isInteger(v) && v >= 0 && v <= 168)) throw bad('Reminders can go out up to 168 hours (a week) ahead, or 0 for none.');
@@ -177,7 +182,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
 
   r.get('/me', (req, res) => {
     if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
-    res.json(req.user);
+    res.json(publicDemoOn() ? { ...req.user, demo: true } : req.user); // demo: tells the pages to say "Not available in the demo"
   });
 
   // Personal preferences anyone can change for themselves.
@@ -250,6 +255,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   r.delete('/users/:id', requireRole('admin'), (req, res) => {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
     if (!u) throw notFound('Account');
+    if (publicDemoOn() && isDemoAccount(u.email)) throw new HttpError(403, 'The demo’s own accounts can’t be changed or removed.');
     if (req.user.campusIds) {
       if (u.id === req.user.id) throw new HttpError(403, SELF_MSG);
       if (!accountInReach(req.user, loadAccount(u.id))) throw new HttpError(403, OUT_MSG);
@@ -386,6 +392,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   r.patch('/users/:id', requireRole('admin'), (req, res) => {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
     if (!u) throw notFound('Account');
+    if (publicDemoOn() && isDemoAccount(u.email)) throw new HttpError(403, 'The demo’s own accounts can’t be changed or removed.');
     const b = { ...req.body };
     if (b.role !== undefined) b.role = oneOf(b.role, ROLES, u.role);
     // The account dialog always sends the current role: an unchanged role isn't a hand change, so

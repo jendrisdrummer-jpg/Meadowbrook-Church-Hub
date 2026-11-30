@@ -14,6 +14,7 @@ import { notify } from './notify.js';
 import { sendMail, canSendMail } from './mail.js';
 import { connectDrive, DRIVE_SCOPE } from './backup.js';
 import { devLoginAllowed } from './devlogin.js';
+import { publicDemoOn, DEMO_ACCOUNTS } from './demo-profile.js';
 
 export const ROLES = ['volunteer', 'leader', 'staff', 'admin'];
 const SESSION_DAYS = 30;
@@ -358,6 +359,7 @@ export function authRoutes(app, db) {
   let capHitAt = 0; // when the new-account code ceiling last refused (Settings → Checks shows it)
   let capWarnedAt = 0;
   const devLogin = devLoginAllowed();
+  const demo = publicDemoOn();
   const google = () => ({
     // Trimmed, because values pasted into a host's settings page often pick up stray spaces.
     id: (process.env.GOOGLE_CLIENT_ID || '').trim(),
@@ -374,10 +376,12 @@ export function authRoutes(app, db) {
 
   app.get('/auth/options', (_req, res) => {
     res.json({
-      google: Boolean(google().id && google().secret),
-      email: canSendMail(),
-      signups: getSetting(db, 'sign_in_policy', 'anyone') === 'anyone',
-      dev: devLogin,
+      google: !demo && Boolean(google().id && google().secret),
+      email: !demo && canSendMail(),
+      signups: !demo && getSetting(db, 'sign_in_policy', 'anyone') === 'anyone',
+      dev: devLogin && !demo,
+      // Public demo only (the key is absent otherwise): the one-click accounts the sign-in page offers.
+      ...(demo ? { demo: Object.entries(DEMO_ACCOUNTS).map(([key, a]) => ({ key, label: a.label, note: a.note })) } : {}),
       churchName: getSetting(db, 'church_name', 'Meadowbrook Church'),
       brandColor: getSetting(db, 'brand_color', '#135fd1'),
     });
@@ -483,6 +487,25 @@ export function authRoutes(app, db) {
       const email = String(req.body?.email || '');
       const user = userForEmail(db, email, { first_name: email.split('@')[0] });
       if (!user || user.needsName) return res.status(403).json({ error: 'No account for that email.' });
+      startSession(db, req, res, user.id);
+      res.json({ ok: true });
+    });
+  }
+
+  // Public demo only: one click signs into one of four fixed, made-up accounts, with no password.
+  // The route does not exist unless MB_PUBLIC_DEMO=1 (the live Hub answers 404). The body names a
+  // key, never an email, so nothing else can be signed into; a rate limit stops hammering.
+  if (demo) {
+    app.post('/auth/demo', (req, res) => {
+      if (!ipAllowed(limits, 'demoip', req.ip, 120, 15 * 60e3, { wide: 8 })) return res.status(429).json({ error: 'Too many tries. Wait a few minutes, then try again.' });
+      const who = req.body?.who;
+      const account = typeof who === 'string' && Object.hasOwn(DEMO_ACCOUNTS, who) ? DEMO_ACCOUNTS[who] : null;
+      if (!account) return res.status(400).json({ error: 'Choose one of the demo accounts.' });
+      const user = db.prepare('SELECT id FROM users WHERE email = ?').get(account.email);
+      if (!user) return res.status(503).json({ error: 'The demo is being refreshed. Try again in a minute.' });
+      // A visitor playing admin may have changed these accounts; put role, switches and campuses back as seeded before signing in.
+      db.prepare(`UPDATE users SET role = ?, active = 1, campus_ids = NULL, role_auto = 0, finance = 0, announce = 0, attendance = 0, app_editor = 0,
+        studies = ?, courses = 0, life_groups = 0, site_editor = 0 WHERE id = ?`).run(account.role, account.studies ? 1 : 0, user.id);
       startSession(db, req, res, user.id);
       res.json({ ok: true });
     });

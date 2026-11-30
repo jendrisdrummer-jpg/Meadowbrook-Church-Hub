@@ -2,7 +2,7 @@
 // Videos come into the app on their own; here staff sort out the few that need a look, fix titles
 // and trims, and set up where videos come from. A video opens in a side panel (a full-screen
 // sheet on a phone); its address, #/media/12, still opens that panel.
-import { api, get, post, put, patch, html, mount, icon, dialog, toast, fail, fmtDate, fmtTime, options, debounce, confirm, shrinkImage, chips, trapTab } from '../lib.js';
+import { api, get, post, put, patch, html, mount, icon, notInDemo, dialog, toast, fail, fmtDate, fmtTime, options, debounce, confirm, shrinkImage, chips, trapTab } from '../lib.js';
 import { setTitle, go, state, refreshAttentionBadges } from '../app.js';
 import { hms, parseHms, mountPlayer } from '../video.js';
 
@@ -314,6 +314,10 @@ async function offerHide(count) {
 }
 
 async function drawSetup(el) {
+  if (state.me.demo) {
+    setTitle('Media setup', html`<a class="btn ghost" href="#/media">${icon('back')} Library</a>`);
+    return mount(el, notInDemo('Media setup', 'Connecting a YouTube channel, a live stream or a podcast feed needs the church’s own accounts, so it is switched off here. The Library shows sample messages.'));
+  }
   const setup = await get('/media/setup');
   const extras = setup.settings.playlist_id ? await get('/media/playlist-extras').catch((e) => ({ count: 0, error: e.message })) : { count: 0 };
   const { settings: s, status, formats, api_key: hasKey } = setup;

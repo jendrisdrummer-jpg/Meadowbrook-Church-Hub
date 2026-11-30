@@ -26,6 +26,10 @@ export async function api(method, url, body) {
   }
   return data;
 }
+// The public demo's stand-in for a screen that would connect a real service.
+export const notInDemo = (title, why) => html`<div class="card stack" style="max-width:640px"><h2 style="margin:0">${title}</h2>
+  <p style="margin:0"><span class="pill info">Not available in the demo</span></p>
+  <p class="muted small" style="margin:0">${why}</p></div>`;
 export const get = (url) => api('GET', url);
 export const post = (url, body) => api('POST', url, body ?? {});
 export const patch = (url, body) => api('PATCH', url, body);
