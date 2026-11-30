@@ -123,6 +123,10 @@ async function main() {
     db.prepare("INSERT INTO study_completions (person_id, material_id, material_title, teacher_names, teacher_ids, completed_on, source) VALUES (?, ?, 'Foundations', 'A past teacher', ?, '2025-11-02', 'profile')").run(ppl[1], foundations, JSON.stringify([ppl[0]]));
     db.prepare("INSERT INTO study_requests (person_id, format, topic, times, share_contact) VALUES (?, 'one_on_one', ?, 'Weekday evenings', 1)").run(ppl[4], `Prayer and the life of a disciple ${'with very long words like supercalifragilisticexpialidocious '.repeat(3)}`.slice(0, 200));
     smokeStudyPerson = ppl[0];
+    // That person serves on every team in two positions each (7+ teams), one with a serving rule: the grouped Teams and serving list.
+    db.prepare('INSERT OR IGNORE INTO team_members (team_id, person_id, position_id, is_leader) SELECT team_id, ?, id, 0 FROM positions').run(ppl[0]);
+    const ruleTeam = db.prepare('SELECT team_id FROM team_members WHERE person_id = ? ORDER BY team_id LIMIT 1').get(ppl[0]);
+    if (ruleTeam) db.prepare("INSERT OR IGNORE INTO serving_rules (person_id, team_id, weeks) VALUES (?, ?, '3')").run(ppl[0], ruleTeam.team_id);
     // Logged sessions over recent weeks (relative to the real clock), so the numbers, trend and list have something to show.
     const sess = db.prepare("INSERT INTO study_sessions (study_id, held_on, material_id, material_title, lesson, students, logged_for) VALUES (?, date('now', ?), ?, 'Foundations', ?, ?, ?)");
     for (const [days, lesson] of [[-1, 'Lesson 3, Who is God'], [-4, 'Lesson 2'], [-9, 'Lesson 1'], [-12, ''], [-16, ''], [-23, ''], [-30, ''], [-37, ''], [-44, '']]) {
@@ -1050,6 +1054,24 @@ async function main() {
           await page.selectOption('dialog[open] [name=study_id]', { index: 1 }).catch(() => {});
           await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-log-form.png`) });
           await page.keyboard.press('Escape');
+          // Share a summary: for the coordinator and an all-campus admin only (staff without the switch don't see it).
+          const shareCount = await page.locator('[data-share]').count();
+          if (who === 'staff' && shareCount) problems.push('Staff without the coordinator switch see Share a summary');
+          if (who !== 'staff') {
+            if (!shareCount) problems.push('Share a summary button is missing');
+            else {
+              await page.click('[data-share]');
+              await page.waitForSelector('dialog[open] [data-sheet] .stat', { timeout: 4000 }).catch(() => problems.push('The Share a summary numbers did not appear'));
+              if (!(await page.locator('dialog[open] [data-download][href*="sheet.csv"]').count())) problems.push('The Download CSV link is missing');
+              const overD = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+              if (size === 'phone' && overD > 2) problems.push(`Share a summary scrolls sideways by ${overD}px on a phone`);
+              await page.selectOption('dialog[open] [name=period]', 'custom');
+              if (!(await page.locator('dialog[open] [name=from]').isVisible())) problems.push('Choosing dates did not show the date boxes');
+              await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-share.png`) });
+              await page.keyboard.press('Escape');
+              if (await page.locator('dialog[open]').count()) problems.push('Escape did not close Share a summary');
+            }
+          }
           await page.click('[data-tab=materials]');
           await page.waitForSelector('[data-add-material]', { timeout: 3000 }).catch(() => problems.push('The materials tab did not open'));
           await page.click('[data-tab=studies]');
@@ -1074,6 +1096,44 @@ async function main() {
             await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-studies-card.png`), fullPage: true });
           }
           results.push({ area: 'hub', page: '/studies (tiles, tabs, a study, the person card)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-studies-list.png` });
+        }
+        // Teams and serving: one row per team, a rule line only where one is set, and the long list folds after five.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/people/${smokeStudyPerson}`);
+          await page.waitForSelector('[data-team-list]', { timeout: 4000 }).catch(() => problems.push('The Teams and serving list did not appear'));
+          const info = await page.evaluate(() => {
+            const rows = [...document.querySelectorAll('.person-team')];
+            const ids = rows.map((r) => r.querySelector('a[href^="#/teams/"]')?.getAttribute('href'));
+            return { rows: rows.length, unique: new Set(ids).size, shown: rows.filter((r) => r.offsetParent).length, rules: document.querySelectorAll('.rule-line').length, any: /Any week/.test(document.querySelector('[data-team-list]')?.textContent || ''), over: document.documentElement.scrollWidth - innerWidth };
+          });
+          if (info.rows !== info.unique) problems.push('A team appears on more than one row');
+          if (info.any) problems.push('“Any week” is shown on the Teams and serving list');
+          if (info.rules !== 1) problems.push(`Expected one serving rule line, saw ${info.rules}`);
+          if (info.rows > 5) {
+            if (info.shown !== 5) problems.push(`Expected 5 teams before “Show all”, saw ${info.shown}`);
+            await page.click('[data-teams-all]');
+            if (await page.getAttribute('[data-teams-all]', 'aria-expanded') !== 'true') problems.push('Show all did not set aria-expanded');
+            if ((await page.evaluate(() => [...document.querySelectorAll('.person-team')].filter((r) => r.offsetParent).length)) !== info.rows) problems.push('Show all did not reveal every team');
+          }
+          // No per-team Set buttons: only the rule line's Change (one rule is set) plus one Serving rules button in the header.
+          const perRow = await page.locator('[data-team-list] [data-rule]').count();
+          if (perRow !== 1) problems.push(`Expected one Change button in the team list (the team with a rule), saw ${perRow}`);
+          if (await page.locator('[data-team-list]').getByText('Set a serving rule').count()) problems.push('Teams with no rule still show a Set a serving rule button');
+          if (await page.locator('[data-rules]').count() !== 1) problems.push('The Serving rules header button is missing');
+          else {
+            await page.click('[data-rules]');
+            await page.waitForSelector('dialog[open] .rule-pick li', { timeout: 3000 }).catch(() => problems.push('Serving rules did not open a list of teams'));
+            const listed = await page.locator('dialog[open] .rule-pick li').count();
+            if (listed !== info.rows) problems.push(`Serving rules listed ${listed} teams, expected ${info.rows}`);
+            await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-rules-sheet.png`) });
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 2000 }).catch(() => problems.push('The Serving rules list did not close'));
+            if (!(await page.evaluate(() => document.activeElement?.matches('[data-rules]')))) problems.push('Focus did not return to the Serving rules button');
+          }
+          if (size === 'phone' && info.over > 2) problems.push(`The person page scrolls sideways by ${info.over}px on a phone`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-teams.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/people/:id (Teams and serving, grouped by team)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-person-teams.png` });
         }
         // A course with nine steps: the finish column sits after Name, so "Mark finished" is in view without scrolling sideways.
         if (who === 'admin' && only !== 'app') {
