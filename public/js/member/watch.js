@@ -24,7 +24,7 @@ window.addEventListener('hashchange', stop);
 async function play(box, m, onEnd) {
   stop();
   box.classList.add('playing');
-  player = await mountPlayer(box, { videoId: m.video_id, playbackId: m.playback_id, poster: m.picture, start: m.start, end: m.end, autoplay: true, onEnd });
+  player = await mountPlayer(box, { videoId: m.video_id, playbackId: m.playback_id, poster: m.picture, start: m.start, end: m.end, autoplay: true, onEnd, view: m.live ? { source: 'app', live: true } : { source: 'app', id: m.id } });
 }
 
 // The library. filters: { q, speaker, series, topic } from the address (#/watch?topic=Faith).
@@ -95,7 +95,7 @@ export async function watchPage(el, tab, q, { app, setTitle, videoEmbed }) {
     const p = e.target.closest('[data-play]');
     if (p) {
       e.preventDefault();
-      if (p.dataset.play === 'live') return play(el.querySelector('[data-live-box]'), { video_id: live.video_id, playback_id: live.playback_id, picture: livePicture(live), start: 0, end: null });
+      if (p.dataset.play === 'live') return play(el.querySelector('[data-live-box]'), { video_id: live.video_id, playback_id: live.playback_id, picture: livePicture(live), start: 0, end: null, live: true });
       return play(p.parentElement, latest, () => { location.hash = `#/${tab.id}/${latest.id}?ended=1`; });
     }
     const s = e.target.closest('[data-series]');
