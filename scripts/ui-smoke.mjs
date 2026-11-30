@@ -419,7 +419,7 @@ async function main() {
             await page.waitForSelector('.se-text .set-row');
             if (await page.locator('[data-frame]').count()) problems.push('the page builder is showing on a phone');
             for (const sel of ['.side', '.topbar', '.bottomnav']) if (await shown(sel)) problems.push(`the Hub’s ${sel} shows on the phone Edit text route`);
-            if (!/change words, add photos and publish/.test(await page.locator('.set-note').textContent())) problems.push('the phone route does not say what it is for');
+            if (!/change the words/.test(await page.locator('.set-note').textContent())) problems.push('the phone route does not say what it is for');
             const rowsOnPhone = await page.locator('.set-row').count();
             if (rowsOnPhone < 5) problems.push(`the Edit text list shows ${rowsOnPhone} items`);
             await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-edit-text.png') });
@@ -429,6 +429,8 @@ async function main() {
             await page.fill('.set-form input[data-f=text]', 'Hello from my phone');
             await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the phone edit did not say Saved'));
             if ((await draftRev()) <= rev0) problems.push('a phone text edit did not bump the draft version');
+            const small = await page.$$eval('.set-form input, .set-form textarea', (els) => els.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).length);
+            if (small) problems.push('form fields on the phone are under 16px, so iOS would zoom in');
             await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-edit-text-form.png') });
             await page.click('.set-form [data-act=list]');
             await page.reload();
@@ -514,11 +516,18 @@ async function main() {
             const live = (await page.textContent('[data-live]')) || '';
             if (!/moved to position/.test(live)) problems.push(`moving with the keyboard said “${live}”`);
             await page.keyboard.press('Delete');
+            await page.keyboard.press('Delete'); // a second, quick Delete must not take the next thing with it
             await page.waitForTimeout(300);
-            if ((await fr.locator('[data-sid]').count()) !== before) problems.push('Delete did not remove the selected section');
+            if ((await fr.locator('[data-sid]').count()) !== before) problems.push('Delete did not remove just the selected section (a quick second Delete changed the count)');
             await page.keyboard.press('Control+z');
             await page.waitForTimeout(300);
             if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('Ctrl+Z did not bring the section back');
+            // The rail's words fit their buttons even with the text doubled.
+            await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+            await page.waitForTimeout(200);
+            const clipped = await page.$$eval('.se-rb', (bs) => bs.filter((b) => b.querySelector('span').scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim()));
+            if (clipped.length) problems.push(`rail labels overflow their buttons at 200% text: ${clipped.join(', ')}`);
+            await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
             // Keyboard: the shortcuts list opens (and the Hub's own search does not), the rail takes arrow keys, F6 moves between parts.
             await page.keyboard.press('Control+/');
             await page.waitForSelector('dialog[open] .se-keys');

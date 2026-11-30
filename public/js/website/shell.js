@@ -12,10 +12,11 @@ import { firstHeadingId } from '../site/registry.js';
 // The Website screen that opened the editor (Overview or Pages) is kept for the session, so a reload or a move
 // from one page to another inside the editor still closes back to it. Anything else means the Overview.
 const keep = (() => { try { return window.sessionStorage; } catch { return null; } })();
-const inSpace = (p) => typeof p === 'string' && /^\/website(\/|$)/.test(p) && !p.startsWith('/website/edit/');
-export function closeTarget(prevPath) {
+// The same shape the router accepts (website.js: /website, /website/a, /website/a/b), and never an edit screen.
+export const inSpace = (p) => typeof p === 'string' && /^\/website(?:\/\w+(?:\/\w+)?)?$/.test(p) && !/^\/website\/edit(?:\/|$)/.test(p);
+export function closeTarget(prevPath, store = keep) {
   let from = '';
-  try { if (inSpace(prevPath)) keep?.setItem('mb-site-from', prevPath); from = keep?.getItem('mb-site-from') || ''; } catch { /* storage may be blocked */ }
+  try { if (inSpace(prevPath)) store?.setItem('mb-site-from', prevPath); from = store?.getItem('mb-site-from') || ''; } catch { /* storage may be blocked */ }
   return inSpace(from) ? from : '/website';
 }
 export const forgetOrigin = () => { try { keep?.removeItem('mb-site-from'); } catch { /* fine */ } };
@@ -57,12 +58,12 @@ export const barHtml = (pageTitle) => html`<header class="se-bar" data-region="b
       <button type="button" data-tab="page" class="on" aria-pressed="true">Page</button>
       <button type="button" data-tab="theme" aria-pressed="false">Theme</button>
     </div>
-    <h1 class="se-title"><button type="button" class="se-pagebtn" data-act="page-menu" aria-haspopup="true" aria-expanded="false" title="${pageTitle}"><span data-pagename>${pageTitle}</span>${icon('down')}</button></h1>
+    <h1 class="se-title"><button type="button" class="se-pagebtn" data-act="page-menu" aria-expanded="false" title="${pageTitle}"><span class="sr-only">Editing </span><span data-pagename>${pageTitle}</span>${icon('down')}</button></h1>
   </div>
   <div class="se-bar-m">
     <button type="button" class="icon-btn" data-act="undo" aria-label="Undo" title="Undo (Ctrl+Z)">${icon('undo')}</button>
     <button type="button" class="icon-btn" data-act="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">${icon('redo')}</button>
-    <span class="se-save" data-save role="status"></span>
+    <span class="se-save" data-save></span>
   </div>
   <div class="se-bar-r">
     <button type="button" class="btn se-preview" data-act="preview" title="Look at the page in a new tab">${icon('external')}<span>Preview</span></button>
@@ -78,15 +79,17 @@ export const RAIL = {
     { key: 'pages', label: 'Pages', icon: 'file', drawer: 'pages', hint: 'Pages and what is on this one' },
     { key: 'edit', label: 'Edit', icon: 'edit', act: 'edit-panel', panel: true, hint: 'Change the selected section or block' },
   ],
-  theme: [],
+  // The Theme tab's five, shown now so the shape is clear; they come alive with the themes (R8).
+  theme: ['Colours', 'Fonts', 'Shape and buttons', 'Header and footer', 'Motion'].map((label, i) => ({ key: `theme${i}`, label, icon: ['wand', 'book', 'grid', 'monitor', 'play'][i], soon: true })),
 };
-export const railHtml = (tab, S) => html`<nav class="se-rail" aria-label="Editor tools" data-region="rail"><div class="se-rail-in" role="toolbar" aria-label="Editor tools" aria-orientation="vertical">
+export const railHtml = (tab, S) => html`<nav class="se-rail" aria-label="Editor tools" data-region="rail"><div class="se-rail-in" role="toolbar" aria-label="Tools" aria-orientation="vertical">
   ${RAIL[tab].map((b) => {
+    if (b.soon) return html`<button type="button" class="se-rb soon" data-rail="${b.key}" aria-disabled="true" title="Arrives with themes">${icon(b.icon)}<span>${b.label}</span></button>`;
     const open = b.drawer ? S.drawer === b.drawer : b.panel ? S.panel : false;
     return html`<button type="button" class="se-rb ${open ? 'on' : ''}" data-rail="${b.key}" ${b.drawer ? html`data-drawer-btn="${b.drawer}"` : ''} data-act="${b.act || 'drawer'}" ${b.drawer || b.panel ? html`aria-expanded="${String(open)}"` : ''} title="${b.hint}">${icon(b.icon)}<span>${b.label}</span></button>`;
   })}
   <span class="se-rail-gap" aria-hidden="true"></span>
-  <button type="button" class="se-rb ${S.screenOpen ? 'on' : ''}" data-rail="screen" data-act="screen" aria-haspopup="true" aria-expanded="${String(!!S.screenOpen)}" aria-label="Screen: ${SCREENS[S.device].label}" title="Show the page at laptop, tablet or phone size">${icon(SCREENS[S.device].icon)}<span>Screen</span></button>
+  <button type="button" class="se-rb ${S.screenOpen ? 'on' : ''}" data-rail="screen" data-act="screen" aria-expanded="${String(!!S.screenOpen)}" aria-label="Screen: ${SCREENS[S.device].label}" title="Show the page at laptop, tablet or phone size">${icon(SCREENS[S.device].icon)}<span>Screen</span></button>
 </div></nav>`;
 
 // ---------------------------------------------------------------- the left drawers

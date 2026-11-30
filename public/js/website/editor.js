@@ -59,10 +59,10 @@ export default async function editor(el, pageId) {
     <div class="se-body">
       <div data-rail-host></div>
       <div class="se-work">
-        <main class="se-stage" id="se-canvas" data-stage data-region="canvas" aria-label="${page.title} page, editing">
+        <section class="se-stage" id="se-canvas" data-stage data-region="canvas" aria-label="${page.title} page, editing">
           <div class="se-frame-wrap" data-wrap><iframe class="se-frame" data-frame title="${page.title} page, editing" sandbox="allow-scripts"></iframe></div>
           <div class="se-overlay" data-overlay></div>
-        </main>
+        </section>
         <aside class="se-drawer left" data-drawer data-region="drawer" aria-label="Pages and what is on this one" inert></aside>
         <aside class="se-drawer right" data-panelwrap data-region="panel" aria-label="Change the selection" inert>
           <button type="button" class="icon-btn se-pclose" data-act="close-panel" aria-label="Close this panel">${icon('x')}</button>
@@ -136,7 +136,10 @@ export default async function editor(el, pageId) {
   function drawFrame() {
     send({ type: 'html', html: renderPage(S.doc, {}, {}, { edit: true, base: '/site-preview' }).html.toString(), selected: S.selected });
   }
-  frame.src = `${previewPath(page)}?edit=1`;
+  // A one-use token rides in the frame's address (never sent to the server); the canvas script reads it once, clears it
+  // and puts it on every message, so only the frame this editor opened is listened to.
+  const token = crypto.randomUUID();
+  frame.src = `${previewPath(page)}?edit=1#t=${token}`;
 
   // The page is drawn at real size: as wide as the area beside the rail on Desktop, 820 px on Tablet, 390 px on Phone.
   // Drawers and panels float over it and never change its width, so the layout being judged doesn't move.
@@ -157,7 +160,13 @@ export default async function editor(el, pageId) {
   new ResizeObserver(layoutStage).observe($b('[data-stage]'));
 
   // ---------------------------------------------------------------- the rail, drawers and pop-ups
-  const announce = (msg) => { if (msg) $b('[data-live]').textContent = msg; };
+  // Clear first, then set on the next frame, so the same words said twice are still spoken twice.
+  const announce = (msg) => {
+    if (!msg) return;
+    const live = $b('[data-live]');
+    live.textContent = '';
+    requestAnimationFrame(() => { live.textContent = msg; });
+  };
   function drawRail() {
     const had = document.activeElement?.closest?.('[data-rail]')?.dataset.rail;
     mount($b('[data-rail-host]'), railHtml(S.tab, S));
@@ -182,6 +191,7 @@ export default async function editor(el, pageId) {
     const d = $b('[data-drawer]');
     const was = S.drawer;
     S.drawer = name;
+    if (name && S.panel) { S.panel = false; S.panelAuto = false; S.panelDismissed = S.selected; drawPanel(); } // one drawer at a time
     if (name && name !== was) {
       mount(d, name === 'pages' ? pagesDrawer(S.pagesTab) : themeDrawer());
       d.setAttribute('aria-label', name === 'pages' ? 'Pages and what is on this one' : 'Theme');
@@ -211,7 +221,7 @@ export default async function editor(el, pageId) {
     const panel = $b('[data-panel]');
     const kind = S.selected ? ops.locate(S.doc, S.selected)?.kind : null;
     if (S.selected && !kind) S.selected = null;
-    if (S.selected && S.selected !== S.panelDismissed && !S.panel) { S.panel = true; S.panelAuto = true; }
+    if (S.selected && S.selected !== S.panelDismissed && !S.panel && !S.drawer) { S.panel = true; S.panelAuto = true; }
     else if (!S.selected && S.panelAuto) { S.panel = false; S.panelAuto = false; }
     if (!S.selected) S.panelDismissed = null;
     const wasFocus = document.activeElement?.dataset?.f;
@@ -224,6 +234,7 @@ export default async function editor(el, pageId) {
     if (railBtn('edit')) { railBtn('edit').classList.toggle('on', S.panel); railBtn('edit').setAttribute('aria-expanded', String(S.panel)); }
   }
   function openPanel({ focus = false } = {}) {
+    if (S.drawer) setDrawer(null); // one drawer at a time
     S.panel = true; S.panelAuto = false; S.panelDismissed = null;
     drawPanel();
     if (focus) { const f = $b('[data-panel] [data-f]') || $b('[data-panel] h2'); f?.focus(); }
@@ -349,11 +360,12 @@ export default async function editor(el, pageId) {
   }
   function remove() {
     const a = at();
-    if (!a) return;
+    if (!a || Date.now() - (S.removedAt || 0) < 400) return; // a held-down key removes one thing, not a row of them
     const name = ops.describe(S.doc, S.selected);
     const before = S.doc;
-    const r = apply((d) => (a.kind === 'section' ? ops.removeSection(d, S.selected) : ops.removeBlock(d, S.selected)), { then: (res) => (a.kind === 'block' ? res.parent : null) });
+    const r = apply((d) => (a.kind === 'section' ? ops.removeSection(d, S.selected) : ops.removeBlock(d, S.selected)), { then: () => null });
     if (r) {
+      S.removedAt = Date.now();
       announce(`${name} removed.`);
       send({ type: 'select', id: S.selected });
       S.undoToast?.remove();
@@ -403,8 +415,9 @@ export default async function editor(el, pageId) {
     const name = k.key;
     const typing = !fromFrame && isEditing(document.activeElement);
     if (name === 'Escape') {
-      // The innermost thing closes first: a pop-up, then the left drawer, then selection moves up a level.
+      // Inside the panel, Esc closes the panel (even from a field); elsewhere the innermost thing closes first: a pop-up, then the left drawer, then selection moves up a level.
       if (S.pop) { closePop({ back: true }); return true; }
+      if (S.panel && $b('[data-panelwrap]').contains(document.activeElement)) { closePanel({ back: true }); return true; }
       if (S.drawer && (fromFrame || !typing || $b('[data-drawer]').contains(document.activeElement))) { const inside = $b('[data-drawer]').contains(document.activeElement); setDrawer(null, { back: inside }); return true; }
     }
     if (k.mod && name === '/') { showShortcuts(); return true; }
@@ -413,7 +426,12 @@ export default async function editor(el, pageId) {
     if (typing) return false;
     if (k.alt && (name === 'ArrowUp' || name === 'ArrowDown')) { move(name === 'ArrowUp' ? -1 : 1); return true; }
     if (k.mod && (name === 'd' || name === 'D')) { duplicate(); return true; }
-    if (name === 'Delete' || (name === 'Backspace' && fromFrame)) { remove(); return true; }
+    if (name === 'Delete' || (name === 'Backspace' && fromFrame)) {
+      // Only when focus is on the page or the selected item's own outline row, never on a button that happens to have focus.
+      const f = document.activeElement;
+      if (fromFrame || f === document.body || f === frame || (f?.matches?.('[data-act="select"]') && f.dataset.id === S.selected)) { remove(); return true; }
+      return false;
+    }
     if (name === 'Enter' && S.selected && (fromFrame || document.activeElement === document.body)) { openPanel({ focus: true }); return true; }
     if (name === 'Escape') { parent(); return true; }
     if (name === 'Tab' && fromFrame) { tab(k.shift); return true; }
@@ -426,6 +444,7 @@ export default async function editor(el, pageId) {
     if (e.key === 'Enter' && document.activeElement !== document.body) return;
     if (e.key === '/' && !mod) return;
     if (e.key === 'Escape' && document.querySelector('dialog[open]')) return; // a dialog's own Escape
+    if (e.repeat && (e.key === 'Delete' || e.key === 'Backspace' || ((e.key === 'd' || e.key === 'D') && mod))) { if (!isEditing(document.activeElement)) e.preventDefault(); return; } // a held key acts once
     if (handleKey({ key: e.key, alt: e.altKey, mod, shift: e.shiftKey }, false)) e.preventDefault();
   }, { signal: off.signal });
 
@@ -434,6 +453,7 @@ export default async function editor(el, pageId) {
     if (!alive() || e.source !== frame.contentWindow || e.origin !== 'null') return;
     const m = e.data;
     if (!m || typeof m !== 'object' || typeof m.type !== 'string') return;
+    if (m.t !== token) return;
     if (m.type === 'ready') { S.frameReady = true; drawFrame(); }
     else if (m.type === 'select') {
       // A click on the page puts the left drawer and any pop-up away. (R4 adds the selected item's rectangle here, for the floating toolbars.)

@@ -523,8 +523,12 @@ test('the rail and top bar: words under every icon, one toolbar, aria-expanded o
   assert.match(rail, /data-drawer-btn="pages"[^>]*aria-expanded="true"/);
   assert.match(rail, /aria-label="Screen: Tablet"/);
   const theme = railHtml('theme', S).toString();
-  assert.equal((theme.match(/class="se-rb/g) || []).length, 1, 'the Theme tab’s rail is only the Screen button until R8');
-  assert.equal(RAIL.theme.length, 0);
+  assert.equal((theme.match(/class="se-rb/g) || []).length, 6, 'the Theme tab’s rail shows its five planned items and Screen');
+  assert.equal((theme.match(/aria-disabled="true"/g) || []).length, 5, 'the five are not live until R8');
+  assert.match(theme, /title="Arrives with themes"/);
+  for (const w of ['Colours', 'Fonts', 'Shape and buttons', 'Header and footer', 'Motion']) assert.match(theme, new RegExp(`<span>${w}</span>`));
+  assert.equal(RAIL.theme.length, 5);
+  assert.match(rail, /role="toolbar"[^>]*aria-label="Tools"/, 'the toolbar and its nav are not both called Editor tools');
   const bar = barHtml('Kids & <b>teens</b>').toString();
   assert.match(bar, /Kids &amp; &lt;b&gt;teens&lt;\/b&gt;/);
   assert.match(bar, /data-tab="theme" aria-pressed="false"/);
@@ -574,4 +578,67 @@ test('editor source: the Hub steps aside while editing, the shortcuts and region
   for (const k of ['Tab', 'Escape', 'Delete', 'Backspace', 'Enter', 'F6', 'ArrowUp', 'ArrowDown']) { assert.match(edit, new RegExp(`'${k}'`)); assert.match(ed, new RegExp(`'${k}'`)); }
   assert.ok(!/'scale'|setScale/.test(edit), 'the canvas is not scaled any more, so that message is gone');
   assert.match(read('js/search.js'), /site-editing/, 'the Hub’s own Ctrl+/ and Ctrl+K search steps aside in the editor');
+});
+
+// ---------------------------------------------------------------- review fixes (R3): brackets in words
+
+test('words with square brackets show as typed: only text that would start a link is escaped, and it round-trips', () => {
+  const rt = (rich) => textToRich(richToText(rich));
+  const plain = [{ k: 'p', runs: [{ t: '[Say which ages] and [more] (here)' }] }];
+  assert.equal(richToText(plain), '[Say which ages] and [more] (here)', 'no backslashes');
+  assert.deepEqual(textToRich('[Say which ages]'), [{ k: 'p', runs: [{ t: '[Say which ages]' }] }], 'an unmatched bracket is just words');
+  assert.deepEqual(rt(plain), plain);
+  const looksLikeLink = [{ k: 'p', runs: [{ t: 'see [a](b) here' }] }];
+  assert.match(richToText(looksLikeLink), /\\\[a\]\(b\)/);
+  assert.deepEqual(rt(looksLikeLink), looksLikeLink, 'a link typed as words stays words');
+  assert.deepEqual(textToRich('[a](b)')[0].runs[0].href, 'b', 'a real link is still a link');
+  const linked = [{ k: 'p', runs: [{ t: '[Ages] 3-5', href: 'https://x.org' }] }];
+  assert.deepEqual(rt(linked), linked, 'brackets inside a link’s words survive');
+  const stars = [{ k: 'p', runs: [{ t: 'a * b \\ c' }] }];
+  assert.deepEqual(rt(stars), stars);
+});
+
+// ---------------------------------------------------------------- review fixes (R3): frame token, repeats, Close target, keys
+
+test('Close goes back only to a Website screen the router knows; anything else, stored or not, means the Overview', async () => {
+  const { closeTarget, inSpace } = await import('../public/js/website/shell.js');
+  const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
+  assert.equal(closeTarget('/website/pages', store()), '/website/pages');
+  assert.equal(closeTarget('/website', store()), '/website');
+  assert.equal(closeTarget('/website/settings/general', store()), '/website/settings/general');
+  for (const bad of ['//evil', '/website/../x', '/website//edit/5', '/website/#x', 'javascript:alert(1)', '/website%2F..', '/website/edit/3', '/website/edit', '/website\n', '', null, undefined, 5]) {
+    assert.equal(closeTarget(bad, store()), '/website', `${String(bad)} is not trusted`);
+    assert.equal(inSpace(bad), false);
+  }
+  const seeded = store();
+  seeded.setItem('mb-site-from', 'javascript:alert(1)');
+  assert.equal(closeTarget('/website/edit/4', seeded), '/website', 'a bad stored value is ignored');
+  const good = store();
+  closeTarget('/website/pages', good);
+  assert.equal(closeTarget('/website/edit/4', good), '/website/pages', 'a move between pages inside the editor keeps the origin');
+});
+
+test('the canvas frame carries a one-use token, both sides check it, a held Delete acts once, and Delete needs the right focus', async () => {
+  const fs = await import('node:fs');
+  const read = (p) => fs.readFileSync(new URL(`../public/js/${p}`, import.meta.url), 'utf8');
+  const ed = read('website/editor.js');
+  const edit = read('site/edit.js');
+  assert.match(ed, /const token = crypto\.randomUUID\(\)/);
+  assert.match(ed, /\?edit=1#t=\$\{token\}/);
+  assert.match(ed, /if \(m\.t !== token\) return;\n    if \(m\.type === 'ready'\)/, 'nothing, not even ready, is believed without the token');
+  assert.ok(ed.indexOf('m.t !== token') < ed.indexOf("m.type === 'ready'"));
+  assert.match(edit, /history\.replaceState/, 'the token is taken out of the address once read');
+  assert.match(edit, /msg\.t = token/);
+  assert.match(edit, /\[0-9a-f-\]\{36\}/);
+  assert.match(edit, /e\.repeat && \(e\.key === 'Delete'/);
+  assert.match(ed, /e\.repeat && \(e\.key === 'Delete'/);
+  assert.match(ed, /Date\.now\(\) - \(S\.removedAt \|\| 0\) < 400/);
+  assert.match(ed, /\{ then: \(\) => null \}/, 'nothing is selected after a removal, so a second Delete can’t remove the parent');
+  assert.match(ed, /f\.dataset\.id === S\.selected/, 'Delete on a focused button does nothing');
+  assert.match(ed, /closePanel\(\{ back: true \}\); return true; \}\n      if \(S\.drawer/, 'Esc inside the panel closes it');
+  assert.match(ed, /requestAnimationFrame\(\(\) => \{ live\.textContent = msg; \}\)/, 'the same words said twice are spoken twice');
+  assert.ok(!/<main/.test(ed), 'the Hub already has the one main');
+  const text = read('website/edit-text.js');
+  assert.match(text, /saver\.pending\(\)/, 'the phone route offers back a copy kept on this phone');
+  assert.match(text, /aria-describedby/);
 });

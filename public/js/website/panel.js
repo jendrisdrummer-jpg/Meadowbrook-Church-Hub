@@ -28,8 +28,16 @@ export function blockTitle(b, hideWords = false) {
 
 // ---------------------------------------------------------------- fields
 
+// Long help for the Words box: the first sentence stays visible, the rest sits under "Bold, lists and links".
+export function richHelp(hint) {
+  if (!hint) return '';
+  const cut = hint.indexOf('. ');
+  if (cut < 0) return html`<span class="muted small">${hint}</span>`;
+  return html`<span class="muted small">${hint.slice(0, cut + 1)}</span><details class="se-more small muted"><summary>Bold, lists and links</summary>${hint.slice(cut + 2)}</details>`;
+}
+
 function field({ kind, label, hint, values, value, f, pages }) {
-  const help = hint ? html`<span class="muted small">${hint}</span>` : '';
+  const help = hint ? (kind.k === 'rich' ? richHelp(hint) : html`<span class="muted small">${hint}</span>`) : '';
   if (kind.k === 'text') return html`<label class="field">${label}<input type="text" data-f="${f}" maxlength="${kind.max}" value="${value ?? ''}" autocomplete="off">${help}</label>`;
   if (kind.k === 'rich') return html`<label class="field">${label}<textarea data-f="${f}" rows="9" spellcheck="true">${richToText(value)}</textarea>${help}</label>`;
   if (kind.k === 'link') {
@@ -48,7 +56,7 @@ const actionBar = (what, { up, down, section }) => html`<div class="se-actions" 
     <button type="button" class="btn small" data-act="down" ${down ? '' : 'disabled'}>${icon('down')} Move down</button>
     <button type="button" class="btn small" data-act="dup">${icon('copy')} Duplicate</button>
     <button type="button" class="btn small danger" data-act="del">${icon('trash')} Remove</button>
-    ${section ? html`<button type="button" class="btn small" data-act="add-section">${icon('plus')} Add a section below</button>` : ''}
+    ${section ? html`<button type="button" class="btn small span2" data-act="add-section">${icon('plus')} Add a section below</button>` : ''}
   </div>`;
 
 function addBlockRow(containerId, col, canAdd) {
@@ -62,8 +70,8 @@ function addBlockRow(containerId, col, canAdd) {
 
 export function pagePanel(page, doc) {
   return html`<div class="stack">
-    <h2 class="se-h">This page</h2>
-    <p class="muted small" style="margin:0">${page.title} · ${page.slug === '' ? 'Front page' : `/${page.slug}`} · ${doc.sections.length} ${doc.sections.length === 1 ? 'section' : 'sections'}</p>
+    <h2 class="se-h">Editing ${page.title}</h2>
+    <p class="muted small" style="margin:0">${page.slug === '' ? 'Front page' : `/${page.slug}`} · ${doc.sections.length} ${doc.sections.length === 1 ? 'section' : 'sections'}</p>
     <p style="margin:0">Click a section or a block on the page to change it. Everything saves by itself.</p>
     <div><button type="button" class="btn primary" data-act="add-section">${icon('plus')} Add a section</button></div>
     <div><button type="button" class="btn ghost small" data-act="shortcuts">Keyboard shortcuts</button></div>
@@ -114,7 +122,7 @@ export function blockPanel(doc, id, pages) {
         ${addBlockRow(b.id, i, true)}
       </fieldset>`) : ''}
     <label class="field">Move to another section<select data-move>${options(others.filter((o) => o.value !== at.section.id), '', { blank: 'Choose a section…' })}</select></label>
-    <p class="muted small" style="margin:0" data-name>${describe(doc, id)}</p>
+    <p class="sr-only" data-name>${describe(doc, id)}</p>
   </div>`;
 }
 

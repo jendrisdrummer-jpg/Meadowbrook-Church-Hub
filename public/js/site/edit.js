@@ -15,7 +15,14 @@
   var editorOrigin = (function () {
     try { var o = new URL(document.referrer).origin; return o && o !== 'null' ? o : '*'; } catch (err) { return '*'; }
   })();
-  function post(msg) { editor.postMessage(msg, editorOrigin); }
+  // The editor puts a one-use token in this frame's address (#t=...). It is read once, taken out of the address, and
+  // sent back on every message, so the editor knows these messages come from the frame it opened.
+  var token = (function () {
+    var m = /^#t=([0-9a-f-]{36})$/.exec(location.hash);
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (err) { /* no matter */ }
+    return m ? m[1] : '';
+  })();
+  function post(msg) { msg.t = token; editor.postMessage(msg, editorOrigin); }
 
   function find(id) {
     var all = main.querySelectorAll('[data-sid], [data-bid]');
@@ -72,6 +79,8 @@
       || ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey) || (mod && ('dDzZyY/'.indexOf(e.key) >= 0 && e.key.length === 1));
     if (!ok) return;
     e.preventDefault();
+    // A held-down key acts once: Delete must never remove a whole row of things.
+    if (e.repeat && (e.key === 'Delete' || e.key === 'Backspace' || (mod && (e.key === 'd' || e.key === 'D')))) return;
     post({ type: 'key', key: e.key, alt: e.altKey, mod: mod, shift: e.shiftKey });
   });
 
