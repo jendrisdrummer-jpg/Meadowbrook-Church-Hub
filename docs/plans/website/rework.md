@@ -1096,7 +1096,7 @@ This **replaces W4 onward in plan.md section 15.** W1 to W3 stand. Each step is 
 | Step | What | Replaces | Owner can see when it lands | Hours |
 |---|---|---|---|---|
 | **R1** (built; see [features](../../features.md)) | The website space: Website menu replacing the Hub sidebar under `#/website/...`, routes, **Overview** (live laptop and phone previews, "Edit this page", status card) | | The new Website space | 8-10 |
-| **R2** | **Pages** screen: tree with menu folders, "…" menu, search, large preview, reorder with keyboard alternative, menu structure in site globals | | Manage pages the SnapPages way | 12-16 |
+| **R2** (built; see [features](../../features.md)) | **Pages** screen: tree with menu folders, "…" menu, search, large preview, reorder with keyboard alternative, menu structure in site globals | | Manage pages the SnapPages way | 12-16 |
 | **R3** | **Full-screen editor shell**: top bar, rail, real-size canvas, Screen switch, Page and Theme tabs (Theme tab empty), Pages drawer with outline, close; Hub chrome hidden; today's panel carried across; phone "edit text" route | The editor no longer cramped | 20-26 |
 | **R4** | Floating section and block toolbars, gutter icons, **Blocks drawer** (icon grid, current blocks plus Spacer and Icon), **Sections gallery** v1 (today's sections with themed thumbnails), Page settings drawer General tab | part of W4 | Feels like the reference builder | 14-18 |
 | **R5** | Drag and drop for sections and blocks, "+" insertion points, in-place text with the rich-text toolbar, live-region announcements | W4 | **First hands-on try of the editor** | 16-22 |
