@@ -42,14 +42,14 @@ export async function shareSummary() {
     if (!sheet) { post_.disabled = true; dl.setAttribute('aria-disabled', 'true'); dl.removeAttribute('href'); return; }
     const tot = sheet.totals;
     const none = !tot.sessions;
-    mount(box, html`<div class="stats" style="margin:0 0 10px"><div class="stat"><b>${tot.sessions}</b><span>${tot.sessions === 1 ? 'Session' : 'Sessions'}</span></div>
-        <div class="stat"><b>${tot.people}</b><span>${tot.people === 1 ? 'Person met with' : 'People met with'}</span></div>
-        <div class="stat"><b>${tot.studies}</b><span>${tot.studies === 1 ? 'Study met' : 'Studies met'}</span></div></div>
+    const tile = (n, label) => html`<div class="stat" style="padding:10px 12px"><b style="font-size:1.6rem">${n}</b><span>${label}</span></div>`;
+    mount(box, html`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 10px">${tile(tot.sessions, tot.sessions === 1 ? 'Session' : 'Sessions')}${tile(tot.people, tot.people === 1 ? 'Person' : 'People')}${tile(tot.studies, tot.studies === 1 ? 'Study' : 'Studies')}</div>
       <p class="muted small" style="margin:0 0 8px">${sheet.label}. ${plural(tot.active_studies, 'study is', 'studies are')} active right now.</p>
       ${none ? html`<p class="muted">No sessions were logged in this period, so there’s nothing to share yet.</p>`
-        : html`<div class="table-scroll" style="max-height:220px;overflow:auto"><table class="list"><thead><tr><th scope="col">Date</th><th scope="col">Taught by</th><th scope="col">Studied with</th></tr></thead>
-          <tbody>${sheet.sessions.slice(0, 50).map((x) => html`<tr><td data-label="Date" style="white-space:nowrap">${fmtDate(x.held_on)}</td><td data-label="Taught by">${x.teacher || '—'}</td>
-            <td data-label="Studied with">${x.students.join(', ') || '—'}<div class="muted small">${[x.material, x.lesson].filter(Boolean).join(', ')}</div></td></tr>`)}</tbody></table></div>
+        : html`<ul style="list-style:none;margin:0;padding:0;max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:12px">${sheet.sessions.slice(0, 50).map((x) => html`<li style="padding:8px 12px;border-bottom:1px solid var(--line)">
+            <b>${fmtDate(x.held_on)}</b> <span class="muted small">taught by ${x.teacher || 'no one noted'}</span>
+            <div class="small wrap">${x.students.join(', ') || '—'}</div>
+            <div class="muted small wrap">${[x.material, x.lesson].filter(Boolean).join(', ')}</div></li>`)}</ul>
           ${sheet.sessions.length > 50 ? html`<p class="muted small">Showing the first 50. The sheet has all ${sheet.sessions.length}.</p>` : ''}
           ${sheet.truncated ? html`<p class="muted small">That’s a lot of sessions, so the sheet stops at the first ${sheet.sessions.length}. Try a shorter period.</p>` : ''}`}`);
     post_.disabled = none || !$('[name=chat_id]', d).value;
