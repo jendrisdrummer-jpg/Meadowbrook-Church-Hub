@@ -322,10 +322,6 @@ test('who may change the chat setting: coordinators (the Bible study team leader
   assert.equal(getSetting(db, 'study_chat_post', true), before);
   assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: before })).status, 200);
 });
-  assert.equal(r.status, 403);
-  assert.equal(getSetting(db, 'study_chat_post', true), before);
-  assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: before })).status, 200);
-});
 
 test('links in a lesson are left out of the chat post', async () => {
   db.exec('DELETE FROM study_sessions'); db.exec('DELETE FROM messages');
