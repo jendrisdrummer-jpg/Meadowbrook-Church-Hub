@@ -68,8 +68,8 @@ admin of a made-up church. That is safe only because nothing real is reachable f
 |---|---|
 | The demo is started against real data or keys (a copied environment, a wrong disk) | Refuses to start on any real-only variable or a `/data` or unknown folder; ignores `MB_DB`; never deletes a file that isn't marked sample data; no disk is attached |
 | The demo is used to reach real services (spam mail, push, charges, YouTube or Drive calls) | No keys exist in it; outgoing requests to other sites are refused; mail is kept in memory; push is a no-op; no background jobs; upload and integration routes answer 403 |
-| The demo sign-in is used to reach other accounts | The route takes a fixed key, not an email; it exists only in demo mode; a visitor-edited demo account's role is reset at sign-in |
-| Abuse: hammering sign-in, filling the free service | Rate limit on `/auth/demo`; request body limits unchanged; no uploads; a restart or the 3 a.m. reset clears everything |
+| The demo sign-in is used to reach other accounts | The route takes a fixed key, not an email; it exists only in demo mode; the four accounts can't be deleted or edited in demo mode, and sign-in restores their role, switches and campuses as seeded |
+| Abuse: hammering sign-in, filling the free service | Rate limit on `/auth/demo`; request body limits unchanged; uploads refused (in the address guard, which ignores case and trailing slashes, and again inside each file-writing handler); imports capped per hour; the database plus uploads reset early past 200 MB; a restart or the 3 a.m. reset clears everything |
 | A visitor mistakes it for the live Hub, or enters real details | The bar on every page says everything is made up and resets nightly; sign-in is by role buttons only, so nobody creates an account or types a password |
 | The flag reaches the live service by mistake | Settings → Checks on the live Hub would show test sign-in and keys as usual; the live service must never set `MB_PUBLIC_DEMO`. With it set on a service holding real keys, the server refuses to start instead of running |
 

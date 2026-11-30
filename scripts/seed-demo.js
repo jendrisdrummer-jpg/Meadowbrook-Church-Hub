@@ -17,13 +17,15 @@ export const LOCAL_PROFILE = {
   churchName: 'Meadowbrook Church', domain: 'meadowbrook.church', timezone: 'America/Chicago', speaker: 'Pastor Dallas',
   campuses: [{ name: 'Meadowbrook North', short: 'North', address: '100 Meadow Ln' }, { name: 'Meadowbrook South', short: 'South', address: '2400 Brook Rd' }],
   emails: { pastor: 'pastor@meadowbrook.church', south: 'south@meadowbrook.church', volunteer: 'volunteer@meadowbrook.church', grouplead: 'grouplead@meadowbrook.church', coursemgr: 'coursemgr@meadowbrook.church' },
+  place: { city: 'Springfield', state: 'IL', zip: '62704' },
   series: ['Rooted', 'Rooted', 'Rooted', 'Psalms of Summer', 'Psalms of Summer', 'Psalms of Summer', 'Advent Hope', 'Advent Hope', 'Advent Hope', 'Advent Hope', 'Christmas', 'New Year'],
   extras: false,
 };
 // The public demo: a generic church whose only email addresses end in .example, so nothing can reach a real inbox.
 export const PUBLIC_PROFILE = {
   churchName: DEMO_CHURCH, domain: DEMO_DOMAIN, timezone: 'America/Chicago', speaker: 'Pastor Sam',
-  campuses: [{ name: 'Grace Community North', short: 'North', address: '100 Meadow Ln' }, { name: 'Grace Community South', short: 'South', address: '2400 Brook Rd' }],
+  campuses: [{ name: 'Grace Community North', short: 'North', address: '123 Example Street' }, { name: 'Grace Community South', short: 'South', address: '456 Example Avenue' }],
+  place: { city: 'Exampleville', state: 'EX', zip: '00000' },
   emails: {
     pastor: DEMO_ACCOUNTS.pastor.email, staff: DEMO_ACCOUNTS.staff.email, leader: DEMO_ACCOUNTS.leader.email, volunteer: DEMO_ACCOUNTS.volunteer.email,
     south: `south@${DEMO_DOMAIN}`, grouplead: `grouplead@${DEMO_DOMAIN}`, coursemgr: `coursemgr@${DEMO_DOMAIN}`,
@@ -70,7 +72,7 @@ export function seedDemo(db, P = LOCAL_PROFILE) {
     const people = [];
     LAST.forEach((last, i) => {
       const campus = i % 3 === 2 ? south : north;
-      const hid = ins('households', { name: `${last} Household`, campus_id: campus, address: `${100 + i * 7} ${pick(['Oak', 'Elm', 'Maple', 'Cedar'])} St`, city: 'Springfield', state: 'IL', zip: '62704' });
+      const hid = ins('households', { name: `${last} Household`, campus_id: campus, address: `${100 + i * 7} ${pick(['Oak', 'Elm', 'Maple', 'Cedar'])} St`, city: P.place.city, state: P.place.state, zip: P.place.zip });
       const status = pick(['member', 'member', 'regular', 'regular', 'guest']);
       const adults = [pick(ADULT_F), ...(rand() > 0.25 ? [pick(ADULT_M)] : [])];
       adults.forEach((first, j) => {
@@ -106,7 +108,7 @@ export function seedDemo(db, P = LOCAL_PROFILE) {
     account(P.emails.volunteer, volunteer, { role: 'volunteer' });
     // The public demo also has a staff account for both campuses (the Bible studies coordinator) and a team leader.
     if (P.emails.staff) account(P.emails.staff, northAdults0[5], { role: 'staff', studies: 1 });
-    if (P.emails.leader) account(P.emails.leader, northAdults0[7], { role: 'leader', campus_ids: JSON.stringify([north]) });
+    if (P.emails.leader) account(P.emails.leader, northAdults0[7], { role: 'leader' });
 
     // Teams and positions: worship and kids per campus, production church-wide.
     const adults = people.filter((p) => p.adult);

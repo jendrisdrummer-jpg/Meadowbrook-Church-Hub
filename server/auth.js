@@ -503,8 +503,9 @@ export function authRoutes(app, db) {
       if (!account) return res.status(400).json({ error: 'Choose one of the demo accounts.' });
       const user = db.prepare('SELECT id FROM users WHERE email = ?').get(account.email);
       if (!user) return res.status(503).json({ error: 'The demo is being refreshed. Try again in a minute.' });
-      // A visitor playing admin may have changed these accounts; put them back before signing in.
-      db.prepare('UPDATE users SET role = ?, active = 1 WHERE id = ?').run(account.role, user.id);
+      // A visitor playing admin may have changed these accounts; put role, switches and campuses back as seeded before signing in.
+      db.prepare(`UPDATE users SET role = ?, active = 1, campus_ids = NULL, role_auto = 0, finance = 0, announce = 0, attendance = 0, app_editor = 0,
+        studies = ?, courses = 0, life_groups = 0, site_editor = 0 WHERE id = ?`).run(account.role, account.studies ? 1 : 0, user.id);
       startSession(db, req, res, user.id);
       res.json({ ok: true });
     });

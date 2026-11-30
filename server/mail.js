@@ -99,7 +99,7 @@ export async function sendMail({ to, subject, text, html }) {
   if (!mailConfigured() || isOffline() || publicDemoOn()) { // the demo never sends mail
     outbox.push({ to, subject, text, html, at: new Date().toISOString() });
     if (outbox.length > 50) outbox.shift();
-    if (!process.env.NODE_TEST_CONTEXT) console.log(`[email not set up] To ${to}: ${subject}\n${text}`);
+    if (!process.env.NODE_TEST_CONTEXT) console.log(publicDemoOn() ? '[demo] email suppressed' : `[email not set up] To ${to}: ${subject}\n${text}`); // the demo logs no recipient or text
     return;
   }
   const user = process.env.MB_SMTP_USER.trim();

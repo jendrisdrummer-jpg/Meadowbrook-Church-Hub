@@ -8,9 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawnSync } from 'node:child_process';
-import { openDb } from '../server/db.js';
+import crypto from 'node:crypto';
+import { openDb, hashToken } from '../server/db.js';
 import { createApp } from '../server/index.js';
-import { DEMO_ACCOUNTS, REAL_ONLY, blockedInDemo, demoEnvProblems } from '../server/demo-profile.js';
+import { DEMO_ACCOUNTS, REAL_ONLY, blockedInDemo, demoEnvProblems, resetImportCount } from '../server/demo-profile.js';
 import { createDemo, demoDirProblem, demoStartupProblems, runPublicDemo } from '../server/publicdemo.js';
 import { sendMail, outbox, canSendMail } from '../server/mail.js';
 import { sendPush } from '../server/push.js';
@@ -226,8 +227,8 @@ test('the demo church is made up: Grace Community, two campuses, no real names o
       const bad = db.prepare(`SELECT email FROM ${t} WHERE email != '' AND email NOT LIKE '%@example.com' AND email NOT LIKE '%.example'`).all();
       assert.deepEqual(bad, [], `${t} emails are all reserved example addresses`);
     }
-    const text = JSON.stringify([db.prepare('SELECT * FROM campuses').all(), db.prepare('SELECT name FROM teams').all(), db.prepare('SELECT title FROM events').all(), db.prepare('SELECT title FROM media').all(), db.prepare('SELECT name FROM groups').all(), db.prepare("SELECT value FROM settings WHERE key NOT LIKE 'vapid%'").all()]);
-    assert.ok(!/meadowbrook/i.test(text), 'no Meadowbrook names or values');
+    const text = JSON.stringify([db.prepare('SELECT name, address FROM campuses').all(), db.prepare('SELECT name FROM teams').all(), db.prepare('SELECT title FROM events').all(), db.prepare('SELECT title FROM media').all(), db.prepare('SELECT name FROM groups').all(), db.prepare("SELECT value FROM settings WHERE key NOT LIKE 'vapid%'").all()]);
+    assert.ok(!/meadow/i.test(text + JSON.stringify(db.prepare('SELECT address, city FROM households').all())), 'nothing Meadowbrook-like: no names, streets or places');
     for (const a of Object.values(DEMO_ACCOUNTS)) assert.equal(one(`SELECT role FROM users WHERE email = '${a.email}'`)?.role, a.role, a.email);
     // Adult-heavy, with children for check-in.
     const adults = one("SELECT COUNT(*) n FROM people WHERE household_role = 'adult'").n;
@@ -264,5 +265,166 @@ test('the 3 a.m. reset happens once a day, and a reset gives back a fresh church
     // The new church works straight away.
     assert.equal((await json(base, '/auth/demo', { who: 'volunteer' })).status, 200);
     assert.equal((await fetch(`${base}/healthz`)).status, 200);
+  });
+});
+
+// ------------------------------------------------------------------ the security review's fixes
+const BLOCKED_URLS = [['POST', '/api/chats/1/files'], ['POST', '/api/songs/1/files'], ['POST', '/api/people/1/photo'], ['POST', '/api/app/images'], ['POST', '/api/app-icon/512'],
+  ['POST', '/api/media/uploads'], ['POST', '/api/media/1/upload'], ['PUT', '/api/media/setup'], ['POST', '/api/backups/run'], ['POST', '/api/push/subscriptions'], ['POST', '/api/giving/checkout'], ['POST', '/api/chats/1/calls'], ['GET', '/auth/google']];
+
+test('the shut routes stay shut however the address is written (case, trailing slash)', async () => {
+  for (const [m, u] of BLOCKED_URLS) {
+    for (const v of [u, u.toUpperCase(), `${u}/`, `${u.toUpperCase()}//`, u.replace(/\/(\w)/g, (_x, c) => `/${c.toUpperCase()}`)]) assert.equal(blockedInDemo(m, v), true, `${m} ${v}`);
+  }
+  assert.equal(blockedInDemo('GET', '/API/People/'), false);
+  await withEnv({ MB_PUBLIC_DEMO: '1' }, async () => {
+    const base = await listen(createApp({ db: openDb(':memory:'), uploadDir: tmp }));
+    for (const [m, u] of BLOCKED_URLS) {
+      for (const v of [u.toUpperCase(), `${u}/`, u.toUpperCase() + '/']) {
+        const r = await fetch(base + v, { method: m, headers: { 'x-mb': '1', 'content-type': 'text/plain' }, body: m === 'GET' ? undefined : 'x' });
+        assert.equal(r.status, 403, `${m} ${v}`);
+      }
+    }
+  });
+});
+
+// A signed-in session made straight in the database, so a test can reach a handler.
+const sessionFor = (db, email, role) => {
+  const id = Number(db.prepare('INSERT INTO users (email, role) VALUES (?, ?)').run(email, role).lastInsertRowid);
+  const token = crypto.randomBytes(24).toString('base64url');
+  db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, '2999-01-01T00:00:00.000Z')").run(hashToken(token), id);
+  return { id, cookie: `mb_session=${token}` };
+};
+
+test('each file-writing handler refuses in demo mode even if the address check were skipped', async () => {
+  // The app is made with demo mode off (so no address guard is installed); the flag is then turned on.
+  const uploads = fs.mkdtempSync(path.join(tmp, 'handlers-'));
+  await withEnv({}, async () => {
+    const db = openDb(':memory:');
+    const { cookie } = sessionFor(db, 'admin@example.org', 'admin');
+    const base = await listen(createApp({ db, uploadDir: uploads }));
+    process.env.MB_PUBLIC_DEMO = '1';
+    for (const [url, type] of [['/api/app/images', 'image/png'], ['/api/chats/1/files', 'application/octet-stream'], ['/api/songs/1/files', 'application/octet-stream'], ['/api/people/1/photo', 'image/png'], ['/api/app-icon/512', 'image/png']]) {
+      const r = await fetch(base + url, { method: 'POST', headers: { 'x-mb': '1', cookie, 'content-type': type }, body: Buffer.from('not a real file') });
+      assert.equal(r.status, 403, url);
+      assert.equal((await r.json()).error, 'Not available in the demo.', url);
+    }
+    assert.deepEqual(fs.readdirSync(uploads), [], 'nothing was written');
+    delete process.env.MB_PUBLIC_DEMO;
+    // And with the flag off the same handler answers as it always did (not the demo's message).
+    const live = await fetch(`${base}/api/chats/1/files`, { method: 'POST', headers: { 'x-mb': '1', cookie, 'content-type': 'application/octet-stream' }, body: Buffer.from('x') });
+    assert.notEqual((await live.json()).error, 'Not available in the demo.');
+  });
+});
+
+test('visitors’ files go with a reset, and each generation has its own folder', async () => {
+  await withEnv({}, async () => {
+    const demo = createDemo({ createApp, dir: path.join(tmp, 'files'), log: () => {} });
+    const first = demo.uploadDir;
+    fs.writeFileSync(path.join(first, 'visitor.png'), 'pretend photo');
+    demo.reset();
+    assert.equal(fs.existsSync(path.join(first, 'visitor.png')), false, 'the file is gone');
+    assert.equal(fs.existsSync(first), false);
+    assert.notEqual(demo.uploadDir, first);
+    assert.ok(fs.existsSync(demo.uploadDir) && fs.readdirSync(demo.uploadDir).length === 0, 'the new folder is empty');
+  });
+});
+
+test('the demo starts again early when its database and uploads grow past the ceiling', async () => {
+  await withEnv({}, async () => {
+    const demo = createDemo({ createApp, dir: path.join(tmp, 'grow'), log: () => {}, maxBytes: 50e6 });
+    assert.equal(demo.growth(), false, 'a fresh church is far under it');
+    const before = demo.db;
+    const big = path.join(demo.uploadDir, 'big.bin');
+    fs.writeFileSync(big, Buffer.alloc(51e6));
+    assert.ok(demo.bytes() > 50e6);
+    assert.equal(demo.tick(new Date(2031, 4, 10, 12, 0)), true, 'noon, but over the ceiling');
+    assert.notEqual(demo.db, before);
+    assert.equal(fs.existsSync(big), false);
+    assert.equal(demo.growth(), false);
+  });
+});
+
+test('a failed reset leaves the running church alone, leaves nothing partial, and is tried again', async () => {
+  await withEnv({}, async () => {
+    let calls = 0; let failNext = false;
+    const flaky = (opts) => { calls++; if (failNext) throw new Error('boom'); return createApp(opts); };
+    const dir = path.join(tmp, 'flaky');
+    const demo = createDemo({ createApp: flaky, dir, log: () => {} });
+    const before = demo.db;
+    failNext = true;
+    assert.throws(() => demo.nightly(new Date(2031, 4, 10, 3, 0)), /boom/);
+    assert.equal(demo.db, before, 'still the old church');
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => /demo-2|uploads-2/.test(f)), [], 'no partial database or folder');
+    failNext = false;
+    assert.equal(demo.nightly(new Date(2031, 4, 10, 3, 1)), true, 'the same night is tried again');
+    assert.notEqual(demo.db, before);
+    assert.equal(demo.nightly(new Date(2031, 4, 10, 3, 2)), false, 'and then it counts as done');
+  });
+});
+
+test('the demo’s own accounts cannot be deleted or changed, and sign-in puts them back as seeded', async () => {
+  await withEnv({ MB_PUBLIC_DEMO: '1' }, async () => {
+    const demo = createDemo({ createApp, dir: path.join(tmp, 'accounts'), log: () => {} });
+    const base = await listen(demo.handler);
+    const cookie = (await json(base, '/auth/demo', { who: 'pastor' })).headers.get('set-cookie').split(';')[0];
+    const id = (email) => demo.db.prepare('SELECT id FROM users WHERE email = ?').get(email).id;
+    const call = (method, url, body) => fetch(base + url, { method, headers: { 'content-type': 'application/json', 'x-mb': '1', cookie }, body: body ? JSON.stringify(body) : undefined });
+    // The sequence: delete the pastor, change the pastor's role, change the others.
+    assert.equal((await call('DELETE', `/api/users/${id(DEMO_ACCOUNTS.pastor.email)}`)).status, 403);
+    assert.equal((await call('PATCH', `/api/users/${id(DEMO_ACCOUNTS.pastor.email)}`, { role: 'volunteer' })).status, 403);
+    for (const k of ['staff', 'leader', 'volunteer']) {
+      assert.equal((await call('PATCH', `/api/users/${id(DEMO_ACCOUNTS[k].email)}`, { role: 'admin', finance: true })).status, 403, k);
+      assert.equal((await call('DELETE', `/api/users/${id(DEMO_ACCOUNTS[k].email)}`)).status, 403, k);
+    }
+    assert.equal(demo.db.prepare('SELECT role FROM users WHERE email = ?').get(DEMO_ACCOUNTS.pastor.email).role, 'admin');
+    assert.equal((await json(base, '/auth/demo', { who: 'pastor' })).status, 200, 'the pastor can still sign in');
+    // Other accounts in the demo database are still ordinary ones.
+    const other = Number(demo.db.prepare("INSERT INTO users (email, role) VALUES ('someone@gracecommunity.example', 'volunteer')").run().lastInsertRowid);
+    assert.equal((await call('DELETE', `/api/users/${other}`)).status, 200);
+    // Whatever got through some other way is undone at sign-in: role, switches, campuses.
+    demo.db.prepare("UPDATE users SET role = 'volunteer', active = 0, campus_ids = '[1]', finance = 1, announce = 1, studies = 0, site_editor = 1, role_auto = 1 WHERE email IN (?, ?)").run(DEMO_ACCOUNTS.staff.email, DEMO_ACCOUNTS.pastor.email);
+    assert.equal((await json(base, '/auth/demo', { who: 'staff' })).status, 200);
+    const u = demo.db.prepare('SELECT role, active, campus_ids, finance, announce, studies, site_editor, role_auto FROM users WHERE email = ?').get(DEMO_ACCOUNTS.staff.email);
+    assert.deepEqual({ ...u }, { role: 'staff', active: 1, campus_ids: null, finance: 0, announce: 0, studies: 1, site_editor: 0, role_auto: 0 });
+    assert.equal((await json(base, '/auth/demo', { who: 'pastor' })).status, 200);
+    assert.equal(demo.db.prepare('SELECT studies, campus_ids FROM users WHERE email = ?').get(DEMO_ACCOUNTS.pastor.email).studies, 0);
+  });
+});
+
+test('imports are capped per hour in the demo', async () => {
+  resetImportCount();
+  await withEnv({ MB_PUBLIC_DEMO: '1' }, async () => {
+    const base = await listen(createApp({ db: openDb(':memory:'), uploadDir: tmp }));
+    let last = 0;
+    for (let i = 0; i < 40 && last !== 429; i++) last = (await json(base, '/api/import/preview', {})).status;
+    assert.equal(last, 429);
+  });
+  resetImportCount();
+});
+
+test('the demo logs no email text or address', async () => {
+  await withEnv({ MB_PUBLIC_DEMO: '1' }, async () => {
+    const saved = process.env.NODE_TEST_CONTEXT; delete process.env.NODE_TEST_CONTEXT;
+    const lines = []; const realLog = console.log; console.log = (...a) => lines.push(a.join(' '));
+    try { await sendMail({ to: 'secret.person@example.org', subject: 'Private subject', text: 'Private body' }); } finally { console.log = realLog; process.env.NODE_TEST_CONTEXT = saved; }
+    assert.deepEqual(lines, ['[demo] email suppressed']);
+  });
+});
+
+test('settings: only real settings are written, and long values are refused (live and demo alike)', async () => {
+  await withEnv({}, async () => {
+    const db = openDb(':memory:');
+    const { cookie } = sessionFor(db, 'admin@example.org', 'admin');
+    const base = await listen(createApp({ db, uploadDir: tmp }));
+    const patch = (body) => fetch(`${base}/api/settings`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-mb': '1', cookie }, body: JSON.stringify(body) });
+    assert.equal((await patch({ constructor: 'x', toString: 'x', hasOwnProperty: 'x', __proto__: 'x' })).status, 200);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM settings WHERE key IN ('constructor', 'toString', 'hasOwnProperty')").get().n, 0, 'nothing written for names that only exist on every object');
+    assert.equal((await patch({ church_name: 'A'.repeat(120) })).status, 200);
+    assert.equal((await patch({ church_name: 'A'.repeat(121) })).status, 400);
+    assert.equal((await patch({ church_name: '   ' })).status, 400);
+    assert.equal((await patch({ app_short_name: 'B'.repeat(501) })).status, 400);
+    assert.equal((await patch({ headcount_areas: Array.from({ length: 21 }, () => 'x') })).status, 400);
+    assert.equal((await patch({ headcount_areas: ['Auditorium', 'Online'] })).status, 200);
   });
 });
