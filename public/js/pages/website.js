@@ -15,7 +15,7 @@ export default async function website(el, a, b) {
     setTitle('Website: Overview');
     return (await import('../website/overview.js')).default(body);
   }
-  if (path === '/website/pages') return (await import('../website/pages-list.js')).default(body);
+  if (path === '/website/pages') return (await import('../website/pages.js')).default(body);
   const titles = { '/website/theme': 'Theme', '/website/images': 'Images', '/website/settings/general': 'Settings: General', '/website/settings/seo': 'Settings: SEO' };
   if (!titles[path]) { setTitle('Website'); return mount(body, html`<div class="empty">That part of the website doesn’t exist.</div>`); }
   setTitle(`Website: ${titles[path]}`);
