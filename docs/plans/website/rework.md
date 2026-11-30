@@ -870,7 +870,7 @@ tiles. **Rhythm:** alternating full-width colour blocks (brand, second colour, w
 |---|---|
 | Page, alternate, text, muted, line | `#ffffff`, `#f2f4f1`, `#14201f`, `#4b5857`, `#75827f` |
 | Dark tone | `#0d3b3d`, text `#f2faf8`, muted `#bcd9d6` |
-| Example brand and second colour (test only) | `#0f6b6e` (teal); `#f2b134` (a golden second colour, used as a fill with dark ink, never as text) |
+| Example brand and second colour (test only) | `#0f6b6e` (teal); `#f2b134` (a golden second colour, used as a fill with dark ink; as text only for large numerals that pass AA, for example 6.5:1 on the dark tone `#0d3b3d`, never for body text) |
 | Type | Outfit 700, no case change, leading 1.05; body DM Sans 17 px; scale 1.25 (large headings on colour blocks use the Bold style) |
 | Shape, buttons | Round (10/18/28), pill buttons, solid |
 | Density | Roomy |
@@ -1171,7 +1171,7 @@ Notes:
 5. Students and Life groups pages (twelve standard pages): **approved**.
 6. Left out of v1 (Code block, page passwords, blog, file and font uploads): **agreed**.
 7. Phone (no page builder under 700 px; quick edits only): **agreed**.
-8. "Powered by Steeple": **proposed** (awaiting owner confirmation): shown by default as a small, quiet footer link, and any church can turn it off in Settings at no extra cost.
+8. "Powered by Steeple": **decided**. Shown by default as a small, quiet footer link; any church can turn it off in Settings at no extra cost.
 
 Still open from plan.md and unchanged: test address and DNS (D3), maps (D9), spam service (D10), visitor numbers (D11), Cloudflare at go-live (D12).
 
