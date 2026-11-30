@@ -25,6 +25,15 @@ export function finderLimit(userId, now = Date.now()) {
   return true;
 }
 
+// The groups an account that runs groups sees in the list (the groups page and Home's summary share this):
+// every group at its campuses; church-wide ones only for the small groups team or when they're in them.
+export function runnerGroupScope(user) {
+  const ids = user.campusIds;
+  if (!ids) return { sql: '1 = 1', args: [] };
+  const wide = user.lifeGroups ? '1 = 1' : 'g.id IN (SELECT group_id FROM group_members WHERE person_id = ?)';
+  return { sql: `${ids.length ? `g.campus_id IN (${ids.map(() => '?').join(',')}) OR ` : ''}(g.campus_id IS NULL AND ${wide})`, args: [...ids, ...(user.lifeGroups ? [] : [user.personId ?? -1])] };
+}
+
 export default function groupRoutes(db) {
   const r = Router();
   // "Staff" in this file means anyone who runs groups: staff and admins by role, or an account with the
@@ -89,9 +98,8 @@ export default function groupRoutes(db) {
     let rows;
     if (isStaff(req)) {
       // Campus-limited staff don't manage church-wide groups, so those show only if they're in them (the small groups team sees them all).
-      const ids = req.user.campusIds;
-      const sql = ids ? `${ids.length ? `g.campus_id IN (${ids.map(() => '?').join(',')}) OR ` : ''}(g.campus_id IS NULL AND ${req.user.lifeGroups ? '1 = 1' : 'g.id IN (SELECT group_id FROM group_members WHERE person_id = ?)'})` : '1 = 1';
-      rows = db.prepare(`SELECT g.* FROM groups g WHERE g.archived = ? AND (${sql}) ORDER BY g.name LIMIT 500`).all(archived, ...(ids ? [...ids, ...(req.user.lifeGroups ? [] : [req.user.personId ?? -1])] : []));
+      const scope = runnerGroupScope(req.user);
+      rows = db.prepare(`SELECT g.* FROM groups g WHERE g.archived = ? AND (${scope.sql}) ORDER BY g.name LIMIT 500`).all(archived, ...scope.args);
     } else {
       rows = req.user.personId ? db.prepare(`SELECT g.* FROM groups g JOIN group_members gm ON gm.group_id = g.id
         WHERE gm.person_id = ? AND g.archived = 0 ORDER BY g.name LIMIT 100`).all(req.user.personId) : [];

@@ -40,7 +40,7 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
@@ -256,16 +256,71 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/ (sidebar menu)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
-        // The website builder's pages (W2): make the starter pages, see the list, open a draft as a real web page.
+        // The Website space (R1): the menu replaces the sidebar, Overview draws the page twice and offers one edit button.
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website`);
-          await page.waitForSelector('[data-starter], table.list');
-          if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('table.list tbody tr'); }
-          const rows = await page.locator('table.list tbody tr').count();
+          await page.waitForSelector('.site-ov, [data-starter]');
+          if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('.site-ov-head'); }
+          await page.waitForSelector('.site-shot.mobile');
+          if (size === 'desktop') {
+            const menu = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.textContent.trim().replace(/\s+/g, ' ')));
+            const want = ['Back to the Hub', 'Overview', 'Pages', 'Theme', 'Images', 'Settings', 'Forms (opens another part of the Hub)', 'Help'];
+            if (menu.join('|') !== want.join('|')) problems.push(`the Website menu shows [${menu.join(', ')}], want [${want.join(', ')}]`);
+            if ((await page.locator('[data-nav] [data-area]').count()) !== 0) problems.push('the Hub sidebar is still showing beside the Website menu');
+            if ((await page.locator('[data-nav] a[aria-current="page"]').textContent()).trim() !== 'Overview') problems.push('Overview is not marked as the current screen');
+            await page.waitForFunction(() => document.querySelector('[data-shot]').getBoundingClientRect().height > 100);
+            const sizes = await page.$$eval('[data-shot]', (bs) => bs.map((b) => Math.round(b.getBoundingClientRect().width)));
+            if (sizes.length !== 2 || sizes.some((w) => w < 120)) problems.push(`the previews are the wrong size: ${sizes.join(', ')}`);
+            if (await page.locator('[data-site-pick]').isVisible()) problems.push('the phone dropdown shows beside the Website menu on a laptop');
+          } else {
+            if (!(await page.locator('[data-site-pick]').isVisible())) problems.push('the phone has no Website dropdown');
+            if (await page.locator('.site-shot-fig.laptop').isVisible()) problems.push('the laptop preview is showing on a phone');
+          }
+          const sandboxes = await page.$$eval('.site-shot-frame', (fs) => fs.map((f) => f.getAttribute('sandbox')));
+          if (!sandboxes.length || sandboxes.some((v) => v !== '')) problems.push('an Overview preview frame is not fully sandboxed');
+          const frame = page.frameLocator('.site-shot-frame').last();
+          await frame.locator('h1').first().waitFor();
+          if (await frame.locator('.preview-ribbon').count()) problems.push('the preview picture shows the "Preview, not public" ribbon');
+          const o = await page.evaluate((vw) => ({ overflow: document.documentElement.scrollWidth - vw }), viewport.width);
+          if (o.overflow > 2) problems.push(`Overview scrolls sideways by ${o.overflow}px`);
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-overview.png`) });
+          const href = await page.getAttribute('[data-edit]', 'href');
+          if (!/^#\/website\/edit\/\d+$/.test(href || '')) problems.push(`Edit this page goes to ${href}`);
+          // An old bookmark, #/website/<id>, still reaches the editor.
+          await page.goto(`${base}/#/website/${href.split('/').pop()}`);
+          await page.waitForFunction(() => location.hash.startsWith('#/website/edit/'));
+          await page.waitForSelector('.site-ed');
+          // The dropdown (phone) or a menu link (laptop) moves between screens; Back returns to the Hub.
+          await page.goto(`${base}/#/website`);
+          await page.waitForSelector('.site-ov');
+          if (size === 'phone') {
+            await page.selectOption('[data-site-pick]', '/website/theme');
+          } else {
+            await page.click('[data-nav] a[href="#/website/theme"]');
+          }
+          await page.waitForSelector('.site-soon');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-soon.png`) });
+          if (size === 'desktop') {
+            await page.click('[data-nav] a.nav-back');
+            await page.waitForSelector('[data-nav] [data-area]');
+          }
+          results.push({ area: 'hub', page: '/website (space and overview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-overview.png` });
+        }
+        // The website builder's pages (W2): make the starter pages, see the list, open a draft as a real web page.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website/pages`);
+          // Wait for the Pages screen itself (.pg-item exists only there), not a list left over from the Hub page we came from.
+          await page.waitForSelector('[data-starter], .pg-item');
+          if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('.pg-item'); }
+          const rows = await page.locator('.pg-item[data-kind=page]').count();
           if (rows < 10) problems.push(`the Website page lists ${rows} pages after creating the starter pages (want 10 or more)`);
           await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-pages.png`), fullPage: true });
-          await page.click('[data-edit]');
+          // "Page settings" lives in each row's … menu (a pop-up on a laptop, a sheet on a phone).
+          await page.click('.pg-item[data-kind=page] [data-more]');
+          await page.click('[role=menuitem][data-act=settings]');
           await page.waitForSelector('dialog[open] input[name=title]');
           await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-details.png`) });
           await page.click('dialog[open] [data-close]');
@@ -281,39 +336,233 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/website (pages and preview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-preview-home.png` });
         }
-        // The page editor (W3): pick, change, add, undo, move by keyboard, switch to phone, and check it saved.
+        // The Pages screen (R2): the tree, search, the large preview, moving by keyboard and menu, folders, and the phone sheet.
         if (who === 'admin' && only !== 'app') {
           problems = [];
-          await page.goto(`${base}/#/website`);
-          await page.waitForSelector('table.list tbody tr');
-          const homeEdit = await page.getAttribute('table.list tbody tr:first-child a[href^="#/website/"]', 'href');
-          await page.goto(`${base}/${homeEdit}`);
-          if (size === 'phone') {
-            await page.waitForSelector('text=Please use a laptop or tablet to edit');
-            await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-editor-note.png'), fullPage: true });
+          await page.goto(`${base}/#/website/pages`);
+          await page.waitForSelector('.pg-item[data-kind=page]');
+          await page.waitForTimeout(400);
+          const vis = (sel) => page.locator(sel).first().isVisible();
+          if (size === 'desktop') {
+            if (!(await vis('[data-prev] iframe'))) problems.push('the large preview is missing on a laptop');
+            const sandbox = await page.getAttribute('[data-prev] iframe', 'sandbox');
+            if (sandbox !== '') problems.push(`the preview frame sandbox is "${sandbox}" (want empty)`);
+            const first = await page.locator('.pg-item[data-kind=page][data-index]:not([data-index="-1"]) [data-grip]').first();
+            const li = first.locator('xpath=ancestor::li[@data-row][1]');
+            const ref = await li.getAttribute('data-ref');
+            const order = () => page.locator('.pg-ul > .pg-item').evaluateAll((els) => els.map((e) => e.dataset.ref));
+            const was = await order();
+            await first.focus();
+            await page.keyboard.press('ArrowDown');
+            await page.waitForTimeout(200);
+            const now = await order();
+            if (was.indexOf(ref) === now.indexOf(ref)) problems.push('the handle’s down arrow did not move the page');
+            if (!/moved to position/.test(await page.locator('[data-live]').textContent())) problems.push('a move is not announced in the live region');
+            if (await page.evaluate((r) => document.activeElement?.closest('[data-row]')?.dataset.ref !== r, ref)) problems.push('focus was lost after a move');
+            await page.reload();
+            await page.waitForSelector('.pg-item[data-kind=page]');
+            if ((await order()).indexOf(ref) !== now.indexOf(ref)) problems.push('the new order was not saved');
+            // The … menu: Move up puts it back; Escape closes it and returns focus.
+            await page.locator(`[data-ref="${ref}"] [data-more]`).first().click();
+            await page.keyboard.press('Escape');
+            if (await page.locator('.pg-menu').count()) problems.push('Escape did not close the … menu');
+            await page.locator(`[data-ref="${ref}"] [data-more]`).first().click();
+            await page.click('.pg-menu [data-act=up]');
+            await page.waitForTimeout(300);
+            if ((await order()).indexOf(ref) !== was.indexOf(ref)) problems.push('Move up in the … menu did not put the page back');
+            // The menu starts full (Home and six more), so a folder needs a page hidden first; then the full menu says no kindly.
+            if ((await page.getAttribute('[data-add-folder]', 'aria-disabled')) !== 'true' || !/menu is full/.test(await page.locator('.pg-list').textContent())) problems.push('a full menu does not say so before adding a folder');
+            await page.click('[data-add-folder]', { force: true });
+            if (await page.locator('dialog[open]').count()) problems.push('Add a folder opened a dialog although the menu is full');
+            await page.locator(`[data-ref="${ref}"] [data-more]`).first().click();
+            await page.click('.pg-menu [data-act=hide]');
+            await page.waitForTimeout(300);
+            // A folder, then search.
+            await page.click('[data-add-folder]');
+            await page.fill('dialog[open] input[name=label]', 'Smoke folder');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForSelector('.pg-folder');
+            await page.fill('[data-q]', 'zzzz-nothing');
+            if (!(await page.locator('.pg-none').count())) problems.push('searching for nothing shows no kind message');
+            await page.fill('[data-q]', 'kids');
+            if ((await page.locator('.pg-item[data-kind=page]').count()) < 1) problems.push('search for "kids" found nothing');
+            await page.fill('[data-q]', '');
+            // Clean up so the run can be repeated.
+            await page.locator('.pg-folder > .pg-row [data-more]').click();
+            await page.click('.pg-menu [data-act=del]');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForTimeout(300);
+            await page.mouse.move(0, 0);
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-pages-tree.png') });
           } else {
-            await page.waitForSelector('.site-ed');
+            if (await vis('[data-prev]')) problems.push('the large preview shows on a phone');
+            await page.locator('.pg-item[data-kind=page] [data-select]').nth(1).click();
+            await page.waitForSelector('dialog.sheet[open]');
+            if (!/Edit text/.test(await page.locator('dialog.sheet [data-act=edit]').textContent().catch(() => ''))) problems.push('the phone sheet does not offer Edit text');
+            if (!(await page.locator('dialog.sheet [data-act=preview]').count())) problems.push('Preview is not offered in the phone sheet');
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-pages-sheet.png') });
+            await page.keyboard.press('Escape');
+          }
+          results.push({ area: 'hub', page: '/website/pages (tree, move, search)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'hub-admin-phone-website-pages-sheet.png' : 'hub-admin-desktop-website-pages-tree.png' });
+        }
+        // The full-screen page editor (R3): the Hub steps aside, the page is drawn at real size, the Screen switch and the
+        // Pages drawer work, a text edit saves and survives a reload, and Close goes back. Phones get the Edit text route.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website/pages`);
+          await page.waitForSelector('.pg-item[data-kind=page]');
+          const pageId = await page.getAttribute('.pg-item[data-kind=page]', 'data-id');
+          const homeEdit = `#/website/edit/${pageId}`;
+          const draftRev = () => page.evaluate(async (id) => (await (await fetch(`/api/site/pages/${id}`)).json()).draft_rev, pageId);
+          const shown = (sel) => page.locator(sel).first().isVisible().catch(() => false);
+          // The route that opens the editor from the Pages screen (so Close has somewhere to return to).
+          await page.goto(`${base}/#/website/pages`);
+          await page.waitForSelector('.pg-item[data-kind=page]');
+          await page.evaluate((h) => { location.hash = h; }, homeEdit);
+          if (size === 'phone') {
+            await page.waitForSelector('.se-text .set-row');
+            if (await page.locator('[data-frame]').count()) problems.push('the page builder is showing on a phone');
+            for (const sel of ['.side', '.topbar', '.bottomnav']) if (await shown(sel)) problems.push(`the Hub’s ${sel} shows on the phone Edit text route`);
+            if (!/change the words/.test(await page.locator('.set-note').textContent())) problems.push('the phone route does not say what it is for');
+            const rowsOnPhone = await page.locator('.set-row').count();
+            if (rowsOnPhone < 5) problems.push(`the Edit text list shows ${rowsOnPhone} items`);
+            await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-edit-text.png') });
+            const rev0 = await draftRev();
+            await page.locator('.set-row').first().click();
+            await page.waitForSelector('.set-form input[data-f=text]');
+            await page.fill('.set-form input[data-f=text]', 'Hello from my phone');
+            await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the phone edit did not say Saved'));
+            if ((await draftRev()) <= rev0) problems.push('a phone text edit did not bump the draft version');
+            const small = await page.$$eval('.set-form input, .set-form textarea', (els) => els.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).length);
+            if (small) problems.push('form fields on the phone are under 16px, so iOS would zoom in');
+            await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-edit-text-form.png') });
+            await page.click('.set-form [data-act=list]');
+            await page.reload();
+            await page.waitForSelector('.se-text .set-row');
+            if (!/Hello from my phone/.test(await page.locator('.set-row').first().textContent())) problems.push('the phone text edit did not survive a reload');
+            await page.click('[data-act=close]');
+            await page.waitForFunction(() => location.hash === '#/website/pages', null, { timeout: 4000 }).catch(() => problems.push(`Close on the phone went to ${page.url()}`));
+            await page.waitForSelector('.site-ed', { state: 'detached', timeout: 3000 }).catch(() => problems.push('the Edit text screen is still showing after Close'));
+          } else {
+            await page.waitForSelector('.site-ed .se-bar');
             const fr = page.frameLocator('[data-frame]');
             await fr.locator('[data-sid]').first().waitFor();
+            // The Hub's chrome is hidden while editing, and the frame keeps its sandbox.
+            for (const sel of ['.side', '.topbar', '.bottomnav']) if (await shown(sel)) problems.push(`the Hub’s ${sel} shows in the full-screen editor`);
+            if ((await page.getAttribute('[data-frame]', 'sandbox')) !== 'allow-scripts') problems.push('the canvas frame lost its sandbox');
+            const wrapW = () => page.evaluate(() => Math.round(document.querySelector('[data-wrap]').getBoundingClientRect().width));
+            const railW = await page.evaluate(() => Math.round(document.querySelector('.se-rail').getBoundingClientRect().width));
+            const deskW = await wrapW();
+            if (deskW !== viewport.width - railW) problems.push(`Desktop draws the page ${deskW}px wide, want the window minus the rail (${viewport.width - railW})`);
             const h1 = fr.locator('h1').first();
             const first = (await h1.textContent()).trim();
+            await page.waitForTimeout(3300); // let the starter-pages toast clear before looking
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-open.png') });
+            // The Screen switch changes the canvas width; Desktop returns.
+            await page.click('[data-rail=screen]');
+            await page.waitForSelector('.se-pop [data-screen=tablet]');
+            if (!(await page.locator('[data-screen=desktop]').isEnabled())) problems.push('Desktop is disabled at a laptop width');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-screen-menu.png') });
+            await page.click('[data-screen=tablet]');
+            if ((await wrapW()) !== 820) problems.push(`Tablet draws the page ${await wrapW()}px wide, want 820`);
+            await page.click('[data-rail=screen]');
+            await page.click('[data-screen=phone]');
+            await page.waitForTimeout(300);
+            if ((await wrapW()) !== 390) problems.push(`Phone draws the page ${await wrapW()}px wide, want 390`);
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-phone.png') });
+            await page.click('[data-rail=screen]');
+            await page.click('[data-screen=desktop]');
+            if ((await wrapW()) !== deskW) problems.push('going back to Desktop did not restore the width');
+            if ((await page.locator('.se-pop').count()) !== 0) problems.push('the Screen pop-up stayed open after choosing');
+            // The Pages drawer: opens over the page (never resizing it), lists the pages and the outline, Escape closes it.
+            await page.click('[data-rail=pages]');
+            await page.waitForSelector('.se-drawer.left.open .se-prow');
+            if ((await wrapW()) !== deskW) problems.push('opening the Pages drawer changed the width of the page');
+            const listed = await page.locator('.se-drawer.left .se-prow').count();
+            if (listed < 10) problems.push(`the Pages drawer lists ${listed} pages (want 10 or more)`);
+            if ((await page.locator('.se-drawer.left [aria-current=page]').count()) !== 1) problems.push('the Pages drawer does not mark one current page');
+            if (!(await page.evaluate(() => document.activeElement?.matches('.se-drawer.left [data-heading]')))) problems.push('opening the drawer did not move focus to its heading');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-pages-drawer.png') });
+            await page.click('[data-ptab=outline]');
+            const outlineRows = await page.locator('.se-orow').count();
+            if (outlineRows < 8) problems.push(`the outline lists ${outlineRows} rows`);
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-outline.png') });
+            await page.keyboard.press('Escape');
+            await page.waitForTimeout(250);
+            if (await page.locator('.se-drawer.left.open').count()) problems.push('Escape did not close the Pages drawer');
+            if (!(await page.evaluate(() => document.activeElement?.matches('[data-rail=pages]')))) problems.push('closing the drawer did not return focus to the Pages button');
+            // Select, read the panel, change words on the page, undo and redo.
             await fr.locator('[data-sid]').nth(1).click({ position: { x: 4, y: 4 } });
-            await page.waitForSelector('[data-panel] p:has-text("Section 2 of")');
+            // R4: selecting shows ONE toolbar (and the gutter), both inside the window; the panel waits until Edit is pressed.
+            const shownBars = () => page.$$eval('[data-fbar]', (bs) => bs.filter((b) => getComputedStyle(b).visibility === 'visible' && getComputedStyle(b).display !== 'none').map((b) => { const r = b.getBoundingClientRect(); return { kind: b.dataset.fbar, l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; }));
+            await page.waitForFunction(() => [...document.querySelectorAll('[data-fbar]')].some((b) => getComputedStyle(b).visibility === 'visible'), null, { timeout: 4000 }).catch(() => problems.push('selecting a section showed no toolbar'));
+            const bars1 = await shownBars();
+            if (bars1.filter((b) => b.kind === 'section').length !== 1 || bars1.filter((b) => b.kind === 'block').length !== 0) problems.push(`selecting a section shows toolbars [${bars1.map((b) => b.kind).join(', ')}], want one section toolbar`);
+            if (bars1.some((b) => b.l < 0 || b.t < 0 || b.r > b.w || b.b > b.h)) problems.push('a toolbar runs outside the window');
+            if (await page.locator('.se-drawer.right.open').count()) problems.push('selecting a section opened the panel by itself over the toolbars');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section-toolbar.png') });
+            await page.click('.se-fbar [data-act=tb-style]');
+            await page.waitForSelector('.se-pop[data-pop=style] select');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section-style.png') });
+            await page.keyboard.press('Escape');
+            await page.click('.se-gutter [data-act=tb-width]');
+            await page.waitForSelector('.se-pop [data-act=set-width]');
+            await page.click('.se-pop [data-value=wide]');
+            await page.waitForTimeout(300);
+            if (!/Width of the section’s content: wide/.test((await page.getAttribute('.se-gutter [data-act=tb-width]', 'aria-label')) || '')) problems.push('the gutter’s Width did not change the section’s width');
+            await page.keyboard.press('Control+z');
+            // F6 from the page reaches the toolbar, and every button in it can be used from the keyboard.
+            await page.evaluate(() => document.querySelector('[data-frame]').focus());
+            await page.keyboard.press('F6');
+            if (!(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-fbar]'))))) problems.push('F6 from the page did not reach the toolbar');
+            await page.keyboard.press('Escape');
+            if (!(await page.evaluate(() => document.activeElement?.matches('[data-frame]')))) problems.push('Escape in the toolbar did not return to the page');
+            await page.click('.se-fbar [data-act=tb-edit]');
+            await page.waitForSelector('.se-drawer.right.open [data-panel] p:has-text("Section 2 of")');
+            if ((await wrapW()) !== deskW) problems.push('opening the panel changed the width of the page');
+            if ((await shownBars()).some((b) => b.kind === 'gutter')) problems.push('the gutter still shows beside the open Edit panel');
             await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section.png') });
             await fr.locator('.b-heading').first().click();
             await page.waitForSelector('[data-panel] input[data-f="prop:text"]');
+            const rev0 = await draftRev();
             await page.fill('[data-panel] input[data-f="prop:text"]', 'A warm welcome');
             await page.waitForTimeout(300);
             if ((await h1.textContent()).trim() !== 'A warm welcome') problems.push('typing in the panel did not change the page');
             await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-heading.png') });
+            // A block is selected: its own small toolbar, and no gutter.
+            const bars2 = await shownBars();
+            if (bars2.filter((b) => b.kind === 'block').length !== 1 || bars2.length !== 1) problems.push(`selecting a block shows toolbars [${bars2.map((b) => b.kind).join(', ')}], want just the block toolbar`);
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-block-toolbar.png') });
             await page.click('[data-act="undo"]');
             await page.waitForTimeout(200);
             if ((await h1.textContent()).trim() !== first) problems.push('undo did not bring the heading back');
             await page.click('[data-act="redo"]');
-            // Add a section from the picker, then remove it with the keyboard and bring it back with undo.
+            // R4: the Blocks drawer adds a Spacer and an Icon (one drawer open at a time); both are saved.
+            await page.click('[data-rail=blocks]');
+            await page.waitForSelector('.se-drawer.left.open .se-tile');
+            if ((await page.locator('.se-drawer.left .se-tile').count()) < 8) problems.push('the Blocks drawer shows fewer than 8 tiles');
+            if (await page.locator('.se-drawer.right.open').count()) problems.push('the panel and the Blocks drawer are open together');
+            if ((await wrapW()) !== deskW) problems.push('opening the Blocks drawer changed the width of the page');
+            const sp0 = await fr.locator('.b-spacer').count();
+            const ic0 = await fr.locator('.b-icon').count();
+            await page.click('[data-act=add-block-tile][data-type=spacer]');
+            await page.click('[data-act=add-block-tile][data-type=icon]');
+            await page.waitForTimeout(500);
+            if ((await fr.locator('.b-spacer').count()) !== sp0 + 1) problems.push('the Spacer tile did not add a spacer');
+            if ((await fr.locator('.b-icon svg').count()) !== ic0 + 1) problems.push('the Icon tile did not add an icon');
+            const bars3 = await shownBars();
+            if (bars3.length !== 1 || bars3[0].kind !== 'block') problems.push('the new block is not the one selected, with its toolbar');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-blocks-drawer.png') });
+            await page.click('[data-act=close-drawer]');
+            await page.waitForTimeout(250);
+            // Add a section from the rail, then remove it with the keyboard and bring it back with undo.
             const before = await fr.locator('[data-sid]').count();
-            await page.click('.se-bar [data-act="add-section"]');
-            await page.waitForSelector('dialog[open] [data-tpl="invitation"]');
+            await page.click('[data-rail=sections]');
+            await page.waitForSelector('dialog.se-gallery[open] [data-tpl="invitation"]');
+            await page.waitForTimeout(1200); // the small pictures load
+            if ((await page.locator('dialog.se-gallery .se-card').count()) < 7) problems.push('the Sections gallery shows fewer than 7 sections');
+            if ((await page.locator('dialog.se-gallery iframe[sandbox=""]').count()) < 7) problems.push('the gallery’s pictures are not sandboxed frames');
             await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-add-section.png') });
             await page.click('dialog[open] [data-tpl="invitation"]');
             await page.waitForTimeout(400);
@@ -323,22 +572,80 @@ async function main() {
             const live = (await page.textContent('[data-live]')) || '';
             if (!/moved to position/.test(live)) problems.push(`moving with the keyboard said “${live}”`);
             await page.keyboard.press('Delete');
+            await page.keyboard.press('Delete'); // a second, quick Delete must not take the next thing with it
             await page.waitForTimeout(300);
-            if ((await fr.locator('[data-sid]').count()) !== before) problems.push('Delete did not remove the selected section');
+            if ((await fr.locator('[data-sid]').count()) !== before) problems.push('Delete did not remove just the selected section (a quick second Delete changed the count)');
+            // Focus in a toolbar, then Ctrl+Z brings the section back (the toolbar is redrawn for it): focus must not fall onto the
+            // page, or the next Delete would remove what was just restored.
+            await fr.locator('.b-heading').first().click();
+            await page.waitForFunction(() => [...document.querySelectorAll('[data-fbar=block]')].some((b) => getComputedStyle(b).visibility === 'visible'), null, { timeout: 4000 }).catch(() => problems.push('no block toolbar to focus'));
+            await page.evaluate(() => document.querySelector('[data-frame]').focus());
+            await page.keyboard.press('F6');
+            if (!(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-fbar]'))))) problems.push('F6 did not focus the block toolbar');
             await page.keyboard.press('Control+z');
-            await page.waitForTimeout(300);
+            await page.waitForTimeout(400);
             if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('Ctrl+Z did not bring the section back');
-            await page.click('[data-device="phone"]');
-            await page.waitForTimeout(500);
-            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-phone.png') });
+            await page.keyboard.press('Delete');
+            await page.waitForTimeout(400);
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('a Delete after Ctrl+Z (focus was in a toolbar) removed the restored section');
+            // The rail's words fit their buttons even with the text doubled.
+            await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+            await page.waitForTimeout(200);
+            const clipped = await page.$$eval('.se-rb', (bs) => bs.filter((b) => b.querySelector('span').scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim()));
+            if (clipped.length) problems.push(`rail labels overflow their buttons at 200% text: ${clipped.join(', ')}`);
+            await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+            // Keyboard: the shortcuts list opens (and the Hub's own search does not), the rail takes arrow keys, F6 moves between parts.
+            await page.keyboard.press('Control+/');
+            await page.waitForSelector('dialog[open] .se-keys');
+            if ((await page.locator('[data-search] input, .search-box').count()) !== 0) problems.push('Ctrl+/ opened the Hub’s search in the editor');
+            await page.keyboard.press('Escape');
+            await page.waitForTimeout(200);
+            await page.focus('[data-rail=sections]');
+            await page.keyboard.press('ArrowDown');
+            if (!(await page.evaluate(() => document.activeElement?.matches('[data-rail=pages]')))) problems.push('ArrowDown on the rail did not move to the next button');
+            await page.keyboard.press('F6');
+            if (!(await page.evaluate(() => document.activeElement?.closest('[data-region]')?.dataset.region !== 'rail'))) problems.push('F6 did not leave the rail');
+            // The saved draft: a version bump, and the words and the new section survive a reload.
             await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the page did not say Saved'));
+            if ((await draftRev()) <= rev0) problems.push('the draft version did not go up after editing');
             await page.reload();
-            await page.waitForSelector('.site-ed');
+            await page.waitForSelector('.site-ed .se-bar');
             await fr.locator('h1').first().waitFor();
             if ((await fr.locator('h1').first().textContent()).trim() !== 'A warm welcome') problems.push('the change was not saved to the draft');
+            if ((await fr.locator('.b-spacer').count()) < 1 || (await fr.locator('.b-icon svg').count()) < 1) problems.push('the Spacer and Icon were not saved with the page');
+            // R4: Page settings, General tab: change the title, save, and it shows on the bar and survives a reload.
+            await page.click('[data-rail=settings]');
+            await page.waitForSelector('dialog.se-settings[open] input[name=title]');
+            await page.fill('dialog.se-settings input[name=title]', 'Home, edited');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-page-settings.png') });
+            await page.click('dialog.se-settings button[type=submit]');
+            await page.waitForSelector('dialog.se-settings', { state: 'detached', timeout: 5000 }).catch(() => problems.push('Page settings did not close after Save'));
+            if (((await page.textContent('[data-pagename]')) || '').trim() !== 'Home, edited') problems.push('the new title is not on the top bar');
+            const titleNow = () => page.evaluate(async (id) => (await (await fetch(`/api/site/pages/${id}`)).json()).title, pageId);
+            if ((await titleNow()) !== 'Home, edited') problems.push('Page settings did not save the title');
+            await page.evaluate(async (id) => { await fetch(`/api/site/pages/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify({ title: 'Home' }) }); }, pageId);
             if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('the added section was not saved');
+            // A window the width of a tablet: the rail narrows, Desktop is offered no more, the page shows as Tablet.
+            await page.setViewportSize({ width: 900, height: 800 });
+            await page.waitForTimeout(400);
+            await page.click('[data-rail=screen]');
+            if (!(await page.locator('[data-screen=desktop]').isDisabled())) problems.push('Desktop is offered in a window narrower than a laptop');
+            if (!/narrower than a laptop screen/.test(await page.locator('.se-pop').textContent())) problems.push('no plain reason is given for the disabled Desktop');
+            const pop = await page.evaluate(() => { const r = document.querySelector('.se-pop').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; });
+            if (pop.l < 0 || pop.t < 0 || pop.r > pop.w || pop.b > pop.h) problems.push('the Screen pop-up runs off the window');
+            await page.screenshot({ path: path.join(out, 'hub-admin-tablet-website-editor-screen-menu.png') });
+            await page.keyboard.press('Escape');
+            if ((await wrapW()) > 820) problems.push('a tablet-width window draws the page wider than the tablet layout');
+            await page.setViewportSize({ width: viewport.width, height: viewport.height });
+            await page.waitForTimeout(300);
+            // Close returns to the screen the person came from, and the Hub is back.
+            await page.click('[data-act=close]');
+            await page.waitForFunction(() => location.hash.startsWith('#/website') && !location.hash.startsWith('#/website/edit/'), null, { timeout: 5000 }).catch(() => problems.push(`Close went to ${page.url()}`));
+            await page.waitForTimeout(400);
+            if (await page.locator('.site-ed').count()) problems.push('the editor is still showing after Close');
+            if (!(await shown('.side'))) problems.push('the Hub’s sidebar did not come back after Close');
           }
-          results.push({ area: 'hub', page: '/website/<id> (editor)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'hub-admin-phone-website-editor-note.png' : 'hub-admin-desktop-website-editor-heading.png' });
+          results.push({ area: 'hub', page: '/website/edit/<id> (full-screen editor)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'hub-admin-phone-website-edit-text.png' : 'hub-admin-desktop-website-editor-heading.png' });
         }
         // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
         if (who === 'groupsteam' && only !== 'app') {

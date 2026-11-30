@@ -1,0 +1,21 @@
+/* Public demo only (loaded when the server runs with MB_PUBLIC_DEMO=1; see docs/public-demo.md).
+   A calm bar at the top of every page. It sticks to the top, so the pages' own sticky parts sit under it. */
+:root { --demo-bar: 36px; }
+.demo-banner { position: sticky; top: 0; z-index: 1500; display: block;
+  padding: calc(6px + env(safe-area-inset-top)) 16px 6px; text-align: center; font-size: 0.8125rem; line-height: 1.35; font-weight: 500;
+  color: var(--text); background: color-mix(in srgb, var(--accent) 16%, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
+/* The sign-in page centres its content in a grid, so the bar is pinned instead. */
+.login-page > .demo-banner { position: fixed; top: 0; left: 0; right: 0; }
+.demo-banner b { margin-right: 8px; vertical-align: 1px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; font-size: 0.6875rem; padding: 2px 8px; border-radius: 999px; color: #fff; background: var(--accent); }
+/* The pages' sticky parts start under the bar. */
+.shell .side { top: var(--demo-bar); height: calc(100vh - var(--demo-bar)); }
+.m-top { top: var(--demo-bar); }
+.wv-filters { top: calc(var(--demo-bar) + 56px + env(safe-area-inset-top)); }
+.sched-side, .builder-phone { top: calc(var(--demo-bar) + 12px); }
+.sched-side { max-height: calc(100vh - var(--demo-bar) - 24px); }
+.chat-side-head, .sheet-head { top: var(--demo-bar); }
+/* Sign-in page: the one-click buttons. */
+.demo-pick { display: grid; gap: 10px; }
+.demo-pick .demo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 10px; }
+.demo-pick .btn { width: 100%; min-height: 48px; justify-content: center; }
+.demo-pick .demo-note { text-align: center; margin: 0; }

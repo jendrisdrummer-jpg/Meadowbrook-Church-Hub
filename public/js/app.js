@@ -1,5 +1,6 @@
 // App shell: sign-in check, navigation, campus switcher and a small hash router.
 import { clearSiteDrafts } from './website/saver.js';
+import { inSiteSpace, siteNav, siteSearchItems } from './website/space.js';
 import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
 import { setCourseLabels, courses } from './labels.js';
@@ -106,13 +107,13 @@ const ROUTES = [
   [/^\/media(?:\/(published|skipped|hidden|setup|podcast))?$/, 'media'],
   [/^\/media\/(\d+)$/, 'media-item'],
   [/^\/app-builder$/, 'appbuilder'],
-  [/^\/website(?:\/(\d+))?$/, 'website'],
+  [/^\/website(?:\/(\w+)(?:\/(\w+))?)?$/, 'website'],
   [/^\/settings(?:\/(\w+))?$/, 'settings'],
   [/^\/feedback$/, 'feedback'],
   [/^\/help$/, 'help'],
 ];
 
-export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '', managesClasses: false, teachesStudies: false };
+export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '', prevPath: '', managesClasses: false, teachesStudies: false };
 
 // The church's own logo (the app icon from Settings → Church) in the sidebar corner; the first letter
 // of the church name on the brand colour when no icon has been uploaded.
@@ -271,7 +272,7 @@ document.addEventListener('click', (e) => {
 
 // The pages this account can open. Finance pages are for accounts with the Finance permission,
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
-const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...HELP_LINKS.filter((n) => can(n.min))];
+const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...(state.me.siteEditor ? siteSearchItems() : []), ...HELP_LINKS.filter((n) => can(n.min))];
 const courseNav = (n) => (n.classes ? { ...n, label: courses() } : n);
 const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff') || state.teachesStudies) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n.path === '/studies' && !state.me.studies && !can('staff') ? { ...n, label: 'My Bible studies' } : n)) })).filter((g) => g.items.length);
 
@@ -288,7 +289,16 @@ let sidePath = null; // the route the sidebar last followed, so a redraw (campus
 function paintDots() {
   document.querySelectorAll('[data-dot]').forEach((d) => d.classList.toggle('hidden', !d.dataset.dot.split(' ').some((k) => badgeCounts[k] > 0)));
 }
+let siteMenuShown = false; // the Website menu is already on screen, so it shouldn't slide in again
 function drawNav(focus) {
+  // Under #/website/... the Website menu takes the sidebar's place (a short menu with a way back to the Hub).
+  if (state.me?.siteEditor && inSiteSpace(hereOf())) {
+    mount($('[data-nav]'), siteNav(hereOf(), state.settings.church_name, siteMenuShown)); // slide in once, not on every click
+    siteMenuShown = true;
+    if (focus === 'title') $('[data-nav-title]')?.focus({ preventScroll: true });
+    return;
+  }
+  siteMenuShown = false;
   const groups = visibleNav();
   const open = groups.slice(1).find((g) => g.key === sideArea && g.items.length > 1);
   if (!open) sideArea = null;
@@ -472,19 +482,25 @@ const PAGE_RULES = { studies: (me) => me.studies || can('staff') || state.teache
 
 let renderSeq = 0;
 async function route() {
-  document.body.classList.remove('site-editing'); // the page editor sets this to give the page room
   const path = (location.hash.slice(1) || '/').split('?')[0];
-  if (path !== '/feedback') state.lastPath = path; // so feedback says which page it was about
+  // The page editor takes the whole screen (it sets this class); moving between two pages inside it keeps the class, so the Hub doesn't flash.
+  if (!path.startsWith('/website/edit/')) document.body.classList.remove('site-editing');
+  if (path !== '/feedback') {
+    if (path !== state.lastPath) state.prevPath = state.lastPath; // where the editor's Close goes back to
+    state.lastPath = path; // so feedback says which page it was about
+  }
   const seq = ++renderSeq;
   const hit = ROUTES.map(([re, page]) => [path.match(re), page]).find(([m]) => m);
   const content = $('[data-content]');
   // The sidebar follows the route: into the area that owns it, or back to the top level. (Only when the route
   // changes, so choosing "Back" on the same page isn't undone by a campus change.)
   if (path !== sidePath) {
+    const wasSite = inSiteSpace(sidePath);
     sidePath = path;
     const a = areaOfPath(path);
     const next = a && a.items.length > 1 ? a.key : null;
-    if (next !== sideArea) { sideArea = next; drawNav(); }
+    // The Website menu is redrawn on every move inside it (to mark where you are) and when you leave it.
+    if (next !== sideArea || wasSite || inSiteSpace(path)) { sideArea = next; drawNav(); }
   }
   markActive(path);
   // On a page that lives under More, light up More so people know where they are.

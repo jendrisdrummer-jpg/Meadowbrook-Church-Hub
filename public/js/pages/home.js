@@ -1,21 +1,28 @@
 import { get, patch, put, del, html, raw, mount, icon, fmtDate, fmtTime, toast, fail, dialog, today } from '../lib.js';
-import { state, can, setTitle, campusQuery } from '../app.js';
-import { greetingForHour } from '../greeting.js';
+import { state, can, setTitle, campusQuery, groupWords } from '../app.js';
+import { loadGlance } from '../glance.js';
+import { course, courses } from '../labels.js';
+import { greetingForHour, greetingName } from '../greeting.js';
 import { sparkline, pctChange, changeText } from '../attendance-chart.js';
 import { declineAssignment } from '../myschedule.js';
-import { DEFAULT_ORDER, CARD_NAMES, arrange, isStandard } from '../home-layout.js';
+import { DEFAULT_ORDER, CARD_NAMES, arrange, isStandard, hiddenByDefault } from '../home-layout.js';
 
 export default async function home(el) {
-  const first = state.me.name.split(' ')[0];
+  const first = greetingName(state.me.name);
   const hello = greetingForHour(new Date().getHours());
-  setTitle(`${hello}, ${first}`);
+  setTitle(first ? `${hello}, ${first}` : hello);
   // The name is set in italics; the text is the same for screen readers and the tab title.
   const h1 = document.querySelector('[data-title]');
   h1.classList.add('greeting');
-  h1.replaceChildren(`${hello}, `, Object.assign(document.createElement('em'), { textContent: first }));
+  h1.replaceChildren(...(first ? [`${hello}, `, Object.assign(document.createElement('em'), { textContent: first })] : [hello]));
   // Staff and admins also see last Sunday's attendance; a failure here just hides the card.
   // Bible study coordinators (and staff) also see last week's studies; a failure here just hides the card.
-  const [d, att, studyNums] = await Promise.all([get(`/dashboard${campusQuery()}`), can('staff') ? get(`/attendance/summary?weeks=12${campusQuery('&')}`).catch(() => null) : null,
+  const gw = groupWords();
+  const [d, att, glance, studyNums] = await Promise.all([get(`/dashboard${campusQuery()}`), can('staff') ? get(`/attendance/summary?weeks=12${campusQuery('&')}`).catch(() => null) : null,
+    // Volunteers with none of these switches have no cards (the server returns none); skip the request for them.
+    // A flag holder below staff gets that area's card, as the area's own page allows.
+    can('leader') || state.me.courses || state.managesClasses || state.me.studies || state.me.finance || state.me.lifeGroups
+      ? loadGlance(campusQuery(), { me: state.me, groupOne: gw.one, groupMany: gw.many, courseOne: course(), courseMany: courses(), fmtDate }) : '',
     can('staff') || state.me.studies ? get(`/studies/sessions/summary${state.campusId ? `?campus=${state.campusId}` : ''}`).catch(() => null) : null]);
 
   // Volunteers: anything waiting for a reply comes first, then what's coming up.
@@ -37,7 +44,7 @@ export default async function home(el) {
     : '';
 
   if (!can('leader')) {
-    mount(el, html`${setupHint}<div class="card"><div class="card-head"><h2>${volunteer && waitingReply.length ? 'Please reply' : 'Your next times serving'}</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>`);
+    mount(el, html`${setupHint}<div class="card"><div class="card-head"><h2>${volunteer && waitingReply.length ? 'Please reply' : 'Your next times serving'}</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>${glance}`);
     bind(el);
     return;
   }
@@ -126,7 +133,7 @@ export default async function home(el) {
   const yourTime = html`<div class="card"><div class="card-head"><h2>Your next time serving</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>`;
   const totals = html`<p class="home-totals muted small"><b>${p.total ?? 0}</b> people · <b>${p.members ?? 0}</b> members · <b>${p.new_guests ?? 0}</b> new guests in 30 days</p>`;
   // Every card has a stable id; the ones this role can't see simply aren't in `cards`.
-  const cards = { attention: tileRow, services, serving: yourTime, away: awayCard, ...(staff ? { attendance: attCard, totals } : {}), ...(studyNums ? { studies: studiesCard } : {}) };
+  const cards = { attention: tileRow, services, serving: yourTime, away: awayCard, ...(staff ? { attendance: attCard, totals } : {}), ...(studyNums ? { studies: studiesCard } : {}), ...(glance ? { glance } : {}) };
   const available = DEFAULT_ORDER.filter((id) => cards[id]);
   const layout = state.me.homeLayout;
   const tools = html`<div class="home-tools"><button type="button" class="btn small ghost" data-customise>${icon('settings')} Customise</button></div>`;
@@ -136,13 +143,23 @@ export default async function home(el) {
     ? html`${tileRow}
       <div class="grid two home-grid">
         <div class="stack">${services}</div>
-        <div class="stack">${yourTime}${staff ? attCard : ''}${studiesCard}${awayCard}</div>
+        <div class="stack">${yourTime}${staff && !glance ? attCard : ''}${studiesCard}${awayCard}</div>
       </div>
-      ${staff ? totals : ''}`
-    : html`<div class="grid two home-grid home-flow">${arrange(available, layout).filter((c) => !c.hidden).map((c) => html`<div class="${c.id === 'attention' || c.id === 'totals' ? 'wide' : ''}">${cards[c.id]}</div>`)}</div>`;
+      ${staff && !glance ? totals : ''}${glance}`
+    : html`<div class="grid two home-grid home-flow">${arrange(available, layout).filter((c) => !c.hidden).map((c) => html`<div class="${['attention', 'totals', 'glance'].includes(c.id) ? 'wide' : ''}">${cards[c.id]}</div>`)}</div>`;
   mount(el, html`${setupHint}${teamHead}${tools}${body}`);
   el.querySelector('[data-customise]').onclick = () => customise(el, available);
   bind(el);
+}
+
+// After "+ Person" / "+ Group" / "+ Course" the page opens by itself; press its add button once it has drawn
+// (a few tries; if it never shows up the person simply lands on the page).
+function openAdd() {
+  let tries = 0;
+  const t = setInterval(() => {
+    const b = document.querySelector('[data-actions] [data-add], [data-actions] [data-new]');
+    if (b) { clearInterval(t); b.click(); } else if (++tries > 20) clearInterval(t);
+  }, 100);
 }
 
 function bind(el) {
@@ -150,6 +167,10 @@ function bind(el) {
     // Remember which tab or team the link should open on; the link itself then does its normal thing.
     const go = e.target.closest('[data-tab-go]');
     if (go) { try { sessionStorage.setItem('mb.service.tab', go.dataset.tabGo); } catch { /* not remembered */ } }
+    // Quick actions on the glance cards: "Guests" opens People already filtered; "+ Person" opens its Add dialog.
+    const gp = e.target.closest('[data-g-people]');
+    if (gp) { try { sessionStorage.setItem('mb.people', JSON.stringify({ status: gp.dataset.gPeople })); } catch { /* not remembered */ } }
+    if (e.target.closest('[data-g-add]')) openAdd();
     const sched = e.target.closest('[data-sched-team]');
     if (sched) {
       try { sessionStorage.setItem('mb.schedule', JSON.stringify({ ...JSON.parse(sessionStorage.getItem('mb.schedule') || '{}'), teamId: Number(sched.dataset.schedTeam) })); } catch { /* not remembered */ }
@@ -171,7 +192,7 @@ function bind(el) {
 // "Customise": show or hide each Home card and move it up or down (buttons, no dragging, so it works
 // on a phone). Reset only changes the dialog; nothing is saved until Save.
 async function customise(el, available) {
-  let cards = arrange(available, state.me.homeLayout);
+  let cards = arrange(available, state.me.homeLayout || { hidden: hiddenByDefault(available) });
   const row = (c) => html`<li class="cust-row" data-id="${c.id}">
       <label class="cust-main"><input type="checkbox" class="switch" ${c.hidden ? '' : 'checked'} aria-label="Show ${CARD_NAMES[c.id]}"><b>${CARD_NAMES[c.id]}</b></label>
       <button type="button" class="icon-btn cust-move" data-move="-1" aria-label="Move ${CARD_NAMES[c.id]} up">${icon('up')}</button>
@@ -190,7 +211,7 @@ async function customise(el, available) {
     onOpen: (d) => {
       draw(d);
       d.addEventListener('click', (e) => {
-        if (e.target.closest('[data-reset]')) { cards = available.map((id) => ({ id, hidden: false })); draw(d); return; }
+        if (e.target.closest('[data-reset]')) { cards = available.map((id) => ({ id, hidden: hiddenByDefault(available).includes(id) })); draw(d); return; }
         const mv = e.target.closest('[data-move]');
         if (!mv || mv.disabled) return;
         cards = read(d);

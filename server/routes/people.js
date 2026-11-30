@@ -9,6 +9,7 @@ import { updateFields, tx } from '../db.js';
 import { closeStreams } from '../live.js';
 import { syncLeaderAccessFor } from './teams.js';
 import { bad, notFound, forbidden, int, str, required, oneOf, isDate, audit, HttpError, NOT_LINKED } from '../http.js';
+import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 import { csvRecords, toCsv } from '../csv.js';
 import { eligibleCampuses } from '../eligibility.js';
 import { ledPositionsClause, seesTeamDetail } from '../team-scope.js';
@@ -457,6 +458,7 @@ export default function peopleRoutes(db, { uploadDir }) {
 
   // ---------------------------------------------------------------- photos
   r.post('/people/:id/photo', requireRole('staff'), express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '6mb' }), (req, res) => {
+    if (publicDemoOn()) return res.status(403).json({ error: NOT_IN_DEMO }); // the demo takes no files, whatever the address looked like
     const p = visiblePerson(req, req.params.id);
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw bad('Send a JPEG, PNG or WebP image.');
     const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[req.get('content-type')];

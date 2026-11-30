@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { stripeConfigured } from '../stripe.js';
+import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 import { courseLabels } from '../classes.js';
 import { outsideNote } from '../serving-rules.js';
 import { WIDGETS, STYLES, ICONS, MAX_LINKS, DEFAULT_APP, isHex, isAppImage, isDay, linkableTab, upgradeHome } from '../../public/js/app-widgets.js';
@@ -118,6 +119,7 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
 
   // Pictures for home screen widgets. Everyone sees the app, so these are public (/uploads/app/).
   r.post('/app/images', requireAppEditor, express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '8mb' }), (req, res) => {
+    if (publicDemoOn()) return res.status(403).json({ error: NOT_IN_DEMO }); // the demo takes no files, whatever the address looked like
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw bad('Send a JPEG, PNG or WebP image.');
     // The file itself must be the picture type it claims to be.
     const b = req.body;
@@ -159,6 +161,7 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
       today: appToday(db),
       hub_url: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
       giving: stripeConfigured(),
+      ...(publicDemoOn() ? { demo: true } : {}),
       user: req.user ? { name: req.user.name, role: req.user.role, linked: Boolean(req.user.personId), person_id: req.user.personId ?? null, campus_id: personCampus(req), photo: req.user.photo, theme: req.user.theme } : null,
     });
   });

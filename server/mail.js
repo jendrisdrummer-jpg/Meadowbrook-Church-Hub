@@ -9,10 +9,11 @@ import tls from 'node:tls';
 import crypto from 'node:crypto';
 import { isOffline } from './offline.js';
 import { devLoginAllowed } from './devlogin.js';
+import { publicDemoOn } from './demo-profile.js';
 
 export const outbox = [];
 export const mailConfigured = () => Boolean(process.env.MB_SMTP_USER && process.env.MB_SMTP_PASS);
-export const canSendMail = () => mailConfigured() || devLoginAllowed() || process.env.NODE_TEST_CONTEXT !== undefined;
+export const canSendMail = () => !publicDemoOn() && (mailConfigured() || devLoginAllowed() || process.env.NODE_TEST_CONTEXT !== undefined);
 
 // Header-safe text: no line breaks, non-ASCII encoded (RFC 2047).
 const header = (s) => {
@@ -95,10 +96,10 @@ function smtpSend({ host, port, user, pass }, from, to, data) {
 
 export async function sendMail({ to, subject, text, html }) {
   to = addr(to);
-  if (!mailConfigured() || isOffline()) {
+  if (!mailConfigured() || isOffline() || publicDemoOn()) { // the demo never sends mail
     outbox.push({ to, subject, text, html, at: new Date().toISOString() });
     if (outbox.length > 50) outbox.shift();
-    if (!process.env.NODE_TEST_CONTEXT) console.log(`[email not set up] To ${to}: ${subject}\n${text}`);
+    if (!process.env.NODE_TEST_CONTEXT) console.log(publicDemoOn() ? '[demo] email suppressed' : `[email not set up] To ${to}: ${subject}\n${text}`); // the demo logs no recipient or text
     return;
   }
   const user = process.env.MB_SMTP_USER.trim();

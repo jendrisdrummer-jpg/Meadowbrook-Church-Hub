@@ -10,6 +10,7 @@ import { requireRole, canCampus, rank } from '../auth.js';
 import { tx } from '../db.js';
 import { groupLabels, lower } from '../group-label.js';
 import { bad, notFound, forbidden, int, str, required, audit } from '../http.js';
+import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 import { pushOnly } from '../notify.js';
 import { streams, send, hooks, closeStreams } from '../live.js';
 import { dailyConfigured } from '../daily.js';
@@ -355,6 +356,7 @@ export default function chatRoutes(db, { uploadDir }) {
   // ---------------------------------------------------------------- photos and files
   // The page uploads each file first (photos shrunk in the browser), then sends the message.
   r.post('/chats/:id/files', requireRole('volunteer'), express.raw({ type: () => true, limit: '25mb' }), (req, res) => {
+    if (publicDemoOn()) return res.status(403).json({ error: NOT_IN_DEMO }); // the demo takes no files, whatever the address looked like
     const { c } = chat(req, req.params.id);
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw bad('That file is empty.');
     let name;
