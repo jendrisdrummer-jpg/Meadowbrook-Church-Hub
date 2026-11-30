@@ -307,12 +307,14 @@ async function main() {
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website/pages`);
-          await page.waitForSelector('[data-starter], table.list');
-          if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('table.list tbody tr'); }
-          const rows = await page.locator('table.list tbody tr').count();
+          await page.waitForSelector('[data-starter], .pg-item');
+          if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('.pg-item'); }
+          const rows = await page.locator('.pg-item[data-kind=page]').count();
           if (rows < 10) problems.push(`the Website page lists ${rows} pages after creating the starter pages (want 10 or more)`);
           await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-pages.png`), fullPage: true });
-          await page.click('[data-edit]');
+          // "Page settings" lives in each row's … menu (a pop-up on a laptop, a sheet on a phone).
+          await page.click('.pg-item[data-kind=page] [data-more]');
+          await page.click('[role=menuitem][data-act=settings]');
           await page.waitForSelector('dialog[open] input[name=title]');
           await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-details.png`) });
           await page.click('dialog[open] [data-close]');
@@ -328,12 +330,75 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/website (pages and preview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-preview-home.png` });
         }
+        // The Pages screen (R2): the tree, search, the large preview, moving by keyboard and menu, folders, and the phone sheet.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website/pages`);
+          await page.waitForSelector('.pg-item[data-kind=page]');
+          await page.waitForTimeout(400);
+          const vis = (sel) => page.locator(sel).first().isVisible();
+          if (size === 'desktop') {
+            if (!(await vis('[data-prev] iframe'))) problems.push('the large preview is missing on a laptop');
+            const sandbox = await page.getAttribute('[data-prev] iframe', 'sandbox');
+            if (sandbox !== '') problems.push(`the preview frame sandbox is "${sandbox}" (want empty)`);
+            const first = await page.locator('.pg-item[data-kind=page][data-index]:not([data-index="-1"]) [data-grip]').first();
+            const li = first.locator('xpath=ancestor::li[@data-row][1]');
+            const ref = await li.getAttribute('data-ref');
+            const order = () => page.locator('.pg-ul > .pg-item').evaluateAll((els) => els.map((e) => e.dataset.ref));
+            const was = await order();
+            await first.focus();
+            await page.keyboard.press('ArrowDown');
+            await page.waitForTimeout(200);
+            const now = await order();
+            if (was.indexOf(ref) === now.indexOf(ref)) problems.push('the handle’s down arrow did not move the page');
+            if (!/moved to position/.test(await page.locator('[data-live]').textContent())) problems.push('a move is not announced in the live region');
+            if (await page.evaluate((r) => document.activeElement?.closest('[data-row]')?.dataset.ref !== r, ref)) problems.push('focus was lost after a move');
+            await page.reload();
+            await page.waitForSelector('.pg-item[data-kind=page]');
+            if ((await order()).indexOf(ref) !== now.indexOf(ref)) problems.push('the new order was not saved');
+            // The … menu: Move up puts it back; Escape closes it and returns focus.
+            await page.locator(`[data-ref="${ref}"] [data-more]`).first().click();
+            await page.keyboard.press('Escape');
+            if (await page.locator('.pg-menu').count()) problems.push('Escape did not close the … menu');
+            await page.locator(`[data-ref="${ref}"] [data-more]`).first().click();
+            await page.click('.pg-menu [data-act=up]');
+            await page.waitForTimeout(300);
+            if ((await order()).indexOf(ref) !== was.indexOf(ref)) problems.push('Move up in the … menu did not put the page back');
+            // A folder, then search.
+            await page.click('[data-add-folder]');
+            await page.fill('dialog[open] input[name=label]', 'Smoke folder');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForSelector('.pg-folder');
+            await page.fill('[data-q]', 'zzzz-nothing');
+            if (!(await page.locator('.pg-none').count())) problems.push('searching for nothing shows no kind message');
+            await page.fill('[data-q]', 'kids');
+            if ((await page.locator('.pg-item[data-kind=page]').count()) < 1) problems.push('search for "kids" found nothing');
+            await page.fill('[data-q]', '');
+            // Clean up so the run can be repeated.
+            await page.locator('.pg-folder > .pg-row [data-more]').click();
+            await page.click('.pg-menu [data-act=del]');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForTimeout(300);
+            await page.mouse.move(0, 0);
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-pages-tree.png') });
+          } else {
+            if (await vis('[data-prev]')) problems.push('the large preview shows on a phone');
+            await page.locator('.pg-item[data-kind=page] [data-select]').nth(1).click();
+            await page.waitForSelector('dialog.sheet[open]');
+            if (await page.locator('dialog.sheet [data-act=edit]').count()) problems.push('Edit is offered on a phone');
+            if (!(await page.locator('dialog.sheet [data-act=preview]').count())) problems.push('Preview is not offered in the phone sheet');
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-pages-sheet.png') });
+            await page.keyboard.press('Escape');
+          }
+          results.push({ area: 'hub', page: '/website/pages (tree, move, search)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'hub-admin-phone-website-pages-sheet.png' : 'hub-admin-desktop-website-pages-tree.png' });
+        }
         // The page editor (W3): pick, change, add, undo, move by keyboard, switch to phone, and check it saved.
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website/pages`);
-          await page.waitForSelector('table.list tbody tr');
-          const homeEdit = await page.getAttribute('table.list tbody tr:first-child a[href^="#/website/edit/"]', 'href');
+          await page.waitForSelector('.pg-item[data-kind=page]');
+          const homeEdit = `#/website/edit/${await page.getAttribute('.pg-item[data-kind=page]', 'data-id')}`;
           await page.goto(`${base}/${homeEdit}`);
           if (size === 'phone') {
             await page.waitForSelector('text=Please use a laptop or tablet to edit');
