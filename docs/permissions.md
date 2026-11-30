@@ -185,6 +185,9 @@ what can be *seen*; who may *schedule* is still `canSchedule` and the `schedule_
 | `GET /services/:id/candidates` | 403 for a team they neither lead nor may schedule |
 | `GET /schedule` | Only their teams; `team_id` of another team is 403; `led_team_ids` lists theirs |
 | `GET /dashboard`, `GET /attention` | Needs, counts and away dates for their teams' members only |
+| `GET /dashboard/glance` | People and Sundays cards only (campus-scoped); no Grow, Groups, Outreach, Online or Giving (unless the account holds that area’s flag, for example Finance for Giving) |
+
+**Home “Your church at a glance”** (`GET /dashboard/glance`, `server/glance.js`): any signed-in account may ask, but each card is built only if the account passes that page’s own guard, with its campus scoping, and is otherwise missing from the answer. People and Sundays: leader+ (`campusFilter`). Grow: Courses for staff and admins, Course managers (campus-scoped, `staffManages`) and named course managers for their courses; Bible studies for staff, admins and the Bible studies coordinator. Life groups: `canRunGroups` with the groups page’s own scope (`runnerGroupScope`; church-wide groups only for the small groups team). Outreach: staff, form responses only for forms the account manages (`manages`), connect cards and events by campus. Online: staff. Giving: the Finance flag, even for admins, church-wide like the Giving page. A `campus_id` the account can’t see is 403; a campus picked in the sidebar only narrows. Tested in `test/glance.test.js`.
 
 Home's attention counts (`attention()` in `dashboard.js`) are limited to the person's campuses and, for a leader who isn't staff, to the teams they lead. Connect cards and app sign-ups use the same filters as their pages (leader+, campus-scoped). New form responses are counted for staff only, and only on forms they manage (`manages()` in `forms.js`: church-wide forms need an account with no campus limit). Volunteers get zeros.
 

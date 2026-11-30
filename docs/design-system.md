@@ -244,3 +244,12 @@ four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size 
 How-to text lives in `public/js/help-content.js` (one list, hub and app wording, a minimum role per
 section). Sections are `details.card.help-sec` with a numbered `.help-steps` list of 3 to 7 steps.
 Name buttons exactly as they appear on screen; when a button is renamed, update the guide.
+
+## Summary cards (Home “at a glance”, `.g-*`)
+
+Calm, not bulky: cards use the Hub's own card padding (20px) and heading font (Fraunces, 1.125rem). The header icon is a
+bare 16px icon in `--muted`; quick actions are a bare icon over a short label (no circles, 44px tall, two lines of
+room), with a verb for adding (“Add a person”, no “+ ”). Never show a big 0: show the next real fact or one plain
+sentence, and draw a sparkline only with two or more non-zero points. Donut colours are accent, sage
+(`--good-fill`), `--text-2` and `--line-2` (four at most); amber means “needs attention” and is never a category colour.
+A number and its chart must count the same thing, or the chart says what it counts in a caption. The grid is a wrapping flex row (`flex: 1 1 290px` per card) so a short last row stretches to fill the width.

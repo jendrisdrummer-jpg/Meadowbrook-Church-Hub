@@ -1,6 +1,6 @@
 // Settings → Backups: is everything set up, the copies, "Back up now", and how to restore.
-import { get, post, del, html, mount, icon, toast, fail, confirm, fmtDate } from '../lib.js';
-import { hashQuery } from '../app.js';
+import { get, post, del, html, mount, icon, toast, fail, confirm, fmtDate, notInDemo } from '../lib.js';
+import { hashQuery, state } from '../app.js';
 
 const size = (n) => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 const when = (utc) => {
@@ -9,6 +9,7 @@ const when = (utc) => {
 };
 
 export async function backups(panel) {
+  if (state.me.demo) return mount(panel, notInDemo('Backups', 'Backups and the Google Drive copy are for a real church’s data. Everything in this demo is made up and starts fresh every night.'));
   const d = await get('/backups');
   const q = hashQuery();
   if (q.get('drive') === 'connected') { toast('Google Drive is connected. Backups will go there.'); history.replaceState(null, '', '#/settings/backups'); }
