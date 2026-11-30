@@ -436,7 +436,7 @@ async function main() {
             if (!/Hello from my phone/.test(await page.locator('.set-row').first().textContent())) problems.push('the phone text edit did not survive a reload');
             await page.click('[data-act=close]');
             await page.waitForFunction(() => location.hash === '#/website/pages', null, { timeout: 4000 }).catch(() => problems.push(`Close on the phone went to ${page.url()}`));
-            if (await page.locator('.site-ed').count()) problems.push('the Edit text screen is still showing after Close');
+            await page.waitForSelector('.site-ed', { state: 'detached', timeout: 3000 }).catch(() => problems.push('the Edit text screen is still showing after Close'));
           } else {
             await page.waitForSelector('.site-ed .se-bar');
             const fr = page.frameLocator('[data-frame]');
