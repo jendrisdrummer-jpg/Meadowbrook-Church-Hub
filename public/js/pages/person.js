@@ -42,10 +42,11 @@ export default async function person(el, id) {
     if (!row) teamRows.push({ ...t, positions: t.position ? [t.position] : [] });
     else { if (t.position && !row.positions.includes(t.position)) row.positions.push(t.position); row.is_leader ||= t.is_leader; }
   }
+  // Teams whose serving rule the viewer may set (same per-team check as before; the server enforces it too).
+  const ruleTeams = teamRows.filter((t) => t.can_set_rule);
   const teamRow = (t, hidden) => html`<div class="person-team ${hidden ? 'team-extra hidden' : ''}">
     <div class="row person-team-main"><a class="person-team-name" href="#/teams/${t.id}"><span class="dot" style="background:${t.color}"></span><span>${t.name}${t.positions.length ? html` <span class="muted">· ${t.positions.join(', ')}</span>` : ''}</span></a>
-      ${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}
-      ${t.can_set_rule && !t.rule?.restrictive ? html`<button type="button" class="btn small ghost" data-rule="${t.id}" aria-label="Set a serving rule for ${displayName(p)} with ${t.name}">Set a serving rule</button>` : ''}</div>
+      ${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}</div>
     ${t.rule?.restrictive ? html`<div class="rule-line small" data-rule-line="${t.id}"><span>${ruleText(t.rule)}</span>
       ${t.rule.note ? html`<span class="muted">“${t.rule.note}”</span>` : ''}
       ${setBy(t.rule) ? html`<span class="muted">${setBy(t.rule)}</span>` : ''}
@@ -97,7 +98,7 @@ export default async function person(el, id) {
       </div>
 
       <div class="stack">
-        <div class="card"><div class="card-head"><h2>Teams and serving</h2>${staff ? html`<button class="btn small" data-serves>${icon('edit')} Edit</button>` : ''}</div>
+        <div class="card"><div class="card-head"><h2>Teams and serving</h2>${ruleTeams.length ? html`<button class="btn small" data-rules aria-haspopup="dialog">Serving rules</button>` : ''}${staff ? html`<button class="btn small" data-serves>${icon('edit')} Edit</button>` : ''}</div>
           ${teamRows.length ? html`<div data-team-list>${teamRows.map((t, i) => teamRow(t, i >= TEAMS_SHOWN))}</div>
             ${teamRows.length > TEAMS_SHOWN ? html`<button type="button" class="btn small ghost" data-teams-all aria-expanded="false" style="margin-top:6px">Show all ${teamRows.length} teams</button>` : ''}` : html`<p class="muted">Not on a team.</p>`}
           <h3 style="margin-top:12px">Scheduled to serve</h3>
@@ -146,6 +147,25 @@ export default async function person(el, id) {
       if (await editRule({ personId: p.id, team: t, rule: t.rule, who: p.nickname || p.first_name })) reload();
     });
   }
+
+  // One header button instead of a button per team: a short list of the teams they may set, each with its rule.
+  el.querySelector('[data-rules]')?.addEventListener('click', async (e) => {
+    const opener = e.currentTarget;
+    for (;;) {
+      const teamId = await dialog({
+        title: `Serving rules for ${p.nickname || p.first_name}`, submit: null, cancel: 'Close',
+        body: html`<p class="muted small" style="margin-top:0">Choose a team to set or change when ${p.nickname || p.first_name} is suggested for it.</p>
+          <ul class="rule-pick">${ruleTeams.map((t) => html`<li><span class="dot" style="background:${t.color}"></span>
+            <span class="rule-pick-name">${t.name}<span class="small ${t.rule?.restrictive ? '' : 'muted'}">${ruleText(t.rule)}</span></span>
+            <button type="button" class="btn small" data-pick="${t.id}" aria-label="${t.rule?.restrictive ? 'Change' : 'Set'} the serving rule for ${t.name}">${t.rule?.restrictive ? 'Change' : 'Set'}</button></li>`)}</ul>`,
+        onOpen: (d, close) => { d.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => close(Number(b.dataset.pick)); }); },
+      });
+      if (!teamId) break;
+      const t = ruleTeams.find((x) => x.id === teamId);
+      if (await editRule({ personId: p.id, team: t, rule: t.rule, who: p.nickname || p.first_name })) return reload();
+    }
+    opener.focus();
+  });
 
   el.querySelector('[data-serves]')?.addEventListener('click', async () => {
     const camps = visibleCampuses();

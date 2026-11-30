@@ -720,6 +720,21 @@ async function main() {
             if (await page.getAttribute('[data-teams-all]', 'aria-expanded') !== 'true') problems.push('Show all did not set aria-expanded');
             if ((await page.evaluate(() => [...document.querySelectorAll('.person-team')].filter((r) => r.offsetParent).length)) !== info.rows) problems.push('Show all did not reveal every team');
           }
+          // No per-team Set buttons: only the rule line's Change (one rule is set) plus one Serving rules button in the header.
+          const perRow = await page.locator('[data-team-list] [data-rule]').count();
+          if (perRow !== 1) problems.push(`Expected one Change button in the team list (the team with a rule), saw ${perRow}`);
+          if (await page.locator('[data-team-list]').getByText('Set a serving rule').count()) problems.push('Teams with no rule still show a Set a serving rule button');
+          if (await page.locator('[data-rules]').count() !== 1) problems.push('The Serving rules header button is missing');
+          else {
+            await page.click('[data-rules]');
+            await page.waitForSelector('dialog[open] .rule-pick li', { timeout: 3000 }).catch(() => problems.push('Serving rules did not open a list of teams'));
+            const listed = await page.locator('dialog[open] .rule-pick li').count();
+            if (listed !== info.rows) problems.push(`Serving rules listed ${listed} teams, expected ${info.rows}`);
+            await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-rules-sheet.png`) });
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 2000 }).catch(() => problems.push('The Serving rules list did not close'));
+            if (!(await page.evaluate(() => document.activeElement?.matches('[data-rules]')))) problems.push('Focus did not return to the Serving rules button');
+          }
           if (size === 'phone' && info.over > 2) problems.push(`The person page scrolls sideways by ${info.over}px on a phone`);
           await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-teams.png`), fullPage: true });
           results.push({ area: 'hub', page: '/people/:id (Teams and serving, grouped by team)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-person-teams.png` });
