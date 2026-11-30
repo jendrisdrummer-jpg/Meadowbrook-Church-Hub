@@ -37,13 +37,16 @@ export function richHelp(hint) {
   return html`<span class="muted small">${hint.slice(0, cut + 1)}</span><details class="se-more small muted"><summary>Bold, lists and links</summary>${hint.slice(cut + 2)}</details>`;
 }
 
+// One sentence for a refused address, in the panel's link fields and the link box on the page.
+export const LINK_ERR = 'That link won’t work. Use a page on this site, like /kids, or a full web address starting with https://. Email and phone links work too.';
+
 function field({ kind, label, hint, values, value, f, pages }) {
   const help = hint ? (kind.k === 'rich' ? richHelp(hint) : html`<span class="muted small">${hint}</span>`) : '';
   if (kind.k === 'text') return html`<label class="field">${label}<input type="text" data-f="${f}" maxlength="${kind.max}" value="${value ?? ''}" autocomplete="off">${help}</label>`;
   if (kind.k === 'rich') return html`<label class="field">${label}<textarea data-f="${f}" rows="9" spellcheck="true">${richToText(value)}</textarea>${help}</label>`;
   if (kind.k === 'link') {
     return html`<label class="field">${label}<input type="text" data-f="${f}" data-link list="se-pages" value="${value ?? ''}" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url">
-      <span class="se-err small" data-err hidden>That address can’t be used. Use a page on this site (like /kids), a web address starting with https://, mailto:, tel:, or #a-section.</span>${help}</label>`;
+      <span class="se-err small" data-err hidden>${LINK_ERR}</span>${help}</label>`;
   }
   if (kind.k === 'enum') return html`<label class="field">${label}<select data-f="${f}">${options(choices(values || Object.fromEntries(kind.values.map((v) => [v, v]))), value)}</select>${help}</label>`;
   if (kind.k === 'bool') return html`<label class="check"><input type="checkbox" data-f="${f}" ${value ? raw('checked') : ''}> <span>${label}</span></label>`;

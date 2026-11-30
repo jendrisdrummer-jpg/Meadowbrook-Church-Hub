@@ -7,7 +7,8 @@
 // reminders, no pastoral notes: the only free text is a short coordinator-only note.
 import { Router } from 'express';
 import { requireRole, requireStudies, requireAllCampuses, canStudies, canCampus, campusFilter, rank } from '../auth.js';
-import { tx } from '../db.js';
+import { tx, getSetting, setSetting } from '../db.js';
+import { hooks } from '../live.js';
 import { HttpError, bad, notFound, forbidden, int, str, required, oneOf, isDate, audit, localNow } from '../http.js';
 import { notifyStudyRequest } from '../notify.js';
 import { csvRecords, toCsv } from '../csv.js';
@@ -18,8 +19,11 @@ const FORMATS = ['one_on_one', 'small_group', 'either'];
 export const CLOSE_REASONS = { found_another_way: 'Found another way to study', no_longer_interested: 'No longer interested', not_reachable: 'Couldn’t reach them', duplicate: 'Duplicate request', other: 'Other' };
 const NOTE_MAX = 280;
 const RHYTHM_MAX = 120;
+const LESSON_MAX = 120;
+const SESSION_BACK_DAYS = 60; // how far back a session can be logged
 const IMPORT_MAX_ROWS = 2000;
 const REQUESTS_PER_HOUR = 5;
+const CHAT_POSTS_PER_HOUR = 10; // session posts per account; past it the session still saves, just unposted
 const SEARCHES = 120; // name searches per account per 10 minutes
 const SEARCH_WINDOW = 10 * 60e3;
 const isStaff = (user) => rank(user.role) >= rank('staff');
@@ -450,6 +454,235 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
     res.status(201).json(made);
   });
 
+  // ---------------------------------------------------------------- session logging
+  // One row per meeting. A teacher with an account logs for their own studies; a coordinator or staff member
+  // can log for any study they reach, including one whose teacher has no account. Weeks run Sunday to Saturday,
+  // as everywhere else in the Hub, and "last week" (the latest complete week) is the headline number.
+  const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const sundayOf = (d) => addDays(d, -new Date(`${d}T12:00:00Z`).getUTCDay());
+  const oneLine = (v, max) => str(String(v ?? '').replace(/\s+/g, ' '), max);
+  const SESSION_SELECT = `SELECT x.*, s.campus_id, s.status study_status,
+      t.first_name t_first, t.last_name t_last, t.nickname t_nick, bp.first_name b_first, bp.last_name b_last, bp.nickname b_nick
+    FROM study_sessions x JOIN studies s ON s.id = x.study_id LEFT JOIN people t ON t.id = x.logged_for
+    LEFT JOIN users bu ON bu.id = x.logged_by LEFT JOIN people bp ON bp.id = bu.person_id`;
+  const canEditSession = (req, x) => (canStudies(req.user) && canCampus(req.user, x.campus_id)) || (x.logged_by === req.user.id && teaches(req, x.study_id));
+  const sessionShape = (req, x) => ({
+    id: x.id, study_id: x.study_id, held_on: x.held_on, material_title: x.material_title, lesson: x.lesson, note: x.note,
+    students: JSON.parse(x.students || '[]'), // [{ id, name }]
+    teacher: x.logged_for ? { id: x.logged_for, name: nameOf({ first_name: x.t_first, last_name: x.t_last, nickname: x.t_nick }) } : null,
+    logged_by: x.b_first ? nameOf({ first_name: x.b_first, last_name: x.b_last, nickname: x.b_nick }) : 'A coordinator',
+    can_edit: canEditSession(req, x),
+  });
+  const getSession = (id) => {
+    const x = db.prepare(`${SESSION_SELECT} WHERE x.id = ?`).get(int(id, 'Session'));
+    if (!x) throw notFound('Session');
+    return x;
+  };
+
+  // Who sees sessions: coordinators and staff, those of studies at their campuses; a teacher, only their own studies'.
+  r.get('/studies/sessions', requireRole('volunteer'), (req, res) => {
+    const where = [];
+    const args = [];
+    if (canStudies(req.user)) {
+      const sc = scope(req);
+      where.push(...sc.where); args.push(...sc.args);
+    } else {
+      where.push("EXISTS (SELECT 1 FROM study_people sp WHERE sp.study_id = x.study_id AND sp.person_id = ? AND sp.role = 'teacher' AND sp.removed_at IS NULL)");
+      args.push(req.user.personId ?? -1);
+    }
+    if (req.query.study) { where.push('x.study_id = ?'); args.push(int(req.query.study, 'Study')); }
+    const limit = Math.min(Math.max(int(req.query.limit, 'Limit') ?? 30, 1), 100);
+    const rows = db.prepare(`${SESSION_SELECT} WHERE ${where.join(' AND ')} ORDER BY x.held_on DESC, x.id DESC LIMIT ?`).all(...args, limit);
+    res.json(rows.map((x) => sessionShape(req, x)));
+  });
+
+  // The numbers: last week (the headline), this week so far, twelve complete weeks for the trend, active
+  // studies, and the teachers with an active study who haven't logged anything in three weeks.
+  r.get('/studies/sessions/summary', requireStudies, (req, res) => {
+    const { where, args } = scope(req);
+    const w = where.join(' AND ');
+    const t = today();
+    const thisWeek = sundayOf(t);
+    const lastWeek = addDays(thisWeek, -7);
+    const first = addDays(thisWeek, -84);
+    const perDay = new Map(db.prepare(`SELECT x.held_on d, COUNT(*) n FROM study_sessions x JOIN studies s ON s.id = x.study_id
+      WHERE x.held_on >= ? AND x.held_on <= ? AND ${w} GROUP BY x.held_on`).all(first, t, ...args).map((x) => [x.d, x.n]));
+    const between = (from, to) => [...perDay].reduce((n, [d, c]) => (d >= from && d <= to ? n + c : n), 0);
+    const weeks = Array.from({ length: 12 }, (_, i) => { const start = addDays(first, i * 7); return { week: start, count: between(start, addDays(start, 6)) }; });
+    // Quiet teachers: nothing logged on any of their active studies since three weeks ago (new studies get that long to start).
+    const since = addDays(t, -21);
+    const mineStudies = "SELECT sp2.study_id FROM study_people sp2 JOIN studies s2 ON s2.id = sp2.study_id WHERE sp2.person_id = p.id AND sp2.role = 'teacher' AND sp2.removed_at IS NULL AND s2.status = 'active'";
+    const cf3 = campusFilter(req.user, 's3.campus_id');
+    const quiet = db.prepare(`SELECT p.id, p.first_name, p.last_name, p.nickname,
+        EXISTS (SELECT 1 FROM users u WHERE u.person_id = p.id AND u.active = 1) has_account,
+        (SELECT MAX(x.held_on) FROM study_sessions x JOIN studies s3 ON s3.id = x.study_id WHERE ${cf3.sql} AND x.study_id IN (SELECT study_id FROM study_people WHERE person_id = p.id AND role = 'teacher' AND removed_at IS NULL)) last_on
+      FROM study_people sp JOIN studies s ON s.id = sp.study_id JOIN people p ON p.id = sp.person_id
+      WHERE sp.role = 'teacher' AND sp.removed_at IS NULL AND s.status = 'active' AND s.started_on <= ? AND p.archived = 0 AND ${w}
+        AND NOT EXISTS (SELECT 1 FROM study_sessions x WHERE x.held_on >= ? AND x.study_id IN (${mineStudies}))
+      GROUP BY p.id ORDER BY last_on IS NOT NULL, last_on, p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE LIMIT 50`).all(...cf3.args, since, ...args, since);
+    res.json({
+      today: t,
+      last_week: { start: lastWeek, end: addDays(thisWeek, -1), count: between(lastWeek, addDays(thisWeek, -1)) },
+      this_week: { start: thisWeek, count: between(thisWeek, t) },
+      weeks,
+      active_studies: db.prepare(`SELECT COUNT(*) n FROM studies s WHERE s.status = 'active' AND ${w}`).get(...args).n,
+      quiet_teachers: quiet.map((q) => ({ id: q.id, name: nameOf(q), has_account: Boolean(q.has_account), last_session_on: q.last_on || null })),
+      quiet_days: 21,
+    });
+  });
+
+  // Where a logged session is posted. Church-wide, one chat, picked from the team and group chats the person can open.
+  // Only the coordinator (the Bible studies switch, any role, any campus reach) or an admin who covers every campus
+  // may change it. Staff without the switch can open the page and read it, no more. When someone with a campus limit
+  // saves it, their reach is kept (study_chat_campuses) and only sessions of those campuses are ever posted.
+  const canChangeChat = (u) => Boolean(u.studies) || (rank(u.role) >= rank('admin') && !u.campusIds);
+  const chatSetting = (req) => {
+    const id = getSetting(db, 'study_chat_id', null);
+    const chats = hooks.studyChats?.(req) ?? [];
+    const open = Boolean(id) && chats.some((c) => c.id === id);
+    return { post_to_chat: getSetting(db, 'study_chat_post', true) !== false, chat_id: id, chat_name: open ? hooks.studyChatName?.(id) || '' : '', chats, open };
+  };
+  const settingShape = (req, can) => { const { open, ...s } = chatSetting(req); return { ...s, can_change: can }; };
+  r.get('/studies/settings', requireStudies, (req, res) => {
+    res.json(settingShape(req, canChangeChat(req.user)));
+  });
+  r.put('/studies/settings', requireStudies, (req, res) => {
+    if (!canChangeChat(req.user)) throw new HttpError(403, 'Only your Bible studies coordinator or an admin who covers every campus can change this.');
+    const b = req.body || {};
+    if (b.post_to_chat !== undefined && typeof b.post_to_chat !== 'boolean') throw bad('Say whether to post to the chat.');
+    const now = chatSetting(req);
+    const post = b.post_to_chat ?? now.post_to_chat;
+    let chatId = now.chat_id;
+    if (b.chat_id !== undefined) {
+      chatId = int(b.chat_id, 'Chat');
+      if (chatId != null && chatId !== now.chat_id && !now.chats.some((c) => c.id === chatId)) throw bad('Choose one of your team or group chats.');
+    }
+    if (post && chatId == null) throw bad('Choose which chat to post in first, or turn posting off.');
+    // Turning posting on for a chat you can't open would speak into a room you can't see: pick one you can.
+    if (post && !now.post_to_chat && !now.chats.some((c) => c.id === chatId)) throw bad('Posting goes to a chat you can’t open. Choose one of your own team or group chats first.');
+    setSetting(db, 'study_chat_post', post);
+    setSetting(db, 'study_chat_id', chatId);
+    setSetting(db, 'study_chat_campuses', req.user.campusIds ?? null);
+    audit(db, req, 'study.settings', { post_to_chat: post, chat_id: chatId });
+    res.json(settingShape(req, true));
+  });
+
+  // "Sarah met with John: Foundations, Lesson 3, Who is God". Names, the material and the lesson only:
+  // never a note, a phone number or an email. The page escapes it when it draws the chat.
+  function chatLine(teacher, students, material, lesson) {
+    const names = students.map((n) => oneLine(n, 80));
+    const who = names.length > 6 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || 'their student';
+    const clean = String(lesson ?? '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim(); // no links in a church-wide post
+    const what = [material, clean].filter(Boolean).join(', ');
+    return `${oneLine(teacher, 120)} met with ${who}${what ? `: ${what}` : '.'}`;
+  }
+  // Best effort: a chat that has gone away must never stop a session being saved.
+  function postSession(req, s, teacher, students, material, lesson) {
+    if (getSetting(db, 'study_chat_post', true) === false) return false;
+    // Only the campuses the person who chose the chat covers: a campus-limited setter can't pull other campuses' names in.
+    const reach = getSetting(db, 'study_chat_campuses', null);
+    if (reach && s.campus_id != null && !reach.includes(Number(s.campus_id))) return false;
+    if (reach && s.campus_id == null) return false;
+    // The log was audited just before this, so it counts itself.
+    const recent = db.prepare("SELECT COUNT(*) n FROM audit_log WHERE user_id = ? AND action = 'study.session_log' AND at > datetime('now', '-1 hour')").get(req.user.id).n;
+    if (recent > CHAT_POSTS_PER_HOUR) return false;
+    const chatId = getSetting(db, 'study_chat_id', null);
+    if (!chatId || !hooks.studyPosted) return false;
+    try { return hooks.studyPosted(chatId, chatLine(teacher.name, students, material, lesson), req.user.personId === teacher.id ? req.user.id : null); } catch { return false; }
+  }
+
+  // The date: today by default, never in the future, and no more than 60 days back.
+  function cleanHeldOn(v, fallback) {
+    const on = v === undefined || v === null || v === '' ? fallback : v;
+    if (!isDate(on)) throw bad('Use a date like 2026-03-12.');
+    if (on > today()) throw bad('That date is in the future. Choose today or an earlier day.');
+    if (on < addDays(today(), -SESSION_BACK_DAYS)) throw bad(`Sessions can be logged up to ${SESSION_BACK_DAYS} days back. Please ask the office about older ones.`);
+    return on;
+  }
+  function cleanSessionText(b, old = {}) {
+    const lesson = b.lesson !== undefined ? oneLine(b.lesson, 1000) : old.lesson ?? '';
+    if (lesson.length > LESSON_MAX) throw bad(`Keep the lesson to ${LESSON_MAX} characters or fewer, for example “Lesson 3, Who is God”.`);
+    const note = b.note !== undefined ? str(b.note, 5000) : old.note ?? '';
+    if (note.length > NOTE_MAX) throw bad(`Keep the note to ${NOTE_MAX} characters or fewer.`);
+    return { lesson, note };
+  }
+  // Who took part: the study's current students by default; anyone listed must be one of them.
+  function cleanStudents(b, s, old) {
+    const current = db.prepare(`SELECT p.id, p.first_name, p.last_name, p.nickname FROM study_people sp JOIN people p ON p.id = sp.person_id
+      WHERE sp.study_id = ? AND sp.role = 'student' AND sp.removed_at IS NULL ORDER BY p.first_name, p.last_name`).all(s.id).map((p) => ({ id: p.id, name: nameOf(p) }));
+    if (b.student_ids === undefined) return old ? JSON.parse(old.students) : current;
+    if (!Array.isArray(b.student_ids)) throw bad('Choose who took part.');
+    const ids = [...new Set(b.student_ids.map((x) => int(x, 'Student')))].filter(Boolean);
+    const kept = old ? JSON.parse(old.students) : [];
+    const picked = ids.map((id) => current.find((p) => p.id === id) || kept.find((p) => p.id === id));
+    if (!ids.length) throw bad('Choose at least one student.');
+    if (picked.some((p) => !p)) throw bad('You can only list the study’s students.');
+    return picked;
+  }
+
+  r.post('/studies/:id/sessions', requireRole('volunteer'), (req, res) => {
+    const s = getStudy(req.params.id);
+    const manager = manages(req, s);
+    const teacherHere = teaches(req, s.id);
+    if (!manager && !teacherHere) throw forbidden();
+    const b = req.body || {};
+    // Whose session it is: a teacher logs their own; a coordinator names the teacher (or it is the only one).
+    const teachers = db.prepare(`SELECT p.id, p.first_name, p.last_name, p.nickname FROM study_people sp JOIN people p ON p.id = sp.person_id
+      WHERE sp.study_id = ? AND sp.role = 'teacher' AND sp.removed_at IS NULL ORDER BY p.first_name`).all(s.id).map((p) => ({ id: p.id, name: nameOf(p) }));
+    const asked = int(b.teacher_id, 'Teacher');
+    let teacher;
+    if (asked != null) {
+      teacher = teachers.find((t) => t.id === asked);
+      if (!teacher) throw bad('That person doesn’t teach this study.');
+      if (!manager && asked !== req.user.personId) throw forbidden();
+    } else teacher = teachers.find((t) => t.id === req.user.personId) || (teachers.length === 1 ? teachers[0] : null);
+    if (!teacher) throw bad('Choose which teacher this session was for.');
+    const held_on = cleanHeldOn(b.held_on, today());
+    const { lesson, note } = cleanSessionText(b);
+    const students = cleanStudents(b, s, null);
+    if (!students.length) throw bad('This study has no students to log a session for.');
+    if (db.prepare('SELECT 1 FROM study_sessions WHERE study_id = ? AND held_on = ?').get(s.id, held_on)) throw new HttpError(409, 'A session is already logged for that day. Open it to make a change.');
+    const m = s.material_id ? db.prepare('SELECT id, title FROM study_materials WHERE id = ?').get(s.material_id) : null;
+    const id = Number(db.prepare('INSERT INTO study_sessions (study_id, held_on, material_id, material_title, lesson, note, students, logged_for, logged_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(s.id, held_on, m?.id ?? null, m?.title ?? '', lesson, note, JSON.stringify(students), teacher.id, req.user.id).lastInsertRowid);
+    audit(db, req, 'study.session_log', { id, study_id: s.id, held_on, teacher_id: teacher.id, on_behalf: teacher.id !== req.user.personId });
+    const posted = postSession(req, s, teacher, students.map((p) => p.name), m?.title ?? '', lesson);
+    res.status(201).json({ id, posted });
+  });
+
+  r.patch('/studies/sessions/:id', requireRole('volunteer'), (req, res) => {
+    const x = getSession(req.params.id);
+    if (!canEditSession(req, x)) throw forbidden();
+    const b = req.body || {};
+    const patch = {};
+    if (b.held_on !== undefined && b.held_on !== x.held_on) {
+      patch.held_on = cleanHeldOn(b.held_on, x.held_on);
+      if (db.prepare('SELECT 1 FROM study_sessions WHERE study_id = ? AND held_on = ? AND id != ?').get(x.study_id, patch.held_on, x.id)) throw new HttpError(409, 'A session is already logged for that day.');
+    }
+    Object.assign(patch, cleanSessionText(b, x));
+    if (b.student_ids !== undefined) patch.students = JSON.stringify(cleanStudents(b, getStudy(x.study_id), x));
+    if (b.teacher_id !== undefined && int(b.teacher_id, 'Teacher') !== x.logged_for) {
+      if (!manages(req, getStudy(x.study_id))) throw forbidden();
+      const tid = int(b.teacher_id, 'Teacher');
+      if (!db.prepare("SELECT 1 FROM study_people WHERE study_id = ? AND person_id = ? AND role = 'teacher' AND removed_at IS NULL").get(x.study_id, tid)) throw bad('That person doesn’t teach this study.');
+      patch.logged_for = tid;
+    }
+    for (const k of Object.keys(patch)) if (patch[k] === x[k]) delete patch[k];
+    const keys = Object.keys(patch);
+    if (keys.length) db.prepare(`UPDATE study_sessions SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...keys.map((k) => patch[k]), x.id);
+    // Field names only: the note's words stay out of the log. The chat post is not edited.
+    audit(db, req, 'study.session_update', { id: x.id, study_id: x.study_id, fields: keys });
+    res.json({ ok: true });
+  });
+
+  r.delete('/studies/sessions/:id', requireRole('volunteer'), (req, res) => {
+    const x = getSession(req.params.id);
+    if (!canEditSession(req, x)) throw forbidden();
+    db.prepare('DELETE FROM study_sessions WHERE id = ?').run(x.id);
+    audit(db, req, 'study.session_delete', { id: x.id, study_id: x.study_id, held_on: x.held_on });
+    res.json({ ok: true });
+  });
+
   // ---------------------------------------------------------------- one study
   // Coordinators and staff see everything; a teacher sees their own study without the coordinator
   // note, and a student's phone and email only if that student agreed to share them.
@@ -566,6 +799,7 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
   r.delete('/studies/:id', requireRole('admin'), (req, res) => {
     const s = getManaged(req, req.params.id);
     if (db.prepare('SELECT 1 FROM study_completions WHERE study_id = ?').get(s.id)) throw new HttpError(409, 'Someone has finished this study, so it stays on record. Mark it finished instead.');
+    if (db.prepare('SELECT 1 FROM study_sessions WHERE study_id = ?').get(s.id)) throw new HttpError(409, 'Sessions have been logged for this study, so it stays on record. Mark it finished instead.');
     // A request this study came from goes back in the queue (or closes as a duplicate if they asked again).
     for (const q of db.prepare('SELECT id, person_id FROM study_requests WHERE study_id = ?').all(s.id)) {
       const again = db.prepare("SELECT 1 FROM study_requests WHERE person_id = ? AND status = 'waiting'").get(q.person_id);

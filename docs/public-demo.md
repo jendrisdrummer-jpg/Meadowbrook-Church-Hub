@@ -7,9 +7,11 @@ disk or its keys. Turned on by one setting, `MB_PUBLIC_DEMO=1`; with it unset no
 
 ## What visitors see
 
-- The sign-in page offers **Explore as: Pastor (admin), Staff, Team leader, Volunteer**, and
+- The sign-in page offers **Explore as: Admin, Staff, Team leader, Volunteer**, and
   **Try the member app**. One click, no password.
-- A bar on every page: "Demo: all names and data are made up. Changes reset every night."
+- A bar on every page: "Demo: all names and data are made up. Changes reset every night." Once signed in it also says
+  "You’re exploring as Staff" and has a **Switch role** button: a short list (Admin, Staff, Team leader, Volunteer, Member app)
+  that signs out and straight back in as the one chosen, so there's no trip back to the sign-in page.
 - Two campuses (North and South), about 24 families (adults, plus children for check-in), teams,
   services from six weeks ago to six weeks ahead, life groups (Serve, Growth, Social), a course,
   Bible studies, songs, events, forms and a media library of placeholders. No pictures.
@@ -28,7 +30,7 @@ Do this in your own Render account. You never type a secret anywhere.
 3. Fill in the form:
    - **Name:** something like `church-hub-demo`. The link will be `https://church-hub-demo.onrender.com`.
    - **Region:** any (nearest to your friends).
-   - **Branch:** `milestone-1`.
+   - **Branch:** `main`.
    - **Language / Runtime:** **Docker**. Leave **Dockerfile Path** as `./Dockerfile` (the same one the live Hub uses).
    - **Instance Type:** **Free**.
 4. Open **Environment Variables** and add exactly these two (names and values as shown):
@@ -44,11 +46,11 @@ Do this in your own Render account. You never type a secret anywhere.
    from the live Hub.
 5. Open **Advanced** and check:
    - **Health Check Path:** `/healthz`.
-   - **Auto-Deploy:** **Yes** (it redeploys whenever `milestone-1` changes).
+   - **Auto-Deploy:** **After CI Checks Pass** (it redeploys whenever `main` changes and its checks are green).
    - **Disks:** none. Do not add one. The demo keeps its database in the server's temporary
      folder on purpose, so every restart is a fresh church.
 6. Click **Create Web Service**. The first build takes a few minutes. When the log says
-   `Public demo on http://localhost:…` the link is ready. Open it and click **Pastor (admin)**.
+   `Public demo on http://localhost:…` the link is ready. Open it and click **Admin**.
 
 Good to know: a free service goes to sleep after about 15 minutes with no visitors and takes about
 a minute to wake up on the next visit (it starts a fresh church each time it wakes, which is fine).
@@ -60,11 +62,12 @@ Open the service's **Logs**. The demo stops with a plain message naming the sett
 (for example `GOOGLE_CLIENT_ID is set (Google sign-in)`). Remove that variable from the demo
 service's **Environment** tab (never from the live Hub's) and let it redeploy. Values are never printed.
 
-### Follow `main` later
+### Show unreleased work
 
-When the demo should show what the live Hub runs instead of `milestone-1`: open the demo service,
-**Settings**, **Build & Deploy**, **Branch**, **Edit**, choose `main`, **Save**, then **Manual Deploy**,
-**Deploy latest commit**. Switch back the same way. This changes only the demo service.
+The demo follows `main`, so it shows what the live Hub runs. To let friends see work that isn't released yet,
+open the demo service, **Settings**, **Build & Deploy**, **Branch**, **Edit**, choose `milestone-1`, **Save**,
+then **Manual Deploy**, **Deploy latest commit**. Switch back to `main` the same way when you're done. This
+changes only the demo service.
 
 ## How it keeps itself apart (for developers)
 
@@ -86,6 +89,9 @@ When the demo should show what the live Hub runs instead of `milestone-1`: open 
   "Not available in the demo." (`blockedInDemo` in `server/demo-profile.js`; paths are lower-cased and
   trailing slashes dropped first, because Express ignores both). Each of the five file-writing handlers
   also refuses on its own in demo mode, so a path trick can't reopen uploads. Imports are capped at 30 an hour.
+- **Switch role.** `public/js/demo-banner.js` (added to the pages only in demo mode) asks `/api/me` and `/auth/options`; if the
+  visitor is one of the four accounts it adds the **Switch role** button. A choice calls the existing `POST /auth/logout`, then
+  `POST /auth/demo` with the fixed key (the member app choice is Volunteer, landing on `/app/`). No new route.
 - **Sign-in.** `POST /auth/demo` (exists only in demo mode) takes `{ who }` as one of four fixed keys,
   never an email, is rate limited, needs `x-mb: 1`, and puts the account's role, switches and campuses back
   as seeded before signing in. The four accounts can't be deleted or edited through the Hub in demo mode.

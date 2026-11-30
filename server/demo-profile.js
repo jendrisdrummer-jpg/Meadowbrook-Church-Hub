@@ -15,7 +15,7 @@ export const DEMO_CHURCH = 'Grace Community Church';
 // The four one-click accounts: the only accounts /auth/demo can ever sign into.
 // key: what the button sends; email: the pre-made account; role: what it is kept at.
 export const DEMO_ACCOUNTS = {
-  pastor: { email: `pastor@${DEMO_DOMAIN}`, role: 'admin', label: 'Pastor', note: 'admin' },
+  pastor: { email: `pastor@${DEMO_DOMAIN}`, role: 'admin', label: 'Admin', note: '' },
   staff: { email: `staff@${DEMO_DOMAIN}`, role: 'staff', label: 'Staff', note: '', studies: 1 }, // the Bible studies coordinator switch
   leader: { email: `leader@${DEMO_DOMAIN}`, role: 'leader', label: 'Team leader', note: '' },
   volunteer: { email: `volunteer@${DEMO_DOMAIN}`, role: 'volunteer', label: 'Volunteer', note: '' },

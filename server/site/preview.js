@@ -20,7 +20,7 @@ function document(title, body, ribbon, edit = false, embed = false) {
     return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${title}</title><link rel="stylesheet" href="/site/site.css"><link rel="stylesheet" href="/site/edit.css"></head>
-<body class="editing"><main id="main">${raw(body)}</main><script src="/js/site/edit.js"></script></body></html>`.toString();
+<body class="editing"><main id="main">${raw(body)}</main><script src="/js/site/edit-rich.js"></script><script src="/js/site/edit.js"></script></body></html>`.toString();
   }
   // ?embed=1: the Website Overview's small pictures of the page. Same page, no ribbon or skip link, never clickable there.
   if (embed) {
