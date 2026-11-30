@@ -108,11 +108,17 @@ tx(db, () => {
   needs[north].push([prod[0], 1], [prod[1], 1], [prod[2], 1]);
   needs[south].push([prod[0], 1], [prod[1], 1]);
 
-  // A small group at North (its chat is made too); the demo volunteer is a member.
-  const grp = ins('groups', { name: 'Tuesday Bible Study', description: 'Romans, Tuesdays at 7 pm', campus_id: north });
-  ins('chats', { kind: 'smallgroup', group_id: grp, name: 'Tuesday Bible Study' });
-  adults.filter((p) => p.campus === north).slice(0, 5).forEach((p, i) => ins('group_members', { group_id: grp, person_id: p.id, is_leader: i === 0 ? 1 : 0 }));
-  db.prepare('INSERT OR IGNORE INTO group_members (group_id, person_id) VALUES (?, ?)').run(grp, volunteer.id);
+  // Small groups (made-up): the church's three kinds, a description that mentions the devotion, and one group of each
+  // kind at North (each gets its chat). The demo volunteer is in the first.
+  setSetting(db, 'group_types', ['Serve', 'Growth', 'Social']);
+  setSetting(db, 'group_intro', 'Groups are for connecting with others in smaller groups, doing life together. Serve groups look for ways to serve our community, Growth groups are book clubs and Bible studies, and Social groups simply enjoy things together, like disc golf, paintball or craft night. Every group includes a devotion to keep it spiritual.');
+  const northAdults = adults.filter((p) => p.campus === north);
+  [['Tuesday Bible Study', 'Romans, Tuesdays at 7 pm', 'Growth', 0], ['Neighborhood Serve Crew', 'Yard help and meals for neighbors, one Saturday a month', 'Serve', 5], ['Disc Golf Friends', 'Nine holes and a short devotion, every other Friday', 'Social', 10]].forEach(([name, description, group_type, from], n) => {
+    const grp = ins('groups', { name, description, campus_id: north, group_type });
+    ins('chats', { kind: 'smallgroup', group_id: grp, name });
+    northAdults.slice(from, from + 5).forEach((p, i) => ins('group_members', { group_id: grp, person_id: p.id, is_leader: i === 0 ? 1 : 0 }));
+    if (n === 0) db.prepare('INSERT OR IGNORE INTO group_members (group_id, person_id) VALUES (?, ?)').run(grp, volunteer.id);
+  });
 
   // Repeating services, starting six Sundays ago.
   const firstSunday = daysFrom(-new Date().getDay() - 42);
@@ -223,6 +229,52 @@ tx(db, () => {
   });
   ins('form_responses', { form_id: formId, name: 'Taylor Sample', email: 'taylor@example.com', phone: '555-0142', answers: JSON.stringify({ area: ['Kids', 'Welcome team'], days: 'Sundays', about: 'I help with a youth group at my old church.' }) });
   ins('form_responses', { form_id: formId, name: 'Jordan Example', answers: JSON.stringify({ area: ['Music'] }), status: 'done', done_at: new Date().toISOString().replace('T', ' ').slice(0, 19) });
+
+  // One course (made-up; the code calls them classes): Life Group Training, sessions in person with a recorded make-up for each week missed,
+  // a video and a short final quiz. Dates are relative to today so some sessions are always past and some upcoming.
+  {
+    const QA = [['What is the first thing a group leader should do each week?', ['Pray for the group', 'Start without a plan', 'Talk the whole time']],
+      ['Who can you ask when you are not sure what to do?', ['Your coach or pastor', 'No one', 'Wait and hope']],
+      ['How long should one person talk in a small group?', ['Only a little, so everyone shares', 'The whole time', 'Not at all']]];
+    const quiz = (n) => JSON.stringify(Array.from({ length: n }, (_v, i) => ({ id: `q${i + 1}`, text: QA[i % 3][0], choices: QA[i % 3][1], correct: [0] })));
+    const clsId = ins('classes', { title: 'Life Group Training', description: 'A few weeks together to get ready to lead a life group. If you miss a week, watch that week’s recording and take the short test.', campus_id: north });
+    const day = (n) => iso(daysFrom(n));
+    const mk = (row) => ins('class_steps', { class_id: clsId, ...row });
+    const w1 = mk({ sort: 0, kind: 'session', title: 'Week 1: Welcome and vision', starts_on: day(-14), makeup_video_id: 'aqz-KE-bpKQ', makeup_video_sec: 600, makeup_video_title: 'Week 1 recording', makeup_questions: quiz(3) });
+    const w2 = mk({ sort: 1, kind: 'session', title: 'Week 2: Leading a conversation', starts_on: day(-7), makeup_video_id: 'aqz-KE-bpKQ', makeup_video_sec: 600, makeup_video_title: 'Week 2 recording', makeup_questions: quiz(3) });
+    const w3 = mk({ sort: 2, kind: 'session', title: 'Week 3: Caring for people', starts_on: day(7), makeup_video_id: 'aqz-KE-bpKQ', makeup_video_sec: 600, makeup_video_title: 'Week 3 recording', makeup_questions: quiz(3) });
+    mk({ sort: 3, kind: 'session', title: 'Week 4: Praying together', starts_on: day(14), makeup_video_id: 'aqz-KE-bpKQ', makeup_video_sec: 600, makeup_video_title: 'Week 4 recording', makeup_questions: quiz(3) });
+    const vid = mk({ sort: 4, kind: 'video', title: 'Watch: Keeping your group safe', video_id: 'aqz-KE-bpKQ', video_sec: 600, video_title: 'Keeping your group safe' });
+    const fin = mk({ sort: 5, kind: 'quiz', title: 'Final check', body: 'A few questions to finish. You need 80%, and you can try again.', questions: quiz(3) });
+    const north2 = people.filter((p) => p.adult && p.campus === north);
+    const learners = [volunteer, ...north2.filter((p) => p.id !== volunteer.id && p.id !== pastor.id).slice(0, 7)];
+    const now = new Date().toISOString();
+    learners.forEach((p, i) => {
+      const enr = ins('class_enrolments', { class_id: clsId, person_id: p.id, enrolled_by: 1 });
+      const prog = (step, row) => ins('class_progress', { enrolment_id: enr, step_id: step, ...row });
+      if (p === volunteer) { prog(w1, { state: 'started', method: 'absent', makeup_notified_at: now }); prog(w2, { state: 'done', method: 'attended', done_at: now }); return; }
+      // One person missed Week 1 and finished the make-up (recording watched, test passed); another is still to do theirs.
+      const madeUp = { state: 'done', method: 'makeup', watched: 1, max_sec: 600, duration_sec: 600, passed: 1, score: 100, attempts: 1, makeup_notified_at: now, done_at: now };
+      prog(w1, i % 4 === 3 ? (i === 3 ? madeUp : { state: 'started', method: 'absent', makeup_notified_at: now }) : { state: 'done', method: 'attended', done_at: now });
+      if (i % 5 !== 4) prog(w2, { state: 'done', method: 'attended', done_at: now });
+      if (i < 3) prog(vid, { state: 'done', method: 'watched', watched: 1, max_sec: 600, duration_sec: 600, done_at: now });
+      if (i < 2) prog(fin, { state: 'done', method: 'passed', passed: 1, score: 100, attempts: 1, done_at: now });
+      if (i === 5) prog(fin, { state: 'started', score: 67, attempts: 2 });
+    });
+    // A group leader who can take attendance for this course only (a manager sees no other course).
+    const lead = north2.find((p) => !learners.includes(p) && p.id !== pastor.id);
+    if (lead) {
+      db.prepare("UPDATE people SET email = 'grouplead@meadowbrook.church' WHERE id = ?").run(lead.id);
+      const uid = ins('users', { email: 'grouplead@meadowbrook.church', role: 'volunteer', person_id: lead.id });
+      db.prepare('INSERT INTO class_managers (class_id, user_id) VALUES (?, ?)').run(clsId, uid);
+    }
+    // A "Course managers" account (the switch): makes and runs courses at North, and nothing else in the Hub.
+    const lead2 = north2.find((p) => !learners.includes(p) && p.id !== pastor.id && p !== lead);
+    if (lead2) {
+      db.prepare("UPDATE people SET email = 'coursemgr@meadowbrook.church' WHERE id = ?").run(lead2.id);
+      ins('users', { email: 'coursemgr@meadowbrook.church', role: 'volunteer', person_id: lead2.id, courses: 1, campus_ids: JSON.stringify([north]) });
+    }
+  }
 
   // A few away dates.
   for (const p of adults.slice(0, 5)) ins('blockouts', { person_id: p.id, start_date: iso(daysFrom(2)), end_date: iso(daysFrom(9)), reason: pick(['Vacation', 'Work trip', 'Family visit']) });

@@ -33,26 +33,9 @@ export const put = (url, body) => api('PUT', url, body);
 export const del = (url, body) => api('DELETE', url, body);
 
 // ---------------------------------------------------------------- safe HTML
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
-
-class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
-export const raw = (s) => new Raw(s);
-
-// Tagged template: interpolations are escaped unless wrapped in raw() or produced by html``.
-export function html(strings, ...values) {
-  let out = strings[0];
-  values.forEach((v, i) => {
-    out += render(v) + strings[i + 1];
-  });
-  return new Raw(out);
-}
-function render(v) {
-  if (v instanceof Raw) return v.s;
-  if (Array.isArray(v)) return v.map(render).join('');
-  if (v === false || v == null) return '';
-  return esc(v);
-}
+// The escaping core lives in escape.js (shared with the website renderer on the server).
+import { esc, raw, html, render } from './escape.js';
+export { esc, raw, html };
 
 export function mount(el, content) {
   el.innerHTML = render(content);
@@ -95,12 +78,14 @@ const PATHS = {
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   gift: '<rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8c-1.5-4-6-4-6-1.5S10 8 12 8zM12 8c1.5-4 6-4 6-1.5S14 8 12 8z"/>',
+  cap: '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
   book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
   map: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.5"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
   alert: '<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/>',
@@ -122,8 +107,14 @@ const PATHS = {
   file: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/>',
   smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
   reply: '<path d="M10 8 5 12l5 4"/><path d="M5 12h9a5 5 0 0 1 5 5v1"/>',
   video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  sprout: '<path d="M7 20h10M12 20v-9"/><path d="M12 11C12 7 9 5 5 5c0 4 2 6 7 6zM12 13c0-3 2-5 6-5 0 4-2 6-6 6"/>',
+  megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
   tasks: '<path d="m4 6 1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>',
 };
 export function icon(name, cls = 'ic') {
@@ -133,6 +124,10 @@ export function icon(name, cls = 'ic') {
 // ---------------------------------------------------------------- people helpers
 // Households are called families in the interface; stored names like "Diaz Household" read "Diaz family".
 export const familyName = (n) => String(n || '').replace(/\s+household$/i, ' family');
+// What this church calls small groups (set in Settings → Church). `s` is the settings (hub) or the
+// app config (member app); the defaults are plain "Small group(s)". lowerLabel is for mid-sentence.
+export const groupLabels = (s = {}) => ({ one: s.group_label || 'Small group', many: s.group_label_plural || 'Small groups' });
+export const lowerLabel = (t) => (/^[A-Z][a-z\s]*$/.test(t) ? t.toLowerCase() : t);
 export const displayName = (p) => `${p.nickname || p.first_name || ''} ${p.last_name || ''}`.trim();
 export function avatar(p, cls = '') {
   const initials = `${(p.nickname || p.first_name || '?')[0]}${(p.last_name || '')[0] || ''}`.toUpperCase();
@@ -324,7 +319,8 @@ export function debounce(fn, ms = 250) {
 }
 
 // Search-as-you-type person picker. Resolves to the chosen person or undefined.
-export function pickPerson(title = 'Choose a person', { filter } = {}) {
+// `endpoint` swaps the search URL (the giving pages use /finance/people, which a Finance-only account can reach).
+export function pickPerson(title = 'Choose a person', { filter, endpoint = '/people' } = {}) {
   let chosen;
   return dialog({
     title,
@@ -335,7 +331,12 @@ export function pickPerson(title = 'Choose a person', { filter } = {}) {
       let rows = [];
       const run = debounce(async (q) => {
         if (q.trim().length < 2) return;
-        rows = (await get(`/people?q=${encodeURIComponent(q)}&limit=25`)).rows.filter((p) => !filter || filter(p));
+        try {
+          rows = (await get(`${endpoint}?q=${encodeURIComponent(q)}&limit=25`)).rows.filter((p) => !filter || filter(p));
+        } catch (err) {
+          rows = [];
+          return mount(list, html`<div class="muted small">${err.message || 'Couldn’t search just now.'}</div>`);
+        }
         mount(list, rows.length ? rows.map((p, i) => html`<button type="button" data-i="${i}">${avatar(p)}<span>${displayName(p)}<br><small class="muted">${p.email || p.phone || familyName(p.household_name)}</small></span></button>`) : html`<div class="muted small">No one found.</div>`);
       });
       $('[data-q]', d).addEventListener('input', (e) => run(e.target.value));
@@ -482,6 +483,7 @@ export function toastAction(msg, label, action, ms = 6000) {
   t.append(b);
   box.append(t);
   setTimeout(() => t.remove(), ms);
+  return t; // so a caller can close it early
 }
 
 // Button groups drawn as segmented controls or tab bars (.seg, .tabs) show the chosen one with a

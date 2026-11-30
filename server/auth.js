@@ -84,8 +84,12 @@ function toUser(row) {
     finance: Boolean(row.finance),
     attendance: Boolean(row.attendance),
     studies: Boolean(row.studies),
+    lifeGroups: Boolean(row.life_groups),
+    courses: Boolean(row.courses),
     announce: Boolean(row.announce) || row.role === 'admin',
     appEditor: Boolean(row.app_editor) || row.role === 'admin',
+    // Admins who cover every campus always can; a campus-limited admin needs the switch like anyone else (owner decision, 29 Nov 2026).
+    siteEditor: Boolean(row.site_editor) || (row.role === 'admin' && !row.campus_ids),
     homeLayout: parseLayout(row.home_layout),
   };
 }
@@ -123,6 +127,16 @@ export function requireAppEditor(req, res, next) {
   next();
 }
 
+// Editing the church website (the Website page and, in later steps, its pages and publishing): admins who
+// cover every campus always, plus any active account (a campus-limited admin included) an admin gave the
+// "Edit the website" switch, whatever its role.
+export const canEditSite = (user) => Boolean(user) && Boolean(user.siteEditor);
+export function requireSiteEditor(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
+  if (!canEditSite(req.user)) return res.status(403).json({ error: 'You don’t have access to that.' });
+  next();
+}
+
 // Taking attendance (roll call, families, new guests, headcounts): leaders and above as before,
 // plus any account an admin gave the Attendance switch. The switch is for volunteer-level accounts
 // and opens nothing else: every other route keeps its own guard. canCheckin (kids' check-in) is a
@@ -142,6 +156,28 @@ export const canStudies = (user) => Boolean(user) && (rank(user.role) >= rank('s
 export function requireStudies(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
   if (!canStudies(req.user)) return res.status(403).json({ error: 'You don’t have access to that.' });
+  next();
+}
+// Small groups team: the switch (users.life_groups) lets a volunteer-level account run small groups at
+// its campuses: see all groups, create, edit, archive, set leaders, manage rosters and see members' phone
+// and email. It opens nothing else (no teams, People, notes or health data) and never grants leader
+// access. A switch-only account must have a campus list when the church has more than one campus (the
+// account dialog requires one); with no list on a multi-campus church it fails closed rather than meaning
+// "all". Staff and admins already run groups by role (see groups.js for the campus rules).
+export function canRunGroups(db, user) {
+  if (!user) return false;
+  if (rank(user.role) >= rank('staff')) return true;
+  if (!user.lifeGroups) return false;
+  return Boolean(user.campusIds) || db.prepare('SELECT COUNT(*) n FROM campuses').get().n <= 1;
+}
+// Courses (code name: classes): staff and admins, plus any account an admin gave the Course managers
+// switch (users.courses), whatever its role. Unlike Bible studies the switch is campus-scoped, like
+// attendance: it reaches courses at the account's campuses, and church-wide courses only when the
+// account has no campus limit (the same rule as staff). The routes apply that with staffManages.
+export const canCourses = (user) => Boolean(user) && (rank(user.role) >= rank('staff') || Boolean(user.courses));
+export function requireCourses(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
+  if (!canCourses(req.user)) return res.status(403).json({ error: 'You don’t have access to that.' });
   next();
 }
 // Is this campus one the account may take attendance at? Leaders: as canCampus. A switch-only
@@ -176,14 +212,15 @@ export function requireAllCampuses(req, res, next) {
 export function accountInReach(user, t) {
   if (!user.campusIds) return true;
   if (t.id === user.id || t.role === 'admin') return false;
-  // Finance, Announcements, Edit the app and Bible studies are church-wide, so accounts holding them are for unrestricted admins.
-  if (t.finance || t.announce || t.app_editor || t.studies) return false;
+  // Finance, Announcements, Edit the app, Edit the website and Bible studies are church-wide, so accounts holding them are for unrestricted admins.
+  if (t.finance || t.announce || t.app_editor || t.site_editor || t.studies) return false;
   // Volunteers: unlinked, or linked to someone at their campuses or with no campus yet (as canCampus treats
   // unassigned people); giving them more access still needs campus_ids inside the admin's campuses.
   // A volunteer's own campus list, if set (e.g. staff who stepped down), must also sit inside theirs.
   if (t.role === 'volunteer') {
     const own = typeof t.campus_ids === 'string' ? JSON.parse(t.campus_ids) : t.campus_ids;
     if (Array.isArray(own) && !own.every((c) => user.campusIds.includes(Number(c)))) return false;
+    if (t.courses && !Array.isArray(own)) return false; // a course manager with no campus list reaches every campus's courses
     return t.person_id == null || t.person_campus_id == null || user.campusIds.includes(Number(t.person_campus_id));
   }
   const ids = typeof t.campus_ids === 'string' ? JSON.parse(t.campus_ids) : t.campus_ids;

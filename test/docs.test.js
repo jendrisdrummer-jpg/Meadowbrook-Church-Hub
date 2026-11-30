@@ -24,6 +24,8 @@ const TEAM = {
   'mobile-engineer': 'sonnet',
   'training-writer': 'sonnet',
   'database-engineer': 'sonnet',
+  'website-designer': 'sonnet',
+  'art-director': 'opus',
 };
 const TOOLS = new Set(['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebSearch', 'WebFetch', 'NotebookEdit', 'TodoWrite']);
 // Agents that must never change files.
@@ -40,7 +42,7 @@ function frontmatter(file) {
   return { fields, body: m[2] };
 }
 
-test('agent team: thirteen agents with valid settings', () => {
+test('agent team: fifteen agents with valid settings', () => {
   const files = fs.readdirSync(agentsDir).filter((f) => f.endsWith('.md'));
   assert.deepEqual(files.map((f) => f.replace(/\.md$/, '')).sort(), Object.keys(TEAM).sort());
   for (const f of files) {

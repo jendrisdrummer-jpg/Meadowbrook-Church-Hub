@@ -1,14 +1,16 @@
-// Small groups (Bible study, home groups…). A separate model from serving teams: a group never
-// grants leader access and never appears in scheduling. Staff manage groups at their campuses
-// (church-wide groups: only staff with no campus limit); a group's own leaders manage its roster.
-// Members and leaders see names and photos; only staff also see email and phone. Each group has
+// Small groups (Bible study, home groups…), which a church may call something else (see group-label.js).
+// A separate model from serving teams: a group never grants leader access and never appears in
+// scheduling. Staff, and accounts with the small groups team switch (users.life_groups), manage groups
+// at their campuses (church-wide groups: only those with no campus limit); a group's own leaders manage
+// its roster. Members and leaders see names and photos; only staff and the team also see email and phone. Each group has
 // a chat that follows its roster and is private to its members, staff included (see chat.js).
 import { Router } from 'express';
-import { requireRole, canCampus, campusFilter, rank } from '../auth.js';
+import { requireRole, canCampus, campusFilter, canRunGroups, rank } from '../auth.js';
 import { updateFields, tx } from '../db.js';
 import { HttpError, notFound, forbidden, bad, int, str, required, audit } from '../http.js';
 import { send } from '../live.js';
 import { ADULT_SQL, isAdult } from '../eligibility.js';
+import { groupLabels, groupTypes } from '../group-label.js';
 
 // A leader who isn't staff may add this many people per rolling day.
 const LEADER_ADDS_PER_DAY = 30;
@@ -25,16 +27,31 @@ export function finderLimit(userId, now = Date.now()) {
 
 export default function groupRoutes(db) {
   const r = Router();
-  const isStaff = (req) => rank(req.user.role) >= rank('staff');
+  // "Staff" in this file means anyone who runs groups: staff and admins by role, or an account with the
+  // small groups team switch (which fails closed without a campus list on a multi-campus church).
+  const isStaff = (req) => canRunGroups(db, req.user);
+  const requireTeam = (req, _res, next) => { if (!isStaff(req)) return next(forbidden()); next(); };
+  const label = () => groupLabels(db);
+  // A type must be one of the church's current types (matched without regard to capitals, stored as the church spells it);
+  // blank means no type. `keep` is the group's stored value, which stays acceptable after the church drops that type.
+  function typeOf(v, keep = '') {
+    const t = str(v, 100);
+    if (!t || t === keep) return t;
+    const hit = groupTypes(db).find((x) => x.toLowerCase() === t.toLowerCase());
+    if (!hit) throw bad(groupTypes(db).length ? 'That isn’t one of this church’s group types. Pick one from the list, or leave it blank.' : 'This church hasn’t set up group types yet. Leave the type blank.');
+    return hit;
+  }
 
-  // Staff powers over a group: staff at its campus; for a church-wide group (no campus), only staff
-  // with no campus limit. Campus-limited staff are ordinary members there.
-  const staffOf = (req, g) => isStaff(req) && (g.campus_id == null ? !req.user.campusIds : canCampus(req.user, g.campus_id));
+  // Staff powers over a group: staff at its campus; for a church-wide group (no campus), only those
+  // with no campus limit. Campus-limited accounts are ordinary members there.
+  // The small groups team manages church-wide groups whatever its campuses; campus-limited staff by role don't.
+  const wideOk = (req) => !req.user.campusIds || req.user.lifeGroups;
+  const staffOf = (req, g) => isStaff(req) && (g.campus_id == null ? wideOk(req) : canCampus(req.user, g.campus_id));
   // Loads a group and what this account may do with it, or refuses. Archived groups are only
   // for staff (to bring back); everyone else gets "not found".
   function open(req, id) {
     const g = db.prepare('SELECT * FROM groups WHERE id = ?').get(int(id, 'group'));
-    if (!g) throw notFound('Group');
+    if (!g) throw notFound(label().one);
     const staff = staffOf(req, g);
     const row = req.user.personId && db.prepare('SELECT is_leader FROM group_members WHERE group_id = ? AND person_id = ?').get(g.id, req.user.personId);
     if (g.archived && !staff) throw notFound('Group');
@@ -42,6 +59,9 @@ export default function groupRoutes(db) {
     return { g, staff, leader: Boolean(row?.is_leader), member: Boolean(row) };
   }
   const manager = (a) => a.staff || a.leader;
+  // The leader limits (3-letter finder, 60 searches an hour, 30 adds a day) apply to everyone but real staff,
+  // so an account that runs groups only through the small groups switch is held to them too.
+  const limited = (req, a) => !a.staff || rank(req.user.role) < rank('staff');
   const chatId = (gid) => db.prepare('SELECT id FROM chats WHERE group_id = ?').get(gid)?.id ?? null;
   const getGroup = (id) => db.prepare('SELECT * FROM groups WHERE id = ?').get(id);
   // Tell a person's open pages their chat list changed.
@@ -68,10 +88,10 @@ export default function groupRoutes(db) {
     const archived = req.query.archived === '1' && isStaff(req) ? 1 : 0;
     let rows;
     if (isStaff(req)) {
-      // Campus-limited staff don't manage church-wide groups, so those show only if they're in them.
+      // Campus-limited staff don't manage church-wide groups, so those show only if they're in them (the small groups team sees them all).
       const ids = req.user.campusIds;
-      const sql = ids ? `${ids.length ? `g.campus_id IN (${ids.map(() => '?').join(',')}) OR ` : ''}(g.campus_id IS NULL AND g.id IN (SELECT group_id FROM group_members WHERE person_id = ?))` : '1 = 1';
-      rows = db.prepare(`SELECT g.* FROM groups g WHERE g.archived = ? AND (${sql}) ORDER BY g.name LIMIT 500`).all(archived, ...(ids ? [...ids, req.user.personId ?? -1] : []));
+      const sql = ids ? `${ids.length ? `g.campus_id IN (${ids.map(() => '?').join(',')}) OR ` : ''}(g.campus_id IS NULL AND ${req.user.lifeGroups ? '1 = 1' : 'g.id IN (SELECT group_id FROM group_members WHERE person_id = ?)'})` : '1 = 1';
+      rows = db.prepare(`SELECT g.* FROM groups g WHERE g.archived = ? AND (${sql}) ORDER BY g.name LIMIT 500`).all(archived, ...(ids ? [...ids, ...(req.user.lifeGroups ? [] : [req.user.personId ?? -1])] : []));
     } else {
       rows = req.user.personId ? db.prepare(`SELECT g.* FROM groups g JOIN group_members gm ON gm.group_id = g.id
         WHERE gm.person_id = ? AND g.archived = 0 ORDER BY g.name LIMIT 100`).all(req.user.personId) : [];
@@ -81,26 +101,33 @@ export default function groupRoutes(db) {
 
   r.get('/groups/:id', requireRole('volunteer'), (req, res) => {
     const a = open(req, req.params.id);
-    const contact = a.staff ? ', p.email, p.phone' : '';
+    // Email and phone are for adults only: someone later marked as a child shows none.
+    const contact = a.staff ? `, p.campus_id AS person_campus, CASE WHEN ${ADULT_SQL} THEN p.email END AS email, CASE WHEN ${ADULT_SQL} THEN p.phone END AS phone` : '';
+    // The small groups team (staff by role excepted) sees contact details only for members at its own campuses
+    // (or with no campus); a member at another campus shows by name only, like a child.
+    const byRole = rank(req.user.role) >= rank('staff');
     res.json({
       ...summary(a.g, req),
       can_manage: manager(a),
       can_staff: a.staff,
       can_contact: a.staff,
+      can_finder_short: !limited(req, a),
       my_person_id: req.user.personId ?? null,
       roster: db.prepare(`SELECT gm.person_id, gm.is_leader, p.first_name, p.last_name, p.nickname, p.photo${contact}
         FROM group_members gm JOIN people p ON p.id = gm.person_id WHERE gm.group_id = ? AND p.archived = 0
-        ORDER BY gm.is_leader DESC, p.first_name, p.last_name LIMIT 500`).all(a.g.id),
+        ORDER BY gm.is_leader DESC, p.first_name, p.last_name LIMIT 500`).all(a.g.id)
+        .map(({ person_campus, ...m }) => (a.staff && !byRole && !canCampus(req.user, person_campus) ? { ...m, email: null, phone: null } : m)),
     });
   });
 
-  r.post('/groups', requireRole('staff'), (req, res) => {
+  r.post('/groups', requireRole('volunteer'), requireTeam, (req, res) => {
     const b = req.body || {};
     const campusId = int(b.campus_id);
-    if (!canCampus(req.user, campusId) || (campusId == null && req.user.campusIds)) throw forbidden();
-    const name = required(b.name, 'Group name').slice(0, 80);
+    if (!canCampus(req.user, campusId) || (campusId == null && !wideOk(req))) throw forbidden();
+    const name = required(b.name, `${label().one} name`).slice(0, 80);
+    const type = b.group_type === undefined ? '' : typeOf(b.group_type);
     const id = tx(db, () => {
-      const gid = Number(db.prepare('INSERT INTO groups (name, description, campus_id) VALUES (?, ?, ?)').run(name, str(b.description), campusId).lastInsertRowid);
+      const gid = Number(db.prepare('INSERT INTO groups (name, description, campus_id, group_type) VALUES (?, ?, ?, ?)').run(name, str(b.description), campusId, type).lastInsertRowid);
       db.prepare("INSERT INTO chats (kind, group_id, name, created_by) VALUES ('smallgroup', ?, ?, ?)").run(gid, name, req.user.id);
       return gid;
     });
@@ -108,22 +135,27 @@ export default function groupRoutes(db) {
     res.status(201).json(summary(getGroup(id), req));
   });
 
-  r.patch('/groups/:id', requireRole('staff'), (req, res) => {
+  r.patch('/groups/:id', requireRole('volunteer'), requireTeam, (req, res) => {
     const { g, staff } = open(req, req.params.id);
     if (!staff) throw forbidden();
     const b = { ...req.body };
-    if (b.name !== undefined) b.name = required(b.name, 'Group name').slice(0, 80);
+    if (b.name !== undefined) b.name = required(b.name, `${label().one} name`).slice(0, 80);
     if (b.description !== undefined) b.description = str(b.description);
+    if (b.group_type !== undefined) b.group_type = typeOf(b.group_type, g.group_type);
     if (b.campus_id !== undefined) {
       b.campus_id = int(b.campus_id);
-      if (!canCampus(req.user, b.campus_id) || (b.campus_id == null && req.user.campusIds)) throw forbidden();
+      if (!canCampus(req.user, b.campus_id) || (b.campus_id == null && !wideOk(req))) throw forbidden();
     }
     if (b.archived !== undefined) b.archived = b.archived ? 1 : 0;
     tx(db, () => {
-      updateFields(db, 'groups', g.id, b, ['name', 'description', 'campus_id', 'archived']);
+      updateFields(db, 'groups', g.id, b, ['name', 'description', 'campus_id', 'group_type', 'archived']);
       // The chat keeps a copy of the name, so task lists and call cards can show it.
       if (b.name !== undefined) db.prepare('UPDATE chats SET name = ? WHERE group_id = ?').run(b.name, g.id);
     });
+    // The type goes in the log only when it changed, so other changes are recorded just as before.
+    const typed = (t) => (b.group_type !== undefined && b.group_type !== g.group_type ? { group_type: t } : {});
+    const moved = b.name !== undefined && b.name !== g.name || b.campus_id !== undefined && b.campus_id !== g.campus_id || b.group_type !== undefined && b.group_type !== g.group_type;
+    if (moved) audit(db, req, 'group.update', { group_id: g.id, from: { name: g.name, campus_id: g.campus_id, ...typed(g.group_type) }, to: { name: b.name ?? g.name, campus_id: b.campus_id !== undefined ? b.campus_id : g.campus_id, ...typed(b.group_type ?? g.group_type) } });
     if (b.archived !== undefined && b.archived !== g.archived) audit(db, req, b.archived ? 'group.archive' : 'group.unarchive', { group_id: g.id, name: g.name });
     res.json(summary(getGroup(g.id), req));
   });
@@ -134,9 +166,9 @@ export default function groupRoutes(db) {
     const a = open(req, req.params.id);
     if (!manager(a)) throw forbidden();
     const q = String(req.query.q || '').trim().slice(0, 60);
-    if (q.length < (a.staff ? 2 : 3)) return res.json([]);
+    if (q.length < (limited(req, a) ? 3 : 2)) return res.json([]);
     // Group leaders who aren't staff can't page through the whole directory.
-    if (!a.staff && !finderLimit(req.user.id)) throw new HttpError(429, 'That’s a lot of searches. Please wait a little and try again.');
+    if (limited(req, a) && !finderLimit(req.user.id)) throw new HttpError(429, 'That’s a lot of searches. Please wait a little and try again.');
     const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
     // A campus group draws from its own campus (and people with no campus); church-wide groups from
     // whatever the viewer can see.
@@ -154,6 +186,9 @@ export default function groupRoutes(db) {
     const a = open(req, req.params.id);
     if (!manager(a)) throw forbidden();
     const personId = int(req.params.personId);
+    // Someone is in a group (and its chat) because another person added them: the small groups team can't
+    // add themselves. Admins, staff and a group's own leaders (already members) work as before.
+    if (personId === req.user.personId && rank(req.user.role) < rank('staff') && !a.member) throw new HttpError(403, 'Someone else needs to add you to a group. Ask another member of the team, or the church office.');
     const person = db.prepare('SELECT id, campus_id, household_role, grade, birthdate FROM people WHERE id = ? AND archived = 0').get(personId);
     const existing = db.prepare('SELECT is_leader FROM group_members WHERE group_id = ? AND person_id = ?').get(a.g.id, personId);
     if (!existing) {
@@ -161,13 +196,13 @@ export default function groupRoutes(db) {
       // a leader after their campus or household changes.
       const reachable = person && (a.g.campus_id == null ? canCampus(req.user, person.campus_id) : (person.campus_id == null || person.campus_id === a.g.campus_id));
       if (!reachable) throw notFound('Person');
-      if (!isAdult(person)) throw bad('Small groups are for adults for now. Children can’t be added.');
+      if (!isAdult(person)) throw bad(`${label().many} are for adults for now. Children can’t be added.`);
     }
     const wantsLeader = req.body?.is_leader === undefined ? undefined : (req.body.is_leader ? 1 : 0);
     // Leaders can't make leaders; the one thing they can change is stepping down themselves.
     const steppingDown = personId === req.user.personId && existing?.is_leader === 1 && wantsLeader === 0;
     if (wantsLeader !== undefined && wantsLeader !== (existing?.is_leader ?? 0) && !a.staff && !steppingDown) throw forbidden();
-    if (!existing && !a.staff) {
+    if (!existing && limited(req, a)) {
       const n = db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'group.member_add' AND user_id = ? AND at > datetime('now', '-1 day')").get(req.user.id).n;
       if (n >= LEADER_ADDS_PER_DAY) throw new HttpError(429, 'You’ve added a lot of people today. Please try again tomorrow, or ask the church office to help.');
     }

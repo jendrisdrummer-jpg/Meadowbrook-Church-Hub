@@ -39,23 +39,54 @@ const freePort = () => new Promise((resolve) => {
   const s = net.createServer().listen(0, () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
 
-const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/stations', '/settings', '/settings/accounts', '/settings/checks'];
-const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest'];
+const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
+  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
+const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
-  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church']];
-// The sidebar each role should see, in order (the demo admin has the announce flag). Rules: min role per item, Giving needs the Finance flag, Announcements the announce flag.
+  ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church'], ['siteeditor', 'siteeditor@meadowbrook.church']];
+// The sidebar each role should see. The sidebar has four direct links, then areas that open their own sub-menu
+// (one visible item makes an area a plain link; none hides it). Rules: min role per item, Giving needs the Finance
+// flag, Announcements the announce flag. Each role lists the pages it can open; AREAS puts them in menu order.
 const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
-const NAV_WANT = {
-  volunteer: [...EVERYDAY, 'Groups', 'Services'],
-  finance: [...EVERYDAY, 'Groups', 'Services', 'Giving'],
+// The run sets the church's own word for small groups (Settings → Church), so every screen shows it.
+const GROUPS = 'Life groups';
+const AREAS = [
+  ['people', 'People', ['People', 'Teams', GROUPS, 'Connect cards']],
+  ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids Check-in', 'Check-in iPads']],
+  ['grow', 'Grow', ['Courses', 'Bible studies']],
+  ['outreach', 'Outreach', ['Events', 'Announcements', 'Forms']],
+  ['online', 'Online', ['Media', 'App', 'Website']],
+  ['giving', 'Giving', ['Giving']],
+];
+const NAV_PAGES = {
+  volunteer: [GROUPS, 'Services'],
+  finance: [GROUPS, 'Services', 'Giving'],
   // A volunteer-level account with the Bible studies coordinator switch: the page, and nothing else extra.
-  coordinator: [...EVERYDAY, 'Groups', 'Bible studies', 'Services'],
-  leader: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
-  staff: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Bible studies', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
-  admin: [...EVERYDAY, 'People', 'Teams', 'Groups', 'Bible studies', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App Builder', 'Kids Check-in', 'Check-in iPads'],
+  coordinator: [GROUPS, 'Bible studies', 'Services'],
+  // A volunteer-level account with the Course managers switch (North only; created by the demo seed): the Courses page, and nothing else extra.
+  coursemgr: [GROUPS, 'Courses', 'Services'],
+  // A volunteer-level account with the small groups team switch: the groups page, and nothing else extra.
+  groupsteam: [GROUPS, 'Services'],
+  // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
+  siteeditor: [GROUPS, 'Services', 'Website'],
+  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
+  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
+  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids Check-in', 'Check-in iPads'],
 };
+// What the top level should list for a role, and what each area with two or more pages should open to.
+function navWant(who) {
+  const pages = NAV_PAGES[who];
+  const top = [...EVERYDAY];
+  const opens = [];
+  for (const [key, name, items] of AREAS) {
+    const mine = items.filter((i) => pages.includes(i));
+    if (mine.length === 1) top.push(mine[0]);
+    else if (mine.length > 1) { top.push(name); opens.push({ key, name, items: mine }); }
+  }
+  return { top, opens };
+}
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
 
@@ -74,6 +105,9 @@ async function main() {
     db.prepare("INSERT INTO users (email, role) VALUES ('leader@meadowbrook.church', 'leader')").run();
     db.prepare("INSERT INTO users (email, role, finance) VALUES ('finance@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, studies) VALUES ('coordinator@meadowbrook.church', 'volunteer', 1)").run();
+    db.prepare("INSERT INTO users (email, role, site_editor) VALUES ('siteeditor@meadowbrook.church', 'volunteer', 1)").run();
+    db.prepare("INSERT INTO users (email, role, life_groups, campus_ids) VALUES ('groupsteam@meadowbrook.church', 'volunteer', 1, '[' || (SELECT campus_id FROM groups WHERE id = 1) || ']')").run();
+    db.prepare("INSERT INTO settings (key, value) VALUES ('group_label', '\"Life group\"'), ('group_label_plural', '\"Life groups\"')").run();
     // A little Bible studies data, so the page and the person card are checked with real rows.
     const ppl = db.prepare('SELECT id FROM people WHERE archived = 0 ORDER BY id LIMIT 6').all().map((r) => r.id);
     // People with no campus are open to campus staff too, so every account that may see the page can open their cards.
@@ -93,6 +127,8 @@ async function main() {
     db.prepare("INSERT INTO checkin_devices (name, campus_id, token_hash, device) VALUES ('Kids hallway iPad', (SELECT MIN(id) FROM campuses), 'ui-smoke-token-hash', 'iPad (10th generation)')").run();
     // Long names, titles and emails, and repeating services: layouts that only broke on real phones.
     seedLongContent(db);
+    // The leader is named a manager of the demo course: the Courses menu appears for managers (and only for them below staff).
+    db.prepare("INSERT INTO class_managers (class_id, user_id) SELECT 1, id FROM users WHERE email = 'leader@meadowbrook.church'").run();
     db.close();
   }
   const port = await freePort();
@@ -160,8 +196,45 @@ async function main() {
           await page.waitForSelector('[data-nav] a');
           const seen = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
           const links = await page.$$eval('[data-side-links] a', (as) => as.map((a) => a.textContent.trim()));
-          const want = NAV_WANT[who];
-          if (seen.join('|') !== want.join('|')) problems.push(`menu shows [${seen.join(', ')}] but should show [${want.join(', ')}]`);
+          const { top, opens } = navWant(who);
+          if (seen.join('|') !== top.join('|')) problems.push(`top menu shows [${seen.join(', ')}] but should show [${top.join(', ')}]`);
+          // Each area with two or more pages: click it, see its sub-menu, go back without the page changing.
+          for (const area of opens) {
+            await page.goto(`${base}/#/`);
+            await page.waitForSelector('[data-nav] [data-area]');
+            await page.click(`[data-nav] [data-area="${area.key}"]`);
+            await page.waitForSelector('[data-nav-title]');
+            const heading = await page.locator('[data-nav-title]').textContent();
+            const inside = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            if (heading.trim() !== area.name) problems.push(`${area.name}: sub-menu heading is "${heading.trim()}"`);
+            if (inside.join('|') !== area.items.join('|')) problems.push(`${area.name} shows [${inside.join(', ')}] but should show [${area.items.join(', ')}]`);
+            const back = page.locator('[data-nav] [data-back]');
+            if ((await back.getAttribute('aria-label')) !== 'Back to the main menu') problems.push(`${area.name}: back control has no "Back to the main menu" label`);
+            // Clicking an area also opened its first page.
+            await page.waitForSelector('[data-nav] a[aria-current="page"]', { timeout: 4000 }).catch(() => problems.push(`${area.name}: its first page did not open with the area (nothing marked current)`));
+            const hashBefore = await page.evaluate(() => location.hash);
+            await back.click();
+            if ((await page.evaluate(() => location.hash)) !== hashBefore) problems.push(`${area.name}: Back changed the page`);
+            const afterBack = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            if (afterBack.join('|') !== top.join('|')) problems.push(`Back from ${area.name} did not return to the top menu`);
+            if (!(await page.evaluate((k) => document.activeElement?.dataset.area === k, area.key))) problems.push(`${area.name}: after Back, focus did not return to the area entry`);
+          }
+          // A reload on a deep link lands inside the area that owns it.
+          const deep = opens.find((o) => o.items.includes('Songs')) || opens[0];
+          if (deep) {
+            const path = deep.items.includes('Songs') ? '/songs' : { People: '/people', Services: '/services', Courses: '/classes', 'Bible studies': '/studies', Events: '/events', Media: '/media' }[deep.items[0]];
+            if (path) {
+              await page.goto(`${base}/#${path}`);
+              await page.reload();
+              await page.waitForSelector('[data-nav-title]', { timeout: 4000 }).catch(() => problems.push(`reloading ${path} did not open the ${deep.name} sub-menu`));
+              if ((await page.locator('[data-nav-title]').textContent().catch(() => '')).trim() !== deep.name) problems.push(`reloading ${path} landed in the wrong menu`);
+              // Moving to a page outside any area (Home) goes back to the top level by itself.
+              await page.locator('[data-nav] [data-back]').click();
+              await page.locator('[data-nav] a[data-path="/"]').click();
+              await page.waitForSelector('[data-nav] [data-area], [data-nav] a[data-path="/tasks"]');
+              if (await page.locator('[data-nav-title]').count()) problems.push('still inside an area after going Home');
+            }
+          }
           const wantLinks = who === 'admin' ? 'Settings|Help|Feedback' : 'Help|Feedback';
           if (links.join('|') !== wantLinks) problems.push(`links beside the name: saw [${links.join(', ')}], want [${wantLinks}]`);
           if (!(await page.locator('.side [data-campus]').count()) || (await page.locator('.side [data-nav]').evaluate((n) => n.previousElementSibling?.matches('.side-campus')) !== true)) problems.push('campus picker is not at the top of the sidebar');
@@ -177,6 +250,105 @@ async function main() {
             if (await tag.isVisible()) problems.push('"… only" label still showing for all campuses');
           }
           results.push({ area: 'hub', page: '/ (sidebar menu)', who, size, ok: !problems.length, problems, screenshot: '' });
+        }
+        // The website builder's pages (W2): make the starter pages, see the list, open a draft as a real web page.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website`);
+          await page.waitForSelector('[data-starter], table.list');
+          if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('table.list tbody tr'); }
+          const rows = await page.locator('table.list tbody tr').count();
+          if (rows < 10) problems.push(`the Website page lists ${rows} pages after creating the starter pages (want 10 or more)`);
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-pages.png`), fullPage: true });
+          await page.click('[data-edit]');
+          await page.waitForSelector('dialog[open] input[name=title]');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-details.png`) });
+          await page.click('dialog[open] [data-close]');
+          for (const slug of ['', 'plan-your-visit']) {
+            const resp = await page.goto(`${base}/site-preview/${slug}`);
+            await page.waitForSelector('main h1');
+            const info = await page.evaluate((vw) => ({ overflow: document.documentElement.scrollWidth - vw, h1: document.querySelectorAll('h1').length, small: [...document.querySelectorAll('main p, main li')].some((e) => parseFloat(getComputedStyle(e).fontSize) < 15) }), viewport.width);
+            if (resp.status() !== 200) problems.push(`preview /${slug} gave ${resp.status()}`);
+            if (info.h1 !== 1) problems.push(`preview /${slug} has ${info.h1} H1s`);
+            if (info.overflow > 2) problems.push(`preview /${slug} scrolls sideways by ${info.overflow}px at ${size} size`);
+            if (info.small) problems.push(`preview /${slug} has text under 15px`);
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-preview-${slug || 'home'}.png`), fullPage: true });
+          }
+          results.push({ area: 'hub', page: '/website (pages and preview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-preview-home.png` });
+        }
+        // The page editor (W3): pick, change, add, undo, move by keyboard, switch to phone, and check it saved.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website`);
+          await page.waitForSelector('table.list tbody tr');
+          const homeEdit = await page.getAttribute('table.list tbody tr:first-child a[href^="#/website/"]', 'href');
+          await page.goto(`${base}/${homeEdit}`);
+          if (size === 'phone') {
+            await page.waitForSelector('text=Please use a laptop or tablet to edit');
+            await page.screenshot({ path: path.join(out, 'hub-admin-phone-website-editor-note.png'), fullPage: true });
+          } else {
+            await page.waitForSelector('.site-ed');
+            const fr = page.frameLocator('[data-frame]');
+            await fr.locator('[data-sid]').first().waitFor();
+            const h1 = fr.locator('h1').first();
+            const first = (await h1.textContent()).trim();
+            await fr.locator('[data-sid]').nth(1).click({ position: { x: 4, y: 4 } });
+            await page.waitForSelector('[data-panel] p:has-text("Section 2 of")');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section.png') });
+            await fr.locator('.b-heading').first().click();
+            await page.waitForSelector('[data-panel] input[data-f="prop:text"]');
+            await page.fill('[data-panel] input[data-f="prop:text"]', 'A warm welcome');
+            await page.waitForTimeout(300);
+            if ((await h1.textContent()).trim() !== 'A warm welcome') problems.push('typing in the panel did not change the page');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-heading.png') });
+            await page.click('[data-act="undo"]');
+            await page.waitForTimeout(200);
+            if ((await h1.textContent()).trim() !== first) problems.push('undo did not bring the heading back');
+            await page.click('[data-act="redo"]');
+            // Add a section from the picker, then remove it with the keyboard and bring it back with undo.
+            const before = await fr.locator('[data-sid]').count();
+            await page.click('.se-bar [data-act="add-section"]');
+            await page.waitForSelector('dialog[open] [data-tpl="invitation"]');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-add-section.png') });
+            await page.click('dialog[open] [data-tpl="invitation"]');
+            await page.waitForTimeout(400);
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('adding a section did not add it to the page');
+            await page.keyboard.press('Alt+ArrowDown');
+            await page.waitForTimeout(300);
+            const live = (await page.textContent('[data-live]')) || '';
+            if (!/moved to position/.test(live)) problems.push(`moving with the keyboard said “${live}”`);
+            await page.keyboard.press('Delete');
+            await page.waitForTimeout(300);
+            if ((await fr.locator('[data-sid]').count()) !== before) problems.push('Delete did not remove the selected section');
+            await page.keyboard.press('Control+z');
+            await page.waitForTimeout(300);
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('Ctrl+Z did not bring the section back');
+            await page.click('[data-device="phone"]');
+            await page.waitForTimeout(500);
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-phone.png') });
+            await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the page did not say Saved'));
+            await page.reload();
+            await page.waitForSelector('.site-ed');
+            await fr.locator('h1').first().waitFor();
+            if ((await fr.locator('h1').first().textContent()).trim() !== 'A warm welcome') problems.push('the change was not saved to the draft');
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('the added section was not saved');
+          }
+          results.push({ area: 'hub', page: '/website/<id> (editor)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'hub-admin-phone-website-editor-note.png' : 'hub-admin-desktop-website-editor-heading.png' });
+        }
+        // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
+        if (who === 'groupsteam' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/groups`);
+          await page.waitForSelector('a.card[href^="#/groups/"]', { timeout: 4000 }).catch(() => problems.push('no groups listed for the team'));
+          if (!(await page.locator('[data-add]').count())) problems.push('no "New life group" button for the team');
+          if (!/Life groups/.test(await page.locator('[data-title]').textContent())) problems.push('page title does not use the church’s word for small groups');
+          await page.screenshot({ path: path.join(out, `hub-groupsteam-${size}-groups-page.png`), fullPage: true });
+          await page.goto(`${base}/#/groups/1`);
+          await page.waitForSelector('.m-people .row', { timeout: 4000 }).catch(() => problems.push('no roster'));
+          if (!/@/.test(await page.locator('.m-people').textContent())) problems.push('the team does not see email on the roster');
+          if (!(await page.locator('[data-add-member]').count())) problems.push('no add box for the team');
+          await page.screenshot({ path: path.join(out, `hub-groupsteam-${size}-group-roster.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/groups (small groups team)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
         // The Bible studies page: tiles and tabs for coordinators and staff, and the card on a teacher's page.
         if (['admin', 'staff', 'coordinator'].includes(who) && only !== 'app') {
@@ -217,6 +389,16 @@ async function main() {
             await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-studies-card.png`), fullPage: true });
           }
           results.push({ area: 'hub', page: '/studies (tiles, tabs, a study, the person card)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-studies-list.png` });
+        }
+        // A course with nine steps: the finish column sits after Name, so "Mark finished" is in view without scrolling sideways.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/classes/2/roster`);
+          await page.waitForSelector('[data-finish]', { timeout: 4000 }).catch(() => problems.push('The roster with nine steps showed no Mark finished button'));
+          const right = await page.evaluate(() => { const b = document.querySelector('[data-finish]'); return b ? Math.round(b.getBoundingClientRect().right) : -1; });
+          if (right < 0 || right > viewport.width) problems.push(`Mark finished is off screen on the nine-step roster (right edge ${right}px of ${viewport.width}px)`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-roster-wide.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/classes/2/roster (nine steps, finish column in view)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-roster-wide.png` });
         }
         // The forms editor's Save lives in the page header; once it silently did nothing. Click it for real.
         if (who === 'admin' && only !== 'app') {

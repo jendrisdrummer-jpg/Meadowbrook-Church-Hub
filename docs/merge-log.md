@@ -74,4 +74,38 @@ production when `milestone-1` is merged to `main`, which needs the owner's appro
 
 The owner merged it after a fresh backup, and Checks were clean. Rollback: none so far. Follow-up: Feedback was hidden by the new sidebar icons, which #156 fixes in the next deploy. The held child-safety migrations now renumber to 44–48.
 
+**Deployed 28 November 2026, about 3:10 PM CT:** PR #158 (Settings, Help and Feedback as a labelled row under the name; merge log for #155).
+
+**Deployed 28 November 2026, evening CT:** PR #165. It held:
+- #159: the church logo in the sidebar corner.
+- #160: leadership notes with real costs and lighter discipleship wording.
+- #161: Tuesday polish. Take attendance shows today first with the campus and a "Now" tag; the reply card has Accept and Can't make it buttons; a "New" pill on roll call; the sign-in page puts email first and adds Show password; three Help how-tos.
+- #164: QA fixes. A Finance-only person picker (`GET /finance/people`); phone layouts for the batch editor and the chat emoji strip; Undo when removing a group member; clearer statement wording; No access on Media; wording fixes.
+
+No migrations. The owner merged it after a fresh backup; Checks were clean. Rollback: none so far.
+
+**Deployed 28 November 2026, about 9:40 PM CT:** PR #173. It held:
+- #168: Courses (built as Classes): sessions with make-ups, watch-to-the-end videos and quizzes, My courses in the app, a per-church name, and the Course managers switch (campus-scoped, audited, removed with the switch). Migration 44.
+- #169: Life groups: a per-church name for groups and the Life groups team switch (no self-add, other-campus contact details hidden, church-wide groups for the whole team). Migration 45.
+- #171: `/healthz` fails only when the database is older than the code, so later rollbacks pass Render's health check; runbook steps for rolling back past migration 44.
+- Docs: #170 (website builder plan), #167 (website designer agent), #166 (merge log).
+
+The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far. After deploy: set the groups name to Life group / Life groups in Settings → Church; grant the Life groups team and Course managers switches.
+
+**Deployed 29 November 2026, evening CT:** PR #181. It held:
+- #176: group types (a per-church list, e.g. Serve, Growth, Social) and a church-written groups description. Migration 46.
+- Website builder W1–W3 and polish (#172, #177, #179, #180): the "Edit the website" switch (campus-limited admins need it), pages, starter pages, a private draft preview, and the visual editor in a sandboxed frame. Not public yet. Migrations 47 and 48. Each step security-reviewed with findings fixed; the art director rated the editor ready on a laptop.
+- #178: review follow-ups (revoked course completions can be re-earned, finished notice after commit, unlinked Course managers out of campus-limited admins' reach).
+- #175 (art-director agent) and #174 (merge log): agent setup and docs only.
+
+The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far. Check-in service worker cache now v6. After deploy: set Kinds of groups to Serve, Growth, Social, paste the groups description, and give each Life group its type.
+
+**Deployed 30 November 2026, morning CT:** PR #186. It held:
+- #184: the new sidebar. A short top level (Home, My schedule, Chat, Tasks, then People, Sundays, Grow, Outreach, Online, Giving); opening an area swaps the sidebar to its pages with "← All" to go back; the phone More sheet is grouped the same way. Permissions unchanged.
+- Docs only: #183 and #185 (website builder rework plan and owner decisions), #182 (merge log).
+
+No migrations. The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far.
+
+Held: #162 (two-campus features, security-reviewed and fixed; brought up to date with milestone-1 on 2026-11-30, adds no migration, ready for the owner to merge) and #163 (the Mux and YouTube archive, written as migration 44; 44–48 are now shipped, so it becomes 49). The held child-safety stack renumbers after it.
+
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).

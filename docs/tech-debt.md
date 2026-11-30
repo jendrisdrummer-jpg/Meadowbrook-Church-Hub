@@ -27,3 +27,4 @@ you find something you won't fix now; remove it in the PR that fixes it. Severit
 | 19 | Security | The container runs as root (`Dockerfile` has no `USER`). | L | Create an unprivileged user that owns `/data`, and switch to it. |
 | 20 | Supply chain | No Dependabot (or similar), so Express and the Node base image are updated only when someone remembers. | L | Add `.github/dependabot.yml` for npm and Docker (free; owner decision). |
 | 21 | Security | No two-step sign-in (2FA) for admins; Google accounts may have it, but email codes and passwords do not. | M | Require it for admins (an owner decision, as it changes sign-in). |
+| 24 | Scale | `GET /classes` loads up to 500 courses and filters by campus in JavaScript. Fine at one church's size. | L | Filter in SQL before multi-church. |

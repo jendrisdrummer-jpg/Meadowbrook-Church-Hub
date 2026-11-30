@@ -207,6 +207,13 @@ test('church search: finds active people at any campus, and returns names and a 
   assert.deepEqual((await api('luxspot', 'GET', `/services/${S.lux}/roll/search?q=%25%25`)).data.people, []);
 });
 
+test('church search: children from the other campus appear too, as a name and campus only', async () => {
+  const kid = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id, household_role, allergies, status) VALUES ('Kit', 'Childress', 1, 'child', 'Peanuts', 'regular')").run().lastInsertRowid);
+  const { data } = await api('luxspot', 'GET', `/services/${S.lux}/roll/search?q=childress`);
+  assert.deepEqual(data.people, [{ id: kid, first_name: 'Kit', last_name: 'Childress', nickname: '', campus: 'Howard' }]);
+  assert.ok(!JSON.stringify(data).includes('Peanuts'));
+});
+
 test('church search is rate limited per account', async () => {
   let last;
   for (let i = 0; i < 70; i++) last = await api('luxlead', 'GET', `/services/${S.lux}/roll/search?q=tom`);

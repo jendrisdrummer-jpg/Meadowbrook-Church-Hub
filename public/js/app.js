@@ -1,12 +1,15 @@
 // App shell: sign-in check, navigation, campus switcher and a small hash router.
-import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed } from './lib.js';
+import { clearSiteDrafts } from './website/saver.js';
+import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
+import { setCourseLabels, courses } from './labels.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
-// Sidebar sections: five, and nothing hidden below the fold. New areas slot into the group they belong to.
-// Settings, Help and Feedback live beside the user's name (HELP_LINKS), not in a group. `badge` keys that nothing
-// fills yet ('connect', 'forms') stay hidden until a count is sent to setBadge().
+// Sidebar: four direct links, then six areas. An area with two or more visible items swaps the sidebar to its
+// sub-menu (like Subsplash); with one it is just that item's link; with none it is hidden. `key` names the area in
+// the page (data-area). Settings, Help and Feedback live beside the user's name (HELP_LINKS), not in an area.
+// `badge` keys that nothing fills yet ('connect', 'forms') stay hidden until a count is sent to setBadge().
 const NAV = [
   { group: '', items: [
     { path: '/', label: 'Home', icon: 'home', min: 'volunteer', mobile: true },
@@ -14,34 +17,41 @@ const NAV = [
     { path: '/chat', label: 'Chat', icon: 'chat', min: 'volunteer', mobile: true, badge: 'chat' },
     { path: '/tasks', label: 'Tasks', icon: 'tasks', min: 'volunteer', badge: 'tasks' },
   ] },
-  { group: 'People', items: [
+  { group: 'People', key: 'people', icon: 'people', items: [
     { path: '/people', label: 'People', icon: 'people', min: 'leader', mobile: true },
     { path: '/teams', label: 'Teams', icon: 'teams', min: 'leader' },
     { path: '/groups', label: 'Groups', icon: 'groups', min: 'volunteer' },
-    // Coordinators (the Bible studies switch) and staff. The server checks the same rule on every request.
-    { path: '/studies', label: 'Bible studies', icon: 'book', min: 'volunteer', studies: true },
+    { path: '/connect', label: 'Connect cards', icon: 'hand', min: 'leader', badge: 'connect' },
   ] },
-  { group: 'Services', items: [
+  { group: 'Sundays', key: 'sundays', icon: 'calendar', items: [
     { path: '/services', label: 'Services', icon: 'calendar', min: 'volunteer' },
-    { path: '/attendance', label: 'Attendance', icon: 'chart', min: 'leader' },
-    // For accounts with the Attendance switch who aren't leaders: the roll and headcount screens only.
-    { path: '/take-attendance', label: 'Attendance', icon: 'chart', min: 'volunteer', attendanceOnly: true, mobile: true },
     { path: '/schedule', label: 'Volunteer schedule', icon: 'roster', min: 'leader' },
     { path: '/songs', label: 'Songs', icon: 'music', min: 'leader' },
     { path: '/templates', label: 'Templates', icon: 'copy', min: 'staff' },
+    { path: '/attendance', label: 'Attendance', icon: 'chart', min: 'leader' },
+    // For accounts with the Attendance switch who aren't leaders: the roll and headcount screens only.
+    { path: '/take-attendance', label: 'Take attendance', short: 'Attendance', icon: 'chart', min: 'volunteer', attendanceOnly: true, mobile: true },
+    { path: '/checkin', label: 'Kids Check-in', short: 'Check-in', icon: 'checkin', min: 'leader', external: true },
+    { path: '/stations', label: 'Check-in iPads', icon: 'tablet', min: 'staff' },
   ] },
-  { group: 'Church app', items: [
+  { group: 'Grow', key: 'grow', icon: 'sprout', items: [
+    // Courses (code name: classes; the label comes from Settings → Church). Staff, and anyone staff named as a manager of at least one (they see only their own).
+    { path: '/classes', label: 'Courses', icon: 'cap', min: 'volunteer', classes: true },
+    // Coordinators (the Bible studies switch) and staff. The server checks the same rule on every request.
+    { path: '/studies', label: 'Bible studies', icon: 'book', min: 'volunteer', studies: true },
+  ] },
+  { group: 'Outreach', key: 'outreach', icon: 'megaphone', items: [
     { path: '/events', label: 'Events', icon: 'event', min: 'staff' },
     { path: '/announcements', label: 'Announcements', icon: 'bell', min: 'volunteer', announce: true },
     { path: '/forms', label: 'Forms', icon: 'file', min: 'staff', badge: 'forms' },
-    { path: '/connect', label: 'Connect cards', icon: 'hand', min: 'leader', badge: 'connect' },
-    { path: '/media', label: 'Media', icon: 'play', min: 'staff', badge: 'media' },
-    { path: '/app-builder', label: 'App Builder', icon: 'phone', min: 'volunteer', appEditor: true },
   ] },
-  { group: 'More', items: [
+  { group: 'Online', key: 'online', icon: 'monitor', items: [
+    { path: '/media', label: 'Media', icon: 'play', min: 'staff', badge: 'media' },
+    { path: '/app-builder', label: 'App', also: 'App Builder', icon: 'phone', min: 'volunteer', appEditor: true },
+    { path: '/website', label: 'Website', icon: 'globe', min: 'volunteer', siteEditor: true },
+  ] },
+  { group: 'Giving', key: 'giving', icon: 'heart', items: [
     { path: '/giving', label: 'Giving', icon: 'heart', min: 'volunteer', finance: true },
-    { path: '/checkin', label: 'Kids Check-in', short: 'Check-in', icon: 'checkin', min: 'leader', external: true },
-    { path: '/stations', label: 'Check-in iPads', icon: 'tablet', min: 'staff' },
   ] },
 ];
 // Beside the user's name in the sidebar, and in the footer of the phone More sheet. Still found by search.
@@ -78,6 +88,7 @@ const ROUTES = [
   [/^\/groups$/, 'groups'],
   [/^\/groups\/(\d+)$/, 'group'],
   [/^\/studies$/, 'studies'],
+  [/^\/classes(?:\/(\d+)(?:\/(\w+)(?:\/(\d+))?)?)?$/, 'classes'],
   [/^\/services$/, 'services'],
   [/^\/services\/(\d+)$/, 'service'],
   [/^\/schedule$/, 'schedule'],
@@ -95,12 +106,13 @@ const ROUTES = [
   [/^\/media(?:\/(published|skipped|hidden|setup|podcast))?$/, 'media'],
   [/^\/media\/(\d+)$/, 'media-item'],
   [/^\/app-builder$/, 'appbuilder'],
+  [/^\/website(?:\/(\d+))?$/, 'website'],
   [/^\/settings(?:\/(\w+))?$/, 'settings'],
   [/^\/feedback$/, 'feedback'],
   [/^\/help$/, 'help'],
 ];
 
-export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '' };
+export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '', managesClasses: false };
 
 // The church's own logo (the app icon from Settings → Church) in the sidebar corner; the first letter
 // of the church name on the brand colour when no icon has been uploaded.
@@ -114,6 +126,8 @@ export function drawBrandMark() {
     : (s.church_name || 'C').trim()[0].toUpperCase());
 }
 
+// The church's own word for small groups, from Settings → Church.
+export const groupWords = () => groupLabels(state.settings);
 export const can = (role) => RANK[state.me?.role] >= RANK[role];
 export const go = (path) => { location.hash = '#' + path; };
 export const campusName = (id) => state.campuses.find((c) => c.id === id)?.short_name || state.campuses.find((c) => c.id === id)?.name || '';
@@ -153,6 +167,9 @@ async function boot() {
     return;
   }
   [state.campuses, state.settings] = await Promise.all([get('/campuses'), get('/settings')]);
+  setCourseLabels(state.settings);
+  // Below staff, the Courses page is for accounts with the Course managers switch (in /me), and for people named as a manager of one (asked once here).
+  if (!can('staff') && !state.me.courses) state.managesClasses = (await get('/classes').catch(() => [])).length > 0;
   const saved = Number(localStorage.getItem('mb.campus')) || null;
   state.campusId = visibleCampuses().some((c) => c.id === saved) ? saved : (visibleCampuses().length === 1 ? visibleCampuses()[0].id : null);
   $('[data-church]').textContent = state.settings.church_name;
@@ -189,6 +206,7 @@ function setBadge(kind, n) {
   // The phone's More button carries the counts for pages that aren't on the bottom bar.
   if (MORE_KINDS.includes(kind)) setBadge('more', MORE_KINDS.reduce((sum, k) => sum + (badgeCounts[k] || 0), 0));
   document.querySelectorAll(`[data-badge="${kind}"]`).forEach((b) => { b.textContent = n > 99 ? '99+' : n; b.classList.toggle('hidden', !n); });
+  paintDots();
 }
 // Paint the last known counts onto badges that were just drawn (the More sheet is built on demand).
 const paintBadges = (root) => root.querySelectorAll('[data-badge]').forEach((b) => {
@@ -252,14 +270,83 @@ document.addEventListener('click', (e) => {
 // The pages this account can open. Finance pages are for accounts with the Finance permission,
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
 const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...HELP_LINKS.filter((n) => can(n.min))];
-const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff'))) })).filter((g) => g.items.length);
+const courseNav = (n) => (n.classes ? { ...n, label: courses() } : n);
+const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff')) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n)) })).filter((g) => g.items.length);
 
-function drawChrome() {
+// ---------------------------------------------------------------- sidebar: top level and area sub-menus
+const navLink = (n, label = n.label) => html`<a href="${n.external ? n.path : '#' + n.path}" data-path="${n.path}">${icon(n.icon)}<span>${label}</span>${n.badge ? html`<span class="nav-badge hidden" data-badge="${n.badge}"></span>` : ''}</a>`;
+const onPath = (path, p) => (p === '/' ? path === '/' : path.startsWith(p));
+const hereOf = () => (location.hash.slice(1) || '/').split('?')[0];
+// The area (a visibleNav group after the everyday links) that owns a route, if any.
+const areaOfPath = (path, groups = visibleNav()) => groups.slice(1).find((g) => g.items.some((n) => !n.external && onPath(path, n.path)));
+let sideArea = null; // key of the area whose sub-menu the sidebar is showing; null is the top level
+let sidePath = null; // the route the sidebar last followed, so a redraw (campus change) doesn't undo "Back"
+
+// A dot on an area entry while any item inside it has a badge count.
+function paintDots() {
+  document.querySelectorAll('[data-dot]').forEach((d) => d.classList.toggle('hidden', !d.dataset.dot.split(' ').some((k) => badgeCounts[k] > 0)));
+}
+function drawNav(focus) {
+  const groups = visibleNav();
+  const open = groups.slice(1).find((g) => g.key === sideArea && g.items.length > 1);
+  if (!open) sideArea = null;
+  const here = areaOfPath(hereOf(), groups)?.key;
+  const first = (g) => g.items[0];
+  const entry = (g) => (g.items.length === 1 ? navLink(first(g))
+    : html`<a href="${first(g).external ? first(g).path : '#' + first(g).path}" class="nav-area ${here === g.key ? 'on' : ''}" data-area="${g.key}">${icon(g.icon)}<span>${g.group}</span><span class="nav-dot hidden" data-dot="${g.items.map((n) => n.badge).filter(Boolean).join(' ')}"><span class="sr-only">Something new inside</span></span>${icon('forward', 'ic chev')}</a>`);
+  mount($('[data-nav]'), open
+    ? html`<div class="nav-pane">
+        <button type="button" class="nav-back" data-back aria-label="Back to the main menu">${icon('back')}${icon('grid')}<span>All</span></button>
+        <h2 class="nav-title" data-nav-title tabindex="-1">${open.group}</h2>
+        ${open.items.map((n) => navLink(n))}
+      </div>`
+    : html`<div class="nav-pane">${groups[0].items.map((n) => navLink(n))}<div class="nav-gap"></div>${groups.slice(1).map(entry)}</div>`);
+  paintBadges($('[data-nav]'));
+  paintDots();
+  markActive(hereOf());
+  if (focus === 'title') $('[data-nav-title]')?.focus({ preventScroll: true });
+}
+function onNavClick(e) {
+  const back = e.target.closest('[data-back]');
+  if (back) {
+    const left = sideArea;
+    sideArea = null;
+    drawNav();
+    document.querySelector(`[data-nav] [data-area="${left}"]`)?.focus(); // land on the entry we just left
+    return;
+  }
+  const area = e.target.closest('[data-area]');
+  if (area) {
+    // Open the area's first page too, so the click is never wasted. Done by hand because the swap redraws the link.
+    e.preventDefault();
+    sideArea = area.dataset.area;
+    const target = area.getAttribute('href');
+    if (location.hash !== target) location.hash = target;
+    drawNav('title');
+  }
+}
+// Which links light up for this route (also what screen readers hear as the current page).
+function markActive(path) {
+  document.querySelectorAll('[data-path]').forEach((a) => {
+    const on = onPath(path, a.dataset.path);
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  const owner = areaOfPath(path)?.key;
+  document.querySelectorAll('[data-area]').forEach((a) => a.classList.toggle('on', a.dataset.area === owner));
+}
+
+// Settings → Church changed what a course is called: redraw the menu with the new word.
+export function refreshCourseLabels() { setCourseLabels(state.settings); drawChrome(); }
+
+export function drawChrome() {
   const groups = visibleNav();
   mount($('[data-search]'), searchButton());
   $('[data-search]').onclick = () => openSearch(searchPages, go);
-  const link = (n, label = n.label) => html`<a href="${n.external ? n.path : '#' + n.path}" data-path="${n.path}">${icon(n.icon)}<span>${label}</span>${n.badge ? html`<span class="nav-badge hidden" data-badge="${n.badge}"></span>` : ''}</a>`;
-  mount($('[data-nav]'), groups.map((g) => html`${g.group ? html`<div class="nav-group">${g.group}</div>` : ''}${g.items.map((n) => link(n))}`));
+  const link = (n, label = n.label) => navLink(n, label);
+  const nav = $('[data-nav]');
+  nav.onclick = onNavClick;
+  drawNav();
   mount($('[data-bottomnav]'), html`${groups.flatMap((g) => g.items).filter((n) => n.mobile).map((n) => link(n, n.short || n.label))}
     <button type="button" data-more aria-haspopup="dialog">${icon('menu')}<span>More</span><span class="nav-badge hidden" data-badge="more"></span></button>`);
   $('[data-more]').onclick = openMore;
@@ -290,6 +377,7 @@ function pickCampus(value) {
 // Everything the sidebar offers on a laptop, for the phone: the same visibleNav() groups (so what
 // someone can see never changes), minus what already sits on the bottom bar.
 async function signOut() {
+  try { clearSiteDrafts(window.localStorage); } catch { /* storage may be blocked */ }
   await fetch('/auth/logout', { method: 'POST', headers: { 'x-mb': '1' } }).catch(() => {});
   location.href = '/login';
 }
@@ -378,19 +466,25 @@ document.addEventListener('click', (e) => {
 
 // Pages whose forms must not open by URL for people the server would refuse anyway (the server guards
 // hold; this just shows the normal refusal instead of a form or an error).
-const PAGE_RULES = { studies: (me) => me.studies || can('staff'), 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, settings: () => can('admin'), appbuilder: (me) => me.appEditor, announcements: (me) => me.announce || can('admin') };
+const PAGE_RULES = { studies: (me) => me.studies || can('staff'), 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, website: (me) => me.siteEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
 
 let renderSeq = 0;
 async function route() {
+  document.body.classList.remove('site-editing'); // the page editor sets this to give the page room
   const path = (location.hash.slice(1) || '/').split('?')[0];
   if (path !== '/feedback') state.lastPath = path; // so feedback says which page it was about
   const seq = ++renderSeq;
   const hit = ROUTES.map(([re, page]) => [path.match(re), page]).find(([m]) => m);
   const content = $('[data-content]');
-  document.querySelectorAll('[data-path]').forEach((a) => {
-    const p = a.dataset.path;
-    a.classList.toggle('on', p === '/' ? path === '/' : path.startsWith(p));
-  });
+  // The sidebar follows the route: into the area that owns it, or back to the top level. (Only when the route
+  // changes, so choosing "Back" on the same page isn't undone by a campus change.)
+  if (path !== sidePath) {
+    sidePath = path;
+    const a = areaOfPath(path);
+    const next = a && a.items.length > 1 ? a.key : null;
+    if (next !== sideArea) { sideArea = next; drawNav(); }
+  }
+  markActive(path);
   // On a page that lives under More, light up More so people know where they are.
   document.querySelector('[data-more]')?.classList.toggle('on', !document.querySelector('[data-bottomnav] a.on'));
   if (!hit) { setTitle('Not found'); mount(content, html`<div class="empty">That page doesn’t exist.</div>`); return; }
