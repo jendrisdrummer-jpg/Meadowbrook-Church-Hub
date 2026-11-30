@@ -3,6 +3,7 @@
 // no clock, no randomness, so the browser editor and the server agree and tests are repeatable.
 // A page is { v: 1, sections: [{ id, variant, scheme, bg, space, width, anchor, blocks: [...] }] }.
 // Nothing here ever stores or builds HTML: text is plain, rich text is a small model of runs.
+import { ICON_NAMES, ICON_CHOICES } from './icons.js';
 
 export const LIMITS = {
   sections: 40, blocksPerSection: 30, blocksPerPage: 300, docBytes: 300 * 1024, pages: 60,
@@ -57,6 +58,18 @@ export const BLOCKS = {
     props: { label: text(32), link: LINK },
     styles: { kind: en('main', 'secondary', 'text'), align: ALIGN },
     defaults: { props: { label: 'Plan your visit', link: '/plan-your-visit' }, style: {} },
+  },
+  spacer: {
+    label: 'Spacer', hint: 'Empty space between two blocks. Small, medium or large.', group: 'basic',
+    props: {},
+    styles: { size: en('s', 'm', 'l') },
+    defaults: { props: {}, style: { size: 'm' } },
+  },
+  icon: {
+    label: 'Icon', hint: 'A small symbol, with a few words under it if you like.', group: 'basic',
+    props: { name: en(...ICON_NAMES), caption: text(60) },
+    styles: { size: en('s', 'm', 'l'), align: ALIGN },
+    defaults: { props: { name: 'heart', caption: '' }, style: { size: 'm' } },
   },
   divider: {
     label: 'Divider', hint: 'A thin line, or just some space.', group: 'basic',
@@ -438,6 +451,14 @@ export const FIELDS = {
   button: {
     label: { label: 'Words on the button' }, link: { label: 'Where it goes', hint: 'A page on this site (like /kids), a web address starting with https://, mailto:, tel:, or #a-section.' },
     kind: { label: 'Look', values: { main: 'Main button', secondary: 'Quieter button', text: 'Text link' } },
+    align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  spacer: {
+    size: { label: 'Size', values: { s: 'Small', m: 'Medium', l: 'Large' } },
+  },
+  icon: {
+    name: { label: 'Symbol', values: ICON_CHOICES }, caption: { label: 'Words under it (optional)' },
+    size: { label: 'Size', values: { s: 'Small', m: 'Medium', l: 'Large' } },
     align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
   },
   divider: {

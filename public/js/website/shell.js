@@ -6,7 +6,7 @@
 import { html, icon, raw } from '../lib.js';
 import { locate, describe } from '../site/ops.js';
 import { blockTitle, sectionHeading } from './panel.js';
-import { firstHeadingId } from '../site/registry.js';
+import { firstHeadingId, BLOCKS, WIDTHS } from '../site/registry.js';
 
 // ---------------------------------------------------------------- Close: back to where the person came from
 // The Website screen that opened the editor (Overview or Pages) is kept for the session, so a reload or a move
@@ -75,9 +75,11 @@ export const barHtml = (pageTitle) => html`<header class="se-bar" data-region="b
 // Words always show under the icons (an icon-only rail fails "plain words"). The Theme tab swaps these for its own five in R8.
 export const RAIL = {
   page: [
-    { key: 'sections', label: 'Sections', icon: 'grid', act: 'add-section', hint: 'Add a section to the page' },
+    { key: 'blocks', label: 'Blocks', icon: 'blocks', drawer: 'blocks', hint: 'Add a block to the page' },
+    { key: 'sections', label: 'Sections', icon: 'rows', act: 'add-section', hint: 'Add a section to the page' },
     { key: 'pages', label: 'Pages', icon: 'file', drawer: 'pages', hint: 'Pages and what is on this one' },
     { key: 'edit', label: 'Edit', icon: 'edit', act: 'edit-panel', panel: true, hint: 'Change the selected section or block' },
+    { key: 'settings', label: 'Settings', icon: 'settings', act: 'settings', hint: 'This page’s title, address and place in the menu' },
   ],
   // The Theme tab's five, shown now so the shape is clear; they come alive with the themes (R8).
   theme: ['Colours', 'Fonts', 'Shape and buttons', 'Header and footer', 'Motion'].map((label, i) => ({ key: `theme${i}`, label, icon: ['wand', 'book', 'grid', 'monitor', 'play'][i], soon: true })),
@@ -93,6 +95,23 @@ export const railHtml = (tab, S) => html`<nav class="se-rail" aria-label="Editor
 </div></nav>`;
 
 // ---------------------------------------------------------------- the left drawers
+// The Blocks drawer: an icon grid in groups. A tile is 88 x 88 with a small icon and a word. `can(type)` says why a
+// block can't go in right now ('' when it can); that tile is dimmed (not removed) and the reason is in its tooltip
+// and read out by aria-describedby.
+export const BLOCK_TILES = { heading: 'heading', text: 'textlines', image: 'image', button: 'button', spacer: 'spacer', icon: 'star', divider: 'minus', columns: 'columns' };
+const BLOCK_GROUPS = [['basic', 'Basics'], ['layout', 'Extras']];
+export const blockTiles = (query = '', can = () => '') => {
+  const q = query.trim().toLowerCase();
+  const groups = BLOCK_GROUPS.map(([g, name]) => [name, Object.entries(BLOCKS).filter(([, b]) => b.group === g && (!q || `${b.label} ${b.hint}`.toLowerCase().includes(q)))]).filter(([, list]) => list.length);
+  if (!groups.length) return html`<p class="muted small se-note">No block called that.</p>`;
+  return html`${groups.map(([name, list]) => html`<section aria-label="${name}"><h3 class="se-cat">${name}</h3><div class="se-tiles">${list.map(([type, b]) => {
+    const why = can(type);
+    return html`<button type="button" class="se-tile ${why ? 'off' : ''}" data-act="add-block-tile" data-type="${type}" title="${why || b.hint}" ${why ? html`aria-disabled="true" aria-describedby="se-bt-${type}"` : ''}>${icon(BLOCK_TILES[type] || 'blocks')}<span>${b.label}</span>${why ? html`<span class="sr-only" id="se-bt-${type}">${why}</span>` : ''}</button>`;
+  })}</div></section>`)}`;
+};
+export const blocksDrawer = () => html`<div class="se-dh"><h2 class="se-dt" data-heading tabindex="-1">Blocks</h2><button type="button" class="icon-btn" data-act="close-drawer" aria-label="Close the blocks drawer">${icon('x')}</button></div>
+  <div class="se-dbody">${searchBox('Search blocks', 'data-block-search')}<p class="muted small se-note" style="margin:0" data-block-where></p><div data-blocklist class="se-blocklist"></div></div>`;
+
 const where = (p) => (p.slug === '' ? 'Front page' : `/${p.slug}`);
 
 export const pageRows = (pages, currentId, query = '') => {
@@ -136,6 +155,37 @@ export function pageOutline(doc, selected) {
   return html`${doc.sections.map((s, n) => html`<section class="se-osec" aria-label="Section ${n + 1}">${row(s.id, html`<span class="se-onum">${n + 1}</span>${sectionHeading(s, n)}`, 0, 'se-osec-row')}${blocks(s.blocks, 1, firstHeadingId(s))}</section>`)}`;
 }
 
+// ---------------------------------------------------------------- the floating toolbars (drawn here, positioned by editor.js)
+// They are ordinary buttons in the editor (not inside the frame), so they are in the keyboard order with real names.
+const tbtn = (act, label, ic, tip, extra = '') => html`<button type="button" class="se-fb" data-act="${act}" title="${tip}" ${raw(extra)}>${icon(ic)}<span>${label}</span></button>`;
+const ibtn = (act, label, ic, tip, cls = '', extra = '') => html`<button type="button" class="se-fb sq ${cls}" data-act="${act}" aria-label="${label}" title="${tip}" ${raw(extra)}>${icon(ic)}</button>`;
+export const sectionBar = () => html`<div class="se-fbar" role="toolbar" aria-label="Section tools" data-fbar="section">
+  ${tbtn('tb-edit', 'Edit', 'edit', 'Change this section (Enter)')}
+  ${tbtn('tb-style', 'Style', 'sliders', 'Layout, colours and spacing', 'aria-haspopup="true" aria-expanded="false"')}
+  <span class="se-fsep" aria-hidden="true"></span>
+  ${ibtn('dup', 'Duplicate this section', 'copy', 'Duplicate (Ctrl+D)')}
+  ${ibtn('del', 'Delete this section', 'trash', 'Delete (Delete key)', 'danger')}
+</div>`;
+export const blockBar = () => html`<div class="se-fbar" role="toolbar" aria-label="Block tools" data-fbar="block">
+  ${tbtn('tb-edit', 'Edit', 'edit', 'Change this block (Enter)')}
+  ${tbtn('tb-style', 'Style', 'sliders', 'Size, alignment and look', 'aria-haspopup="true" aria-expanded="false"')}
+  <span class="se-fsep" aria-hidden="true"></span>
+  ${ibtn('dup', 'Duplicate this block', 'copy', 'Duplicate (Ctrl+D)')}
+  ${ibtn('del', 'Delete this block', 'trash', 'Delete (Delete key)', 'danger')}
+</div>`;
+// The gutter pill: on the section's right edge, inside it. Width, then Move up and Move down (dragging comes with R5).
+export const gutterBar = () => html`<div class="se-gutter" role="toolbar" aria-label="Section layout" aria-orientation="vertical" data-fbar="gutter">
+  ${ibtn('tb-width', 'Width of the section’s content', 'width', 'Width', '', 'aria-haspopup="true" aria-expanded="false"')}
+  ${ibtn('up', 'Move this section up', 'up', 'Move up (Alt+Up)')}
+  ${ibtn('down', 'Move this section down', 'down', 'Move down (Alt+Down)')}
+</div>`;
+
+export const WIDTH_NOTES = { narrow: 'A narrow column, easy to read', normal: 'The usual width', wide: 'More room for pictures and columns', full: 'Edge to edge' };
+export const widthPop = (current) => html`<div class="se-pop-in" role="group" aria-label="Width of the content">
+  ${WIDTHS.map((w) => html`<button type="button" class="se-opt ${current === w ? 'on' : ''}" data-act="set-width" data-value="${w}" aria-pressed="${String(current === w)}">
+    <span class="se-opt-t se-opt-wide"><b>${w[0].toUpperCase()}${w.slice(1)}</b><span class="small muted">${WIDTH_NOTES[w]}</span></span><span class="se-opt-ck">${current === w ? icon('check') : ''}</span></button>`)}
+</div>`;
+
 // ---------------------------------------------------------------- the shortcuts list (Ctrl+/)
 const SHORTCUTS = [
   ['Tab, Shift+Tab', 'Next or previous section or block on the page'],
@@ -145,14 +195,14 @@ const SHORTCUTS = [
   ['Delete', 'Remove it (Undo brings it back)'],
   ['Esc', 'Close a drawer, or select what the item sits in'],
   ['Ctrl+Z, Shift+Ctrl+Z', 'Undo, redo'],
-  ['F6, Shift+F6', 'Move between the top bar, the tools, the page and the panels'],
+  ['F6, Shift+F6', 'Move between the top bar, the tools, the page, the item’s toolbar and the panels'],
   ['Ctrl+/', 'Show this list'],
 ];
 export const shortcutsBody = () => html`<p class="muted small" style="margin-top:0">On a Mac, use Cmd where it says Ctrl.</p>
   <dl class="se-keys">${SHORTCUTS.map(([k, d]) => html`<dt>${k}</dt><dd>${d}</dd>`)}</dl>`;
 
 // ---------------------------------------------------------------- pop-ups that never leave the screen
-// Opens below the anchor (or to its right, for the rail), flips above when there is no room below, and is
+// Opens below the anchor (or to its right, for the rail; or to its left, for the gutter), flips above when there is no room below, and is
 // pulled back inside the window on every side.
 export function placePop(pop, anchor, side = 'below') {
   const a = anchor.getBoundingClientRect();
@@ -160,7 +210,7 @@ export function placePop(pop, anchor, side = 'below') {
   const r = pop.getBoundingClientRect();
   let left;
   let top;
-  if (side === 'right') { left = a.right + 8; top = a.bottom - r.height; } else {
+  if (side === 'right') { left = a.right + 8; top = a.bottom - r.height; } else if (side === 'left') { left = a.left - r.width - 8; top = a.top; } else {
     left = a.left;
     top = a.bottom + 6;
     if (top + r.height > window.innerHeight - 8) top = a.top - 6 - r.height;
