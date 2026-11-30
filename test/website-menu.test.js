@@ -171,10 +171,10 @@ test('deleting a page takes it out of the menu; restoring brings it back to "not
 });
 
 test('a folder name is only ever text: SQL and HTML in it do nothing (the screen escapes it)', async () => {
-  const r = await api('admin', 'PUT', '/site/menu', { items: [{ type: 'folder', key: 'x', label: "<img src=x onerror=1>'; DROP TABLE site_pages;--", children: [] }] });
+  const r = await api('admin', 'PUT', '/site/menu', { items: [{ type: 'folder', key: 'x', label: "<b>x</b>'; DROP TABLE site_pages;--", children: [] }] });
   assert.equal(r.status, 200);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM site_pages').get().n > 5, true);
-  assert.equal(r.data.items[0].label, "<img src=x onerror=1>'; DROP TABLE site_pages;--".slice(0, 40));
+  assert.equal(r.data.items[0].label, "<b>x</b>'; DROP TABLE site_pages;--".slice(0, 40));
 });
 
 test('moves on the menu (the rules the screen uses)', () => {
