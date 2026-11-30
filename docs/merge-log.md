@@ -100,6 +100,12 @@ The owner merged it after a fresh backup; Render showed Live and Checks were cle
 
 The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far. Check-in service worker cache now v6. After deploy: set Kinds of groups to Serve, Growth, Social, paste the groups description, and give each Life group its type.
 
+**Deployed 30 November 2026, morning CT:** PR #186. It held:
+- #184: the new sidebar. A short top level (Home, My schedule, Chat, Tasks, then People, Sundays, Grow, Outreach, Online, Giving); opening an area swaps the sidebar to its pages with "← All" to go back; the phone More sheet is grouped the same way. Permissions unchanged.
+- Docs only: #183 and #185 (website builder rework plan and owner decisions), #182 (merge log).
+
+No migrations. The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far.
+
 Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, written as migration 44; 44–48 are now shipped, so it becomes 49). The held child-safety stack renumbers after it.
 
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
