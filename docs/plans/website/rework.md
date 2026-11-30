@@ -1106,7 +1106,7 @@ This **replaces W4 onward in plan.md section 15.** W1 to W3 stand. Each step is 
 | **R9** | Section variants from design.md, the Sections gallery to about 35 themed previews, effects (reveals, highlight, circle scribble, mosaic hero, marquee, grain and duotone) | W6 part 2 | A varied, crafted-looking page | 16-22 |
 | **R10** | Hub live blocks 1: service times, find a campus, latest message and archive, watch live, events; Video; `data.js` | W7 | Real times and messages on the page | 16-20 |
 | **R11** | **Versions and Publish**: migration for `site_versions` (needs approval), Save version, Versions tab, restore, publish check, `site.publish` audit | part of W8 | Publish, and go back to earlier drafts | 12-16 |
-| **R12** | Hosts: test address, share links, staging with noindex, 404 page, redirects table, **Domain** settings screen | rest of W8 | **A real test site at its own address** | 16-20 |
+| **R12** (note: the public header draws the R2 menu, so it must show only published pages, escape every name and drop empty folders) | Hosts: test address, share links, staging with noindex, 404 page, redirects table, **Domain** settings screen | rest of W8 | **A real test site at its own address** | 16-20 |
 | **R13** | Forms blocks: plan-your-visit routed to the scheduled First Impressions team chat, I'm new, any public Form; **Forms** menu link | W9 | Guests can say they're coming | 12-16 |
 | **R14** | Life groups (with types), courses, Kids age groups, Leadership, Giving and App promo blocks | W10 | Groups, courses, leaders on the site | 14-18 |
 | **R15** | **Template engine**: `templates.js`, first-run picker, apply, switch (look only and rebuild with Parked), plus **Open Doors** | | Pick a complete site | 18-24 |

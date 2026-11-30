@@ -164,7 +164,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       setSetting(db, k, k === 'workspace_domain' ? str(v).toLowerCase().replace(/^@/, '') : k.startsWith('group_label') ? v.trim() : v);
     }
     // What a church calls small groups is worth seeing in the log, so those two keys carry their new values.
-    audit(db, req, 'settings.update', Object.keys(req.body || {}).map((k) => (k.startsWith('group_label') && k in SETTINGS ? `${k}=${String(req.body[k]).trim()}` : k === 'group_types' && Array.isArray(req.body[k]) ? `${k}=${req.body[k].map((t) => String(t).trim()).join('|').slice(0, 300)}` : k)).join(','));
+    audit(db, req, 'settings.update', Object.keys(req.body || {}).filter((k) => Object.hasOwn(SETTINGS, k)).map((k) => (k.startsWith('group_label') && k in SETTINGS ? `${k}=${String(req.body[k]).trim()}` : k === 'group_types' && Array.isArray(req.body[k]) ? `${k}=${req.body[k].map((t) => String(t).trim()).join('|').slice(0, 300)}` : k)).join(','));
     res.json({ ok: true });
   });
 

@@ -1529,15 +1529,19 @@ body:has(.site-ed) .content { max-width: none; }
 .pg-search { position: relative; display: block; flex: 1 1 320px; max-width: 420px; }
 .pg-search .ic { position: absolute; left: 12px; top: 50%; width: 16px; height: 16px; margin-top: -8px; color: var(--muted); pointer-events: none; }
 .pg-search input { width: 100%; min-height: 44px; padding-left: 36px; }
-.pg-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.pg-grid { display: grid; grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .pg-list { padding: 8px 8px 14px; }
 .pg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 4px; }
 .pg-h { margin: 14px 8px 4px; font: 650 0.8125rem/1.2 var(--font); letter-spacing: .02em; color: var(--text-2); }
 .pg-head .pg-h { margin-top: 10px; }
 .pg-ul, .pg-kids { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .pg-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 40px; align-items: center; gap: 4px; min-height: 52px; padding: 2px 4px; border-radius: 12px; }
-.pg-row:hover { background: var(--hover); }
-.pg-row.on { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
+.pg-row { position: relative; }
+.pg-row:hover:not(.on) { background: color-mix(in srgb, var(--hover) 55%, transparent); }
+@media (min-width: 1100px) {
+  .pg-row.on { background: var(--sel); }
+  .pg-row.on::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--accent); }
+}
 .pg-grip { display: grid; place-items: center; width: 32px; height: 44px; padding: 0; border: 0; background: none; color: var(--muted); border-radius: 8px; cursor: grab; touch-action: none; user-select: none; }
 .pg-grip:hover { color: var(--text); }
 .pg-grip.slot { cursor: default; }
@@ -1554,13 +1558,16 @@ body:has(.site-ed) .content { max-width: none; }
 .pg-fold[aria-expanded="true"] .pg-chev .ic { transform: rotate(90deg); }
 .pg-ficon .ic { width: 16px; height: 16px; color: var(--muted); }
 .pg-kids { margin: 2px 0 4px 26px; padding-left: 8px; border-left: 1px solid var(--line); }
-.pg-empty { padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--line-2); }
+.pg-empty { padding: 10px 12px; border-radius: 10px; border: 1px solid transparent; }
+.pg-list.is-dragging .pg-empty { border: 1px dashed var(--line-2); }
 .pg-note { margin: 4px 8px; }
 .pg-none { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 12px; }
 .pg-del { margin: 16px 8px 0; }
-.pg-del summary { cursor: pointer; font-weight: 600; color: var(--text-2); min-height: 32px; }
+.pg-del summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; font-weight: 600; color: var(--text-2); min-height: 36px; }
+.pg-del summary::-webkit-details-marker { display: none; }
+.pg-del[open] summary .pg-chev .ic { transform: rotate(90deg); }
 .pg-gone .pg-main { opacity: .75; }
-.pg-gone .pg-row { grid-template-columns: 32px minmax(0, 1fr) 0 auto; }
+.pg-row.pg-gone { grid-template-columns: 32px minmax(0, 1fr) 0 auto; }
 .pg-item.dragging { opacity: .5; }
 .pg-item .drop-before, .pg-empty.drop-into { box-shadow: 0 -2px 0 var(--accent); }
 .pg-item .drop-after { box-shadow: 0 2px 0 var(--accent); }
@@ -1568,7 +1575,12 @@ body:has(.site-ed) .content { max-width: none; }
 .pg-menu a, .pg-menu button { min-height: 40px; }
 .pg-menu .danger, .pg-sheet-list .danger { color: var(--bad); }
 .pg-menu button:disabled { opacity: .5; cursor: default; }
-.pg-menu { z-index: 60; }
+.pg-menu { z-index: 60; max-height: min(70vh, 480px); overflow-y: auto; max-width: 280px; background: var(--panel-2); border-color: var(--line-2); }
+.pg-menu.up { top: auto; bottom: calc(100% + 6px); }
+.pg-menu button { white-space: nowrap; }
+.pg-radio { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+[data-add-folder][aria-disabled="true"] { opacity: .55; cursor: default; }
+.pg-sheet-list a:focus:not(:focus-visible), .pg-sheet-list button:focus:not(:focus-visible) { background: none; }
 .pg-sheet-list { display: grid; gap: 2px; padding-bottom: 8px; }
 .pg-sheet-list a, .pg-sheet-list button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 8px; border: 0; background: none; border-radius: 10px; color: inherit; text-decoration: none; font: inherit; text-align: left; }
 .pg-sheet-list a:hover, .pg-sheet-list button:hover { background: var(--hover); }

@@ -366,12 +366,9 @@ async function main() {
             await page.waitForTimeout(300);
             if ((await order()).indexOf(ref) !== was.indexOf(ref)) problems.push('Move up in the … menu did not put the page back');
             // The menu starts full (Home and six more), so a folder needs a page hidden first; then the full menu says no kindly.
+            if ((await page.getAttribute('[data-add-folder]', 'aria-disabled')) !== 'true' || !/menu is full/.test(await page.locator('.pg-list').textContent())) problems.push('a full menu does not say so before adding a folder');
             await page.click('[data-add-folder]');
-            await page.fill('dialog[open] input[name=label]', 'Too many');
-            await page.click('dialog[open] button[type=submit]');
-            await page.waitForSelector('.toast');
-            if (!/room for 7 items/.test(await page.locator('.toast').first().textContent())) problems.push('a full menu does not explain itself when adding a folder');
-            await page.click('dialog[open] [data-close]');
+            if (await page.locator('dialog[open]').count()) problems.push('Add a folder opened a dialog although the menu is full');
             await page.locator(`[data-ref="${ref}"] [data-more]`).first().click();
             await page.click('.pg-menu [data-act=hide]');
             await page.waitForTimeout(300);

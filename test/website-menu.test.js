@@ -34,6 +34,11 @@ async function api(who, method, url, body, headers = {}) {
   const res = await fetch(base + '/api' + url, { method, headers: { 'content-type': 'application/json', 'x-mb': '1', ...headers, ...(cookies[who] ? { cookie: cookies[who] } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, data: res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text() };
 }
+// A save the way the screen makes it: with the version it last read (unless the test says otherwise).
+async function putMenu(who, body) {
+  const rev = body.rev !== undefined ? body.rev : (await api(who, 'GET', '/site/menu')).data.rev;
+  return api(who, 'PUT', '/site/menu', { ...body, rev });
+}
 const page = (id) => ({ type: 'page', id });
 const audits = (action) => db.prepare('SELECT detail, user_id FROM audit_log WHERE action = ? ORDER BY id').all(action).map((a) => ({ ...JSON.parse(a.detail), user_id: a.user_id }));
 
@@ -70,7 +75,7 @@ test('before anything is stored: an empty site has an empty menu, and the starte
 
 test('saving a menu with a folder: stored, read back in order, audited', async () => {
   const items = [page(ids['plan-your-visit']), { type: 'folder', key: 'aboutus', label: 'About us', children: [ids.about, ids.ministries] }, page(ids.contact)];
-  const put = await api('admin', 'PUT', '/site/menu', { items });
+  const put = await putMenu('admin', { items });
   assert.equal(put.status, 200);
   assert.deepEqual(put.data.items, items);
   const got = (await api('flagged', 'GET', '/site/menu')).data;
@@ -80,6 +85,8 @@ test('saving a menu with a folder: stored, read back in order, audited', async (
   assert.equal(a.action, 'update');
   assert.equal(a.pages, 4);
   assert.deepEqual(a.folders, ['About us']);
+  assert.deepEqual(a.ids, [ids['plan-your-visit'], ids.about, ids.ministries, ids.contact]);
+  assert.ok(Array.isArray(a.was_ids));
 });
 
 test('the menu is checked strictly, and a refused save changes nothing', async () => {
@@ -91,6 +98,8 @@ test('the menu is checked strictly, and a refused save changes nothing', async (
     ['a page listed twice', { items: [page(ids.kids), { type: 'folder', key: 'k', label: 'F', children: [ids.kids] }] }],
     ['a folder inside a folder', { items: [{ type: 'folder', key: 'k', label: 'F', children: [{ type: 'folder', key: 'j', label: 'G', children: [] }] }] }],
     ['an item that is neither', { items: [{ type: 'link', id: ids.kids }] }],
+    ['a folder name that is an object', { items: [{ type: 'folder', key: 'k', label: {}, children: [] }] }],
+    ['a folder name that is a number', { items: [{ type: 'folder', key: 'k', label: 123, children: [] }] }],
     ['a folder with no name', { items: [{ type: 'folder', key: 'k', label: '  ', children: [] }] }],
     ['a folder name that is too long', { items: [{ type: 'folder', key: 'k', label: 'x'.repeat(41), children: [] }] }],
     ['two folders with one id', { items: [{ type: 'folder', key: 'k', label: 'A', children: [] }, { type: 'folder', key: 'k', label: 'B', children: [] }] }],
@@ -98,7 +107,7 @@ test('the menu is checked strictly, and a refused save changes nothing', async (
     ['a page id that is text', { items: [{ type: 'page', id: String(ids.kids) }] }],
   ];
   for (const [name, body] of bad) {
-    const r = await api('admin', 'PUT', '/site/menu', body);
+    const r = await putMenu('admin', body);
     assert.equal(r.status, 400, name);
     assert.ok(typeof r.data.error === 'string' && r.data.error.length > 5, name);
   }
@@ -108,25 +117,25 @@ test('the menu is checked strictly, and a refused save changes nothing', async (
 test('limits: six items at the top level, six pages in a folder', async () => {
   const slugs = ['plan-your-visit', 'times-and-locations', 'kids', 'ministries', 'about', 'watch', 'give'];
   const seven = slugs.map((s) => page(ids[s]));
-  assert.equal((await api('admin', 'PUT', '/site/menu', { items: seven })).status, 400);
-  assert.equal((await api('admin', 'PUT', '/site/menu', { items: seven.slice(0, 6) })).status, 200);
+  assert.equal((await putMenu('admin', { items: seven })).status, 400);
+  assert.equal((await putMenu('admin', { items: seven.slice(0, 6) })).status, 200);
   const folder = { type: 'folder', key: 'big', label: 'Big', children: slugs.map((s) => ids[s]) };
-  assert.equal((await api('admin', 'PUT', '/site/menu', { items: [folder] })).status, 400);
+  assert.equal((await putMenu('admin', { items: [folder] })).status, 400);
   folder.children.pop();
-  assert.equal((await api('admin', 'PUT', '/site/menu', { items: [folder] })).status, 200);
+  assert.equal((await putMenu('admin', { items: [folder] })).status, 200);
 });
 
 test('reorder: the saved order is the order read back, and a folder keeps its pages', async () => {
   const a = [page(ids.kids), page(ids.give), { type: 'folder', key: 'more', label: 'More', children: [ids.watch] }];
-  await api('admin', 'PUT', '/site/menu', { items: a });
+  await putMenu('admin', { items: a });
   const b = [{ type: 'folder', key: 'more', label: 'More', children: [ids.watch, ids.kids] }, page(ids.give)];
-  assert.equal((await api('admin', 'PUT', '/site/menu', { items: b })).status, 200);
+  assert.equal((await putMenu('admin', { items: b })).status, 200);
   assert.deepEqual((await api('admin', 'GET', '/site/menu')).data.items, b);
   assert.equal(audits('site.menu').at(-1).was, 3);
 });
 
 test('a folder key that is not safe is replaced, and a missing one is made', async () => {
-  const r = await api('admin', 'PUT', '/site/menu', { items: [{ type: 'folder', key: '<b>x</b>', label: 'One', children: [] }, { type: 'folder', label: 'Two', children: [] }] });
+  const r = await putMenu('admin', { items: [{ type: 'folder', key: '<b>x</b>', label: 'One', children: [] }, { type: 'folder', label: 'Two', children: [] }] });
   assert.equal(r.status, 200);
   assert.ok(r.data.items.every((f) => /^[a-z0-9]{1,12}$/.test(f.key)));
   assert.notEqual(r.data.items[0].key, r.data.items[1].key);
@@ -156,7 +165,7 @@ test('duplicate: a copy with its own address, not published, not in the menu; Ho
 });
 
 test('deleting a page takes it out of the menu; restoring brings it back to "not in the menu"', async () => {
-  await api('admin', 'PUT', '/site/menu', { items: [page(ids.about), { type: 'folder', key: 'f', label: 'F', children: [ids.give, ids.watch] }] });
+  await putMenu('admin', { items: [page(ids.about), { type: 'folder', key: 'f', label: 'F', children: [ids.give, ids.watch] }] });
   assert.equal((await api('admin', 'DELETE', `/site/pages/${ids.give}`)).status, 200);
   let m = (await api('admin', 'GET', '/site/menu')).data.items;
   assert.deepEqual(m, [page(ids.about), { type: 'folder', key: 'f', label: 'F', children: [ids.watch] }]);
@@ -165,13 +174,13 @@ test('deleting a page takes it out of the menu; restoring brings it back to "not
   assert.ok(!JSON.stringify(m).includes(`${ids.give}`), 'a restored page is not put back in the menu');
   // A deleted page cannot be saved into the menu either.
   await api('admin', 'DELETE', `/site/pages/${ids.give}`);
-  assert.equal((await api('admin', 'PUT', '/site/menu', { items: [page(ids.give)] })).status, 400);
+  assert.equal((await putMenu('admin', { items: [page(ids.give)] })).status, 400);
   assert.equal((await api('admin', 'DELETE', `/site/pages/${ids.home}`)).status, 400, 'Home stays');
   assert.ok(audits('site.page').some((x) => x.action === 'delete' && x.id === ids.give));
 });
 
 test('a folder name is only ever text: SQL and HTML in it do nothing (the screen escapes it)', async () => {
-  const r = await api('admin', 'PUT', '/site/menu', { items: [{ type: 'folder', key: 'x', label: "<b>x</b>'; DROP TABLE site_pages;--", children: [] }] });
+  const r = await putMenu('admin', { items: [{ type: 'folder', key: 'x', label: "<b>x</b>'; DROP TABLE site_pages;--", children: [] }] });
   assert.equal(r.status, 200);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM site_pages').get().n > 5, true);
   assert.equal(r.data.items[0].label, "<b>x</b>'; DROP TABLE site_pages;--".slice(0, 40));
@@ -216,4 +225,24 @@ test('the menu rules say no kindly at the limits', () => {
   assert.match(M.addFolder(six, 'More').error, /room for 7 items/);
   const full = [{ type: 'folder', key: 'f', label: 'Full', children: [1, 2, 3, 4, 5, 6] }, page(7)];
   assert.match(M.place(full, page(7), 'f', 0).error, /“Full” can hold 6 pages/);
+});
+
+test('two saves from the same version: the second is refused (409) and the first stays', async () => {
+  const rev = (await api('admin', 'GET', '/site/menu')).data.rev;
+  const a = await api('admin', 'PUT', '/site/menu', { items: [page(ids.kids)], rev });
+  assert.equal(a.status, 200);
+  assert.equal(a.data.rev, rev + 1);
+  const b = await api('flagged', 'PUT', '/site/menu', { items: [page(ids.about)], rev });
+  assert.equal(b.status, 409);
+  assert.equal(b.data.rev, rev + 1);
+  assert.deepEqual((await api('admin', 'GET', '/site/menu')).data.items, [page(ids.kids)]);
+  assert.equal((await api('admin', 'PUT', '/site/menu', { items: [] })).status, 400, 'a save without a version is refused');
+});
+
+test('the settings audit line lists only real setting keys', async () => {
+  const r = await api('admin', 'PATCH', '/settings', { church_name: 'Test Church', 'x<script>': 1, evil: 'y' });
+  assert.ok(r.status < 500);
+  const last = db.prepare("SELECT detail FROM audit_log WHERE action = 'settings.update' ORDER BY id DESC LIMIT 1").get();
+  assert.ok(last, 'an audit line was written');
+  assert.ok(/church_name/.test(last.detail) && !/script|evil/.test(last.detail), last.detail);
 });

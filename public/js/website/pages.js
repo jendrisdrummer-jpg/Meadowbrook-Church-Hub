@@ -10,10 +10,11 @@ import * as M from './menu-ops.js';
 
 const addressOf = (p) => (p.slug === '' ? 'Front page' : `/${p.slug}`);
 const previewUrl = (p, embed) => `/site-preview${p.slug === '' ? '/' : `/${p.slug}`}${embed ? '?embed=1' : ''}`;
-const SHOT = { w: 1280, h: 960 };
+const SHOT = { w: 1280 };
 let picked = null; // the selected page, kept while moving around the space
 const closed = new Set(); // folders folded shut (this visit only)
 const phone = () => matchMedia('(max-width: 699px)').matches;
+const noPreview = () => matchMedia('(max-width: 1099px)').matches; // no large preview, so a tap opens the actions
 
 export default async function pagesScreen(el) {
   setTitle('Website: Pages', html`<button type="button" class="btn primary" data-add>${icon('plus')} Add a page</button>`);
@@ -53,6 +54,7 @@ export default async function pagesScreen(el) {
   const anyPublished = () => live().some((p) => p.published);
   if (!live().some((p) => p.id === picked)) picked = (home() || live()[0]).id;
   let items = menu.items;
+  let rev = menu.rev;
   let query = '';
   let focusRef = null;
   let saving = Promise.resolve();
@@ -120,11 +122,12 @@ export default async function pagesScreen(el) {
         : html`<div class="pg-none"><p style="margin:0">No page called that.</p><button type="button" class="btn small" data-add-from-search>${icon('plus')} Add one</button></div>`;
     } else {
       const h = home();
-      body = html`<div class="pg-head"><h2 class="pg-h">In the menu</h2><button type="button" class="btn small ghost" data-add-folder>${icon('plus')} Add a folder</button></div>
+      body = html`<div class="pg-head"><h2 class="pg-h">In the menu</h2><button type="button" class="btn small ghost" data-add-folder ${items.length >= M.LIMITS.top ? html`aria-disabled="true"` : ''}>${icon('plus')} Add a folder</button></div>
+        ${items.length >= M.LIMITS.top ? html`<p class="muted small pg-note" style="margin-top:0">The menu is full. Hide a page to add a folder.</p>` : ''}
         <ul class="pg-ul" role="list">${h ? pageRow(h) : ''}${items.map((it, i) => (it.type === 'folder' ? folderRow(it, i) : pageRow(byId(it.id), { index: i, movable: true })))}</ul>
         <h2 class="pg-h">Not in the menu</h2>
         ${outside.length ? html`<ul class="pg-ul" role="list">${outside.map((p) => pageRow(p))}</ul>` : html`<p class="muted small pg-note">Every page is in the menu.</p>`}
-        ${deleted.length ? html`<details class="pg-del"><summary>Deleted pages (${deleted.length})</summary><ul class="pg-ul" role="list">${deleted.map((p) => html`<li class="pg-row pg-gone"><span class="pg-grip slot" aria-hidden="true"></span><span class="pg-main"><span class="pg-title">${p.title}</span><span class="pg-sub">${addressOf(p)}</span></span><span class="pg-pill"></span>
+        ${deleted.length ? html`<details class="pg-del"><summary><span class="pg-chev">${icon('chev')}</span> Deleted pages (${deleted.length})</summary><ul class="pg-ul" role="list">${deleted.map((p) => html`<li class="pg-row pg-gone"><span class="pg-grip slot" aria-hidden="true"></span><span class="pg-main"><span class="pg-title">${p.title}</span><span class="pg-sub">${addressOf(p)}</span></span><span class="pg-pill"></span>
           <button type="button" class="btn small" data-restore="${p.id}">Restore<span class="sr-only"> ${p.title}</span></button></li>`)}</ul></details>` : ''}`;
     }
     mount(tree, body);
@@ -143,10 +146,13 @@ export default async function pagesScreen(el) {
       <a class="btn primary se-edit-link" href="#/website/edit/${p.id}">${icon('edit')} Edit this page<span class="sr-only">: ${p.title}</span></a></div>`;
     const shot = prev.querySelector('[data-shot]');
     if (!shot) {
+      // Tall enough to use the screen: the frame's height follows the window, between 0.6 and 1.3 times its width.
+      const w = prev.clientWidth || 600;
+      const h = Math.round(SHOT.w * Math.min(1.3, Math.max(0.6, (innerHeight - 200) / w)));
       mount(prev, html`<div data-prev-head></div>
-        <div class="site-shot plain" data-shot data-w="${SHOT.w}" data-h="${SHOT.h}">
+        <div class="site-shot plain" data-shot data-w="${SHOT.w}" data-h="${h}">
           <!-- Never add allow-same-origin together with allow-scripts: the page could lift its own sandbox. -->
-          <iframe class="site-shot-frame" src="${previewUrl(p, true)}" sandbox="" inert tabindex="-1" loading="lazy" style="width:${SHOT.w}px;height:${SHOT.h}px" title="${p.title} (a picture, not clickable)"></iframe></div>`);
+          <iframe class="site-shot-frame" src="${previewUrl(p, true)}" sandbox="" inert tabindex="-1" loading="lazy" style="width:${SHOT.w}px;height:${h}px" title="${p.title} (a picture, not clickable)"></iframe></div>`);
       fit(prev);
     } else {
       const f = shot.querySelector('iframe');
@@ -161,7 +167,11 @@ export default async function pagesScreen(el) {
     items = next;
     paint();
     if (said) say(said);
-    saving = saving.then(() => put('/site/menu', { items })).then((r) => { items = r.items; }).catch((e) => { fail(e); return reload(); });
+    return persist();
+  };
+  // One save at a time, each with the version it last read; a 409 means a colleague changed the menu, so we reload theirs.
+  const persist = () => {
+    saving = saving.then(() => put('/site/menu', { items, rev })).then((r) => { items = r.items; rev = r.rev; }).catch((e) => { toast(e.message || String(e), 'bad'); return reload(); });
     return saving;
   };
   const apply = (result, ref) => {
@@ -185,11 +195,13 @@ export default async function pagesScreen(el) {
     list.push({ key: 'settings', label: 'Page settings', icon: 'settings' });
     list.push({ key: 'dup', label: 'Duplicate', icon: 'copy', disabled: isHome, why: 'The home page can’t be copied.' });
     if (!isHome) {
-      list.push({ key: inM ? 'hide' : 'show', label: inM ? 'Hide from the menu' : 'Show in the menu', icon: inM ? 'x' : 'menu' });
+      list.push({ key: inM ? 'hide' : 'show', label: inM ? 'Hide from the menu' : 'Show in the menu', icon: inM ? 'eyeoff' : 'eye' });
       if (inM) {
         list.push({ key: 'up', label: 'Move up', icon: 'up' }, { key: 'down', label: 'Move down', icon: 'down' });
         if (f) list.push({ key: 'out', label: 'Move out of the folder', icon: 'back' });
-        for (const g of items.filter((i) => i.type === 'folder' && (!f || i.key !== f.key))) list.push({ key: `into:${g.key}`, label: `Move into “${g.label}”`, icon: 'folder' });
+        const others = items.filter((i) => i.type === 'folder' && (!f || i.key !== f.key));
+        if (others.length === 1) list.push({ key: `into:${others[0].key}`, label: `Move into “${others[0].label}”`, icon: 'folder' });
+        else if (others.length > 1) list.push({ key: 'choose', label: 'Move to a folder…', icon: 'folder' });
       }
       list.push({ key: 'del', label: 'Delete', icon: 'trash', danger: true });
     }
@@ -251,6 +263,9 @@ export default async function pagesScreen(el) {
     pop.setAttribute('role', 'menu');
     mount(pop, html`${list.map(entry)}`);
     btn.parentElement.append(pop);
+    // Near the bottom of the screen, open upward when there is more room above.
+    const b = pop.getBoundingClientRect();
+    if (b.bottom > innerHeight - 8 && btn.getBoundingClientRect().top > b.height + 16) pop.classList.add('up');
     btn.setAttribute('aria-expanded', 'true');
     openMenu = { pop, btn };
     const first = pop.querySelector('[role=menuitem]:not([disabled])');
@@ -304,6 +319,17 @@ export default async function pagesScreen(el) {
       const at = items.indexOf(f) + 1;
       return apply(M.place(items, pageRef(p.id), null, at, names()), refOf);
     }
+    if (act === 'choose') {
+      const f = folderOfPage(p.id);
+      const others = items.filter((i) => i.type === 'folder' && (!f || i.key !== f.key));
+      let pick = others[0].key;
+      const ok = await dialog({ title: 'Move to a folder', submit: 'Move',
+        body: html`<fieldset class="stack" style="border:0;padding:0;margin:0"><legend class="sr-only">Folder</legend>${others.map((g, i) => html`<label class="pg-radio"><input type="radio" name="folder" value="${g.key}" ${i === 0 ? 'checked' : ''}> ${g.label}</label>`)}</fieldset>`,
+        onSubmit: (form) => { pick = formData(form).folder || pick; return true; } });
+      if (!ok) { tree.querySelector(`[data-ref="${refOf}"] [data-more]`)?.focus(); return; }
+      const g = items.find((i) => i.key === pick);
+      return apply(M.place(items, pageRef(p.id), g.key, g.children.length, names()), refOf);
+    }
     if (act.startsWith('into:')) {
       const f = items.find((i) => i.key === act.slice(5));
       return apply(M.place(items, pageRef(p.id), f.key, f.children.length, names()), refOf);
@@ -325,6 +351,7 @@ export default async function pagesScreen(el) {
   async function refresh(focus = null) {
     try { [pages, menu] = await Promise.all([get('/site/pages'), get('/site/menu')]); } catch (e) { return fail(e); }
     items = menu.items;
+    rev = menu.rev;
     if (!live().some((p) => p.id === picked)) picked = (home() || live()[0] || {}).id;
     focusRef = focus;
     paint();
@@ -362,7 +389,7 @@ export default async function pagesScreen(el) {
     if (t.dataset.more !== undefined) return openActions(li, t);
     if (t.dataset.select !== undefined) {
       const id = Number(li.dataset.id);
-      if (phone()) return openActions(li, li.querySelector('[data-more]'));
+      if (noPreview()) return openActions(li, li.querySelector('[data-more]'));
       picked = id;
       tree.querySelectorAll('.pg-row.on').forEach((r) => { r.classList.remove('on'); r.querySelector('[aria-current]')?.removeAttribute('aria-current'); });
       li.querySelector(':scope > .pg-row').classList.add('on');
@@ -378,6 +405,7 @@ export default async function pagesScreen(el) {
       return;
     }
     if (t.dataset.addFolder !== undefined) {
+      if (t.getAttribute('aria-disabled') === 'true') { say('The menu is full. Hide a page to add a folder.'); return; }
       const ok = await dialog({ title: 'Add a folder', submit: 'Add folder', body: html`<label>Folder name<input name="label" maxlength="${M.LIMITS.label}" required autocomplete="off" placeholder="For example: About us"></label>
         <p class="muted small" style="margin:8px 0 0">A folder groups pages under one heading in the site menu.</p>`,
         onSubmit: (form) => { const r = M.addFolder(items, formData(form).label); if (r.error) { toast(r.error); return false; } focusRef = `f:${r.key}`; save(r.items, r.said); return true; } });
@@ -401,7 +429,7 @@ export default async function pagesScreen(el) {
     paint();
     tree.querySelector(`[data-ref="${refKey(ref)}"] [data-grip]`)?.focus();
     say(r.said);
-    saving = saving.then(() => put('/site/menu', { items })).then((x) => { items = x.items; }).catch((err) => { fail(err); return reload(); });
+    persist();
   });
 
   // Dragging by the handle (a mouse, a finger or a pen).
@@ -448,6 +476,7 @@ export default async function pagesScreen(el) {
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
     drag.moved = true;
     drag.li.classList.add('dragging');
+    tree.classList.add('is-dragging');
     clearDrop();
     drag.target = hit(e.clientY, drag.ref);
     if (drag.target) drag.target.row.classList.add(`drop-${drag.target.mode}`);
@@ -458,6 +487,7 @@ export default async function pagesScreen(el) {
     drag = null;
     clearDrop();
     d.li.classList.remove('dragging');
+    tree.classList.remove('is-dragging');
     if (!d.moved || cancel || !d.target) return;
     const r = M.place(items, d.ref, d.target.parent, d.target.index, names());
     if (r.error) { toast(r.error); say(r.error); return; }

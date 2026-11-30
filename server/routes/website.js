@@ -75,7 +75,7 @@ export default function websiteRoutes(db) {
     if (!stored || !Array.isArray(stored.items)) {
       let ids = live.filter((p) => p.slug !== '' && parse(p.nav, {}).show).map((p) => p.id);
       if (!ids.length) ids = live.filter((p) => p.slug !== '' && !p.slug.startsWith('locations/')).map((p) => p.id);
-      return { stored: false, items: ids.slice(0, MENU.top).map((id) => ({ type: 'page', id })), homeId: home?.id ?? null };
+      return { stored: false, rev: 0, items: ids.slice(0, MENU.top).map((id) => ({ type: 'page', id })), homeId: home?.id ?? null };
     }
     const seen = new Set();
     const take = (id) => (known.has(id) && !seen.has(id) ? (seen.add(id), true) : false);
@@ -84,7 +84,7 @@ export default function websiteRoutes(db) {
       if (it.type === 'folder') items.push({ type: 'folder', key: it.key, label: it.label, children: (it.children || []).filter(take).map((id) => id) });
       else if (take(it.id)) items.push({ type: 'page', id: it.id });
     }
-    return { stored: true, items, homeId: home?.id ?? null };
+    return { stored: true, rev: Number.isInteger(stored.rev) ? stored.rev : 1, items, homeId: home?.id ?? null };
   }
 
   // Strict check of what the browser sends. Every problem is a plain sentence.
@@ -104,9 +104,10 @@ export default function websiteRoutes(db) {
       if (!it || typeof it !== 'object' || Array.isArray(it)) throw bad('That menu item isn’t right.');
       if (it.type === 'page') return { type: 'page', id: page(it.id) };
       if (it.type !== 'folder') throw bad('A menu item is either a page or a folder.');
+      if (typeof it.label !== 'string') throw bad('A folder needs a name.');
       const label = cleanText(it.label, MENU.label);
       if (!label) throw bad('A folder needs a name.');
-      if (typeof it.label === 'string' && it.label.trim().length > MENU.label) throw bad(`A folder name can be up to ${MENU.label} characters.`);
+      if (it.label.trim().length > MENU.label) throw bad(`A folder name can be up to ${MENU.label} characters.`);
       const key = typeof it.key === 'string' && /^[a-z0-9]{1,12}$/.test(it.key) ? it.key : Math.random().toString(36).slice(2, 10);
       if (keys.has(key)) throw bad('Two folders have the same id. Reload the page and try again.');
       keys.add(key);
@@ -216,16 +217,21 @@ export default function websiteRoutes(db) {
 
   r.get('/site/menu', requireSiteEditor, (_req, res) => {
     const m = readMenu();
-    res.json({ items: m.items, stored: m.stored, home_id: m.homeId, limits: MENU });
+    res.json({ items: m.items, stored: m.stored, rev: m.rev, home_id: m.homeId, limits: MENU });
   });
 
   r.put('/site/menu', requireSiteEditor, (req, res) => {
-    const was = readMenu().items;
+    const cur = readMenu();
+    const rev = int(req.body?.rev, 'Version');
+    if (rev == null) throw bad('Please send the version you started from.');
+    // Like the page draft: a save from an older copy is refused, so nobody overwrites a colleague's change.
+    if (rev !== cur.rev) return res.status(409).json({ error: 'Someone else changed the menu. We’ve loaded their version; please make your change again.', rev: cur.rev });
     const items = checkMenu(req.body);
-    setSetting(db, MENU_KEY, { v: 1, items });
+    const next = cur.rev + 1;
+    setSetting(db, MENU_KEY, { v: 1, rev: next, items });
     const flat = (list) => list.flatMap((i) => (i.type === 'folder' ? i.children : [i.id]));
-    audit(db, req, 'site.menu', { action: 'update', pages: flat(items).length, folders: items.filter((i) => i.type === 'folder').map((f) => f.label), was: flat(was).length });
-    res.json({ items, stored: true, home_id: readMenu().homeId, limits: MENU });
+    audit(db, req, 'site.menu', { action: 'update', pages: flat(items).length, folders: items.filter((i) => i.type === 'folder').map((f) => f.label), was: flat(cur.items).length, ids: flat(items), was_ids: flat(cur.items) });
+    res.json({ items, stored: true, rev: next, home_id: cur.homeId, limits: MENU });
   });
 
   // A copy of a page: its draft, a new address and "(copy)" in the title. Not published and not in the menu.
@@ -291,7 +297,7 @@ export default function websiteRoutes(db) {
       db.prepare("UPDATE site_pages SET deleted_at = datetime('now') WHERE id = ?").run(p.id);
       audit(db, req, 'site.page', { action: 'delete', id: p.id, slug: p.slug });
       // Out of the menu too, so a restored page comes back under "not in the menu" and the menu has no gaps.
-      if (getSetting(db, MENU_KEY, null)) setSetting(db, MENU_KEY, { v: 1, items: readMenu().items });
+      if (getSetting(db, MENU_KEY, null)) { const m = readMenu(); setSetting(db, MENU_KEY, { v: 1, rev: m.rev + 1, items: m.items }); }
     }
     res.json({ ok: true });
   });
