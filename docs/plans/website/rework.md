@@ -1163,6 +1163,16 @@ Notes:
 | 9 | **Theme per page**: not offered (one theme per site) | Agree |
 | 10 | **Store badges** in the App promo block: plain buttons for now, or the official badge artwork under each store's rules | Plain buttons first |
 
+**Recorded 30 November 2026 (owner):**
+1. Rework and build order R1–R21: **approved**.
+2. Versions (`site_versions`, retention and 25 MB ceiling): **approved**.
+3. Photos: **option A**. No Meadowbrook photos in any Steeple template, ever. The owner may later **buy stock photos** for the templates; before any bundled photo ships, its licence must allow use inside a product given to many churches (often an "extended" or redistribution licence), and no recognisable people without model releases.
+4. The four templates: **owner wants to see them first.** Visual previews of all four home pages are being made (art-director reviewed) before this is decided.
+5. Students and Life groups pages (twelve standard pages): **approved**.
+6. Left out of v1 (Code block, page passwords, blog, file and font uploads): **agreed**.
+7. Phone (no page builder under 700 px; quick edits only): **agreed**.
+8. "Powered by Steeple": **proposed** (awaiting owner confirmation): shown by default as a small, quiet footer link, and any church can turn it off in Settings at no extra cost.
+
 Still open from plan.md and unchanged: test address and DNS (D3), maps (D9), spam service (D10), visitor numbers (D11), Cloudflare at go-live (D12).
 
 ---
