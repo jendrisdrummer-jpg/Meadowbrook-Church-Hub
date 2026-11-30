@@ -7,10 +7,12 @@ import { openDb, getSetting, SCHEMA_VERSION, purgeStale } from './db.js';
 import { authRoutes, loadUser, requireAppHeader, requireRole } from './auth.js';
 import { errorHandler } from './http.js';
 import { devLoginAllowed, devLoginRequested } from './devlogin.js';
+import { publicDemoOn, demoGuard } from './demo-profile.js';
 import setupRoutes from './routes/setup.js';
 import peopleRoutes from './routes/people.js';
 import teamRoutes from './routes/teams.js';
 import serviceRoutes from './routes/services.js';
+import servingRuleRoutes from './routes/serving-rules.js';
 import songFileRoutes from './routes/songfiles.js';
 import seriesRoutes from './routes/series.js';
 import checkinRoutes from './routes/checkin.js';
@@ -71,6 +73,9 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
     next();
   });
 
+  // Public demo only: shut the routes that reach real services or take real files (demo-profile.js).
+  if (publicDemoOn()) app.use(demoGuard);
+
   // Stripe's notices about gifts: the raw body is needed to check their signature, so this comes
   // before the JSON parser and the app-header check.
   app.post('/stripe/webhook', express.raw({ type: () => true, limit: '1mb' }), stripeWebhook(db));
@@ -101,6 +106,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(peopleRoutes(db, { uploadDir }));
   api.use(teamRoutes(db));
   api.use(serviceRoutes(db, { now }));
+  api.use(servingRuleRoutes(db));
   api.use(songFileRoutes(db, { uploadDir }));
   api.use(seriesRoutes(db, { now }));
   api.use(stationRoutes(db));
@@ -212,6 +218,13 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   });
 
   const pub = path.join(root, 'public');
+  // Public demo only: the same pages with the "made up" bar added (the live Hub serves them untouched).
+  if (publicDemoOn()) {
+    const withBanner = (file) => (_req, res) => res.type('html').send(
+      fs.readFileSync(path.join(pub, file), 'utf8').replace('</head>', '  <link rel="stylesheet" href="/css/demo.css">\n  <script src="/js/demo-banner.js" defer></script>\n</head>'));
+    for (const [urls, file] of [[['/', '/app.html'], 'app.html'], [['/login', '/login.html'], 'login.html'], [['/app/', '/app/index.html'], 'app/index.html'],
+      [['/checkin', '/checkin.html'], 'checkin.html'], [['/give', '/give.html'], 'give.html'], [['/privacy', '/privacy.html'], 'privacy.html']]) app.get(urls, withBanner(file));
+  }
   app.use(express.static(pub, { extensions: ['html'], index: false }));
   const page = (file) => (_req, res) => res.sendFile(path.join(pub, file));
   app.get('/login', page('login.html'));
@@ -244,6 +257,13 @@ export function trustProxy(v) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const port = Number(process.env.PORT) || 8090;
+  // Public demo (MB_PUBLIC_DEMO=1): its own throwaway database and no real services, and never the
+  // live database below. Loaded only here, so the live Hub never touches the demo code.
+  if (publicDemoOn()) (await import('./publicdemo.js')).runPublicDemo({ createApp, port, root });
+  else startLive(port);
+}
+
+function startLive(port) {
   const db = openDb();
   if (devLoginRequested() && !devLoginAllowed()) {
     console.warn('WARNING: MB_DEV_LOGIN=1 is set but IGNORED, because this server looks live (RENDER or NODE_ENV=production). Test sign-in stays off. Remove MB_DEV_LOGIN from the environment settings.');

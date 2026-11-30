@@ -7,6 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { requireRole } from '../auth.js';
 import { bad, notFound, int, str, oneOf, audit } from '../http.js';
+import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 
 export const KINDS = ['chart', 'lyrics', 'sheet', 'audio', 'other'];
 const TYPES = {
@@ -46,6 +47,7 @@ export default function songFileRoutes(db, { uploadDir }) {
 
   // The file itself: ?name=… (the original file name) and the type from Content-Type.
   r.post('/songs/:id/files', requireRole('leader'), express.raw({ type: () => true, limit: '40mb' }), (req, res) => {
+    if (publicDemoOn()) return res.status(403).json({ error: NOT_IN_DEMO }); // the demo takes no files, whatever the address looked like
     const s = song(req.params.id);
     const mime = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (!TYPES[mime]) throw bad('Add a PDF, picture, text file or audio (MP3, M4A, WAV).');

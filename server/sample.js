@@ -35,11 +35,18 @@ export function sampleFileState(file) {
 
 // The real location of a path, following symlinks as far as it exists, so a link inside data/
 // can't point the seed at a file somewhere else.
-function realish(p) {
+export function realish(p) {
   const abs = path.resolve(p);
   const tail = [];
   let head = abs;
-  while (!fs.existsSync(head) && path.dirname(head) !== head) { tail.unshift(path.basename(head)); head = path.dirname(head); }
+  for (let hops = 0; !fs.existsSync(head) && path.dirname(head) !== head && hops < 40; hops++) {
+    // A link whose target doesn't exist (yet) still points somewhere: follow it by hand.
+    let link;
+    try { link = fs.readlinkSync(head); } catch { /* not a link */ }
+    if (link !== undefined) { head = path.resolve(path.dirname(head), link); continue; }
+    tail.unshift(path.basename(head));
+    head = path.dirname(head);
+  }
   return path.join(fs.realpathSync(head), ...tail);
 }
 

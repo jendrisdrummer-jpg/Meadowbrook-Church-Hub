@@ -1,5 +1,5 @@
 // Admin settings: church, campuses, check-in & attendance, sign-in & accounts, and the people import.
-import { api, get, post, patch, put, del, html, mount, icon, dialog, formData, exclusiveCampusBoxes, options, toast, fail, displayName, pickPerson, chips, confirm, fmtUtcDate, lowerLabel } from '../lib.js';
+import { api, get, post, patch, put, del, html, mount, icon, notInDemo, dialog, formData, exclusiveCampusBoxes, options, toast, fail, displayName, pickPerson, chips, confirm, fmtUtcDate, lowerLabel } from '../lib.js';
 import { state, setTitle, go, campusName, applyTheme, drawBrandMark, drawChrome, groupWords, refreshCourseLabels } from '../app.js';
 import { course, coursesLc } from '../labels.js';
 import { gradeLabel } from '../checkin-rules.js';
@@ -369,7 +369,7 @@ async function accounts(panel, q = '') {
   const mine = state.me.campusIds || [];
   mount(panel, html`${limited ? html`<div class="alert small" data-scope-note>${SCOPE_NOTE} You can manage accounts for your own campuses.</div>` : html`<form class="card stack" style="max-width:820px" data-signin>
     <h2>Who can sign in</h2>
-    ${auth.email === false ? html`<div class="alert warn small">Email sign-in (codes and passwords) isn’t set up yet, so people can only use Google. Add <code>MB_SMTP_USER</code> and <code>MB_SMTP_PASS</code> in your host’s settings (see README → Email).</div>` : ''}
+    ${auth.email === false && !state.me.demo ? html`<div class="alert warn small">Email sign-in (codes and passwords) isn’t set up yet, so people can only use Google. Add <code>MB_SMTP_USER</code> and <code>MB_SMTP_PASS</code> in your host’s settings (see README → Email).</div>` : ''}
     <label class="field">On their own, with Google or their email<select name="sign_in_policy">${options([
       { value: 'anyone', label: 'Anyone: people in People, and new people (added to People)' },
       { value: 'directory', label: 'Only people whose email is in People, and church accounts' },
@@ -582,6 +582,7 @@ function drawMapping(box, csv, pv) {
 // ---------------------------------------------------------------- checks
 // Is this server set up safely for real use? Yes/no checks from the server; no secrets shown.
 async function checks(panel) {
+  if (state.me.demo) return mount(panel, notInDemo('Checks', 'These checks are about a real church’s live settings (payments, Google, email, backups), none of which are connected in the demo.'));
   const c = await get('/admin/production-checks');
   const empty = await get('/households/empty').catch(() => ({ count: 0, households: [] }));
   let reviewing = false;

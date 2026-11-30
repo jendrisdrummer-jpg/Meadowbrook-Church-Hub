@@ -7,6 +7,7 @@ import { bad, notFound, forbidden, int, str, required, audit, localNow } from '.
 import { seesTeamDetail } from '../team-scope.js';
 import { revokeCheckin } from './checkin.js';
 import { closeStreams } from '../live.js';
+import { ruleCount } from './serving-rules.js';
 
 export default function teamRoutes(db) {
   const r = Router();
@@ -83,6 +84,8 @@ export default function teamRoutes(db) {
     res.json({
       ...t,
       can_manage: canManage(req, t),
+      // A small coverage count for leaders and staff (people whose rule limits when they serve).
+      ...(detail ? { rule_count: ruleCount(db, t.id) } : {}),
       positions: db.prepare('SELECT * FROM positions WHERE team_id = ? ORDER BY sort, name').all(t.id),
       // has_account is only yes or no (whether they can sign in), never who or how. reachable (an
       // email or an account, so a request can arrive) is only for people who see the team's contact details.
@@ -113,12 +116,14 @@ export default function teamRoutes(db) {
     if (!canManage(req, t)) throw forbidden();
     const b = { ...req.body };
     if (b.name !== undefined) b.name = required(b.name, 'Team name');
+    if (b.members_set_rules !== undefined) b.members_set_rules = b.members_set_rules === true || b.members_set_rules === 1 ? 1 : 0; // anything but true or 1 is off
     if (b.campus_id !== undefined) {
       if (rank(req.user.role) < rank('staff')) throw forbidden();
       b.campus_id = int(b.campus_id);
       if (!canCampus(req.user, b.campus_id)) throw forbidden();
     }
-    updateFields(db, 'teams', t.id, b, ['name', 'campus_id', 'color', 'description', 'archived']);
+    updateFields(db, 'teams', t.id, b, ['name', 'campus_id', 'color', 'description', 'archived', 'members_set_rules']);
+    if (b.members_set_rules !== undefined && b.members_set_rules !== t.members_set_rules) audit(db, req, 'team.serving_rules_setting', { team_id: t.id, members_set_rules: Boolean(b.members_set_rules) });
     res.json(getTeam(t.id));
   });
 
