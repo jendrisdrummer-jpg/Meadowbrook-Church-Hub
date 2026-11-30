@@ -140,6 +140,8 @@ leaders, staff and admins in. Leader access can also come **automatically** from
 | | Volunteer | Leader | Staff | Admin |
 |---|:-:|:-:|:-:|:-:|
 | Own schedule, accept/decline, away dates | ✓ | ✓ | ✓ | ✓ |
+| Set **their own** serving rule for a team they are on ("When I can serve", inside the team's page in the app), only while the team's **Members can set their own serving rule** setting is on (default on) | ✓ | ✓ | ✓ | ✓ |
+| Set anyone's serving rule on a team they **lead**, and turn the team's setting on or off | | ✓ (their teams) | ✓ | ✓ |
 | Edit **their own** phone and birthday (More → My info; saved straight to their People record), and, for an adult in a household, that household's home address (it changes for the whole family), and send a “Tell the office” note. A teen whose record is a child can change their phone only, not their birthday (age decides check-in rooms). Never email, family, role, status, campus or notes: see `routes/me.js` | ✓ | ✓ | ✓ | ✓ |
 | Order of service for services they serve at; all services in the app | ✓ | ✓ | ✓ | ✓ |
 | Chat with their teams and groups; tasks | ✓ | ✓ | ✓ | ✓ |
@@ -160,6 +162,10 @@ leaders, staff and admins in. Leader access can also come **automatically** from
 | App Builder (open it, save the app, upload its pictures) | Only with the **Edit the app** flag (any role) | | | ✓ (always) |
 | Website page (open it; later steps: build and publish the church website) | Only with the **Edit the website** flag (any role) | | | ✓ if the admin covers every campus (always); a campus-limited admin needs the flag |
 | Settings, campuses, accounts, profile fields, import, merge duplicates, backups, reset Mux key | | | | ✓ |
+
+### Serving rules
+
+`PUT` and `DELETE /people/:id/teams/:teamId/rule`: allowed for (1) the person themselves, only when the team's `members_set_rules` is on (otherwise a kind 403: "Your team leaders set the serving pattern for Worship…"); (2) a leader of that team, for people on that team, and only within the campuses of their account (a campus-limited leader can't reach people or teams at another campus); (3) staff and admins whose campuses cover both the person and the team. Anyone else gets 403 before anything about the person or team is revealed (reach is checked before the team-membership check, and "not found" reads as 403 for a campus-limited caller; a volunteer asking about a team they aren't on is told only "You’re not on that team"); the person must be on the team (400 otherwise). Leaders and staff can still set rules while the team setting is off. **Every change is audited** (`serving_rule.set`, `serving_rule.clear`, with `by_self`), and so is turning the team setting on or off (`team.serving_rules_setting`). The rule note is shown only to staff, that team's leaders and the person themselves. People who may schedule a team see the rule summary; a **leader of another team** sees the roster as a volunteer would (no rule count). A rule is a preference: any leader who may schedule the team can confirm a one-off override, which is tagged and told to the volunteer. Nothing about rules appears on Home or in announcements; volunteers find it only inside the team.
 
 ### Team leaders and other teams
 

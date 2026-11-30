@@ -34,8 +34,30 @@ phone. **Nobody hears anything until you tap Send requests**, so you can take yo
 4. Short on time? **Fill open spots** beside a team fills that team's gaps.
 5. People you add show **Not asked yet**. Tap **Send N requests**, check the list, then send.
 
+## Serving rules: "3rd Sundays only"
+
+Some people can only serve certain weeks. A **serving rule** records that for one person on one team,
+and scheduling follows it.
+
+1. Open the person (**People**), find the team under **Teams and serving** and tap **Change** on the
+   line beneath it. It reads **Any week** until a rule is set.
+2. Pick **Certain weeks of the month** (tick 1st to 5th) or **Every other week** and the date it starts
+   from. If you like, add **at most N times a month** and tick **only these services** (shown when the
+   team has more than one). A sentence at the bottom says what you are saving. Tap **Save**.
+3. Volunteers can set their own: in the app, **Serve → My teams**, open the team, **When I can serve**.
+   Nothing about it appears on Home. To stop that for a team (for example when you need everyone
+   available), untick **Members can set their own serving rule** on the team's page. You and staff can
+   always set it for them. The team page also says how many people have a rule.
+4. When you schedule: people outside their rule are left out of **Fill open spots**, sit lower in the
+   pick list with an **Outside rule** tag, and need your confirmation if you choose them. The spot keeps
+   the tag, and their request says "This is outside your usual serving rule for Worship: 3rd Sundays only",
+   so they can easily decline.
+
+Every change to a rule is recorded (who, when). The person's page shows "Set by" under it.
+
 ## What the labels mean
 
+- **Outside rule**: scheduled by hand outside the person's serving rule (see above).
 - **Not asked yet**: added, but no request sent. **Waiting**: asked, no reply yet.
   **Accepted** and **Declined** (with their reason underneath, if they gave one).
 - **Can't be reached**: this person has no email or account, or has turned notices off. Tap the
