@@ -1484,8 +1484,8 @@ body:has(.site-ed) .content { max-width: none; }
 
 /* ------------------------------------------------------------- Home: your church at a glance */
 .glance { margin: 22px 0 6px; }
-.g-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
-.g-card { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.g-grid { display: flex; flex-wrap: wrap; gap: 14px; }
+.g-card { display: flex; flex-direction: column; gap: 12px; padding: 20px; flex: 1 1 290px; min-width: 0; }
 .g-head { display: flex; align-items: center; gap: 8px; }
 .g-head h3 { margin: 0; font: 400 1.125rem/1.2 var(--serif); letter-spacing: -.01em; flex: 1; min-width: 0; }
 .g-ic { display: inline-flex; color: var(--muted); flex: none; }
@@ -1519,6 +1519,6 @@ body:has(.site-ed) .content { max-width: none; }
 .g-act:hover { background: var(--hover); text-decoration: none; }
 .g-act-ic { display: grid; place-items: center; width: 24px; height: 24px; border: 0; background: none; color: var(--accent-text); }
 .g-act-ic .ic { width: 18px; height: 18px; }
-@media (max-width: 640px) { .g-grid { grid-template-columns: 1fr; } .g-num b { font-size: 2.125rem; } }
+@media (max-width: 640px) { .g-num b { font-size: 2.125rem; } }
 .home-flow .glance { margin-top: 0; }
 .g-grid > .g-card { margin: 0; }

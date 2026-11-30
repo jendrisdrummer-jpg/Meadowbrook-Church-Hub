@@ -251,5 +251,4 @@ bare 16px icon in `--muted`; quick actions are a bare icon over a short label (n
 room), with a verb for adding (“Add a person”, no “+ ”). Never show a big 0: show the next real fact or one plain
 sentence, and draw a sparkline only with two or more non-zero points. Donut colours are accent, sage
 (`--good-fill`), `--text-2` and `--line-2` (four at most); amber means “needs attention” and is never a category colour.
-A number and its chart must count the same thing, or the chart says what it counts in a caption. The grid uses
-`repeat(auto-fit, minmax(290px, 1fr))` so a short last row stretches.
+A number and its chart must count the same thing, or the chart says what it counts in a caption. The grid is a wrapping flex row (`flex: 1 1 290px` per card) so a short last row stretches to fill the width.
