@@ -1,6 +1,7 @@
 // Customise Home: which cards, in what order. Pure, so it can be tested without a browser.
 // DEFAULT_ORDER must match HOME_CARDS in server/routes/me.js (the server only accepts these ids).
-export const DEFAULT_ORDER = ['attention', 'services', 'serving', 'attendance', 'away', 'totals', 'glance'];
+// 'studies' (the card #194 added) now lives in the glance section as the Bible studies card; the id stays valid so a saved layout never fails.
+export const DEFAULT_ORDER = ['attention', 'services', 'serving', 'attendance', 'studies', 'away', 'totals', 'glance'];
 // The standard Home, in order, for each kind of account: staff and admins see the church first, team leaders their
 // week first, anyone else their own serving (plus a glance card if a switch gives them one).
 export const ORDER_FOR = {

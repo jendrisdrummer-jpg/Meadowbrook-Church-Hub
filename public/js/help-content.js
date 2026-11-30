@@ -197,6 +197,19 @@ const SECTIONS = [
     note: 'Please keep personal matters out of the Hub. Notes are for practical things only, like “prefers mornings”.',
   },
   {
+    id: 'log-study', title: 'How to log a Bible study', min: 'staff', flag: 'logStudies',
+    intro: 'After you meet with a student, log it so the church knows how many studies are happening each week. It takes about ten seconds.',
+    hub: [
+      html`Open ${b('Bible studies')} under ${b('Grow')} in the menu (in ${b('More')} on a phone). If you teach a study but don’t coordinate, it’s called ${b('My Bible studies')}.`,
+      html`Tap ${b('Log a session')} on your study. The date is today. Change it if you met earlier, up to 60 days back.`,
+      html`Add the lesson if you like, such as “Lesson 3, Who is God”, and untick anyone who wasn’t there. Tap ${b('Log it')}.`,
+      html`If your church has chosen a chat for this, a short message goes there for you, such as “Sarah Lee met with John Park: Lesson 3, Who is God”. Only names, the material and the lesson are posted, never your note or anyone’s contact details.`,
+      html`Made a mistake? Tap ${b('Edit')} or the bin beside the session. A message already posted in the chat is not changed.`,
+      html`Coordinators can log for a teacher who doesn’t have an account: choose the study, then ${b('Log it')}. The teacher’s name is used.`,
+    ],
+    note: 'Keep the note practical, like “moving to Thursdays”. Please keep personal matters out of the Hub.',
+  },
+  {
     id: 'checkin', title: 'Kids’ check-in', min: 'leader',
     intro: 'Kids’ check-in holds families’ and children’s details, so only some people can use it.',
     hub: [

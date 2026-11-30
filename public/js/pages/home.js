@@ -21,8 +21,7 @@ export default async function home(el) {
     // Volunteers with none of these switches have no cards (the server returns none); skip the request for them.
     // A flag holder below staff gets that area's card, as the area's own page allows.
     can('leader') || state.me.courses || state.managesClasses || state.me.studies || state.me.finance || state.me.lifeGroups
-      ? loadGlance(campusQuery(), { me: state.me, groupOne: gw.one, groupMany: gw.many, courseOne: course(), courseMany: courses(), fmtDate }) : ''])
-    ;
+      ? loadGlance(campusQuery(), { me: state.me, groupOne: gw.one, groupMany: gw.many, courseOne: course(), courseMany: courses(), fmtDate }) : '']);
 
   // Volunteers: anything waiting for a reply comes first, then what's coming up.
   const row = (a) => html`<tr>

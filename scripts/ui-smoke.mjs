@@ -123,6 +123,11 @@ async function main() {
     db.prepare("INSERT INTO study_completions (person_id, material_id, material_title, teacher_names, teacher_ids, completed_on, source) VALUES (?, ?, 'Foundations', 'A past teacher', ?, '2025-11-02', 'profile')").run(ppl[1], foundations, JSON.stringify([ppl[0]]));
     db.prepare("INSERT INTO study_requests (person_id, format, topic, times, share_contact) VALUES (?, 'one_on_one', ?, 'Weekday evenings', 1)").run(ppl[4], `Prayer and the life of a disciple ${'with very long words like supercalifragilisticexpialidocious '.repeat(3)}`.slice(0, 200));
     smokeStudyPerson = ppl[0];
+    // Logged sessions over recent weeks (relative to the real clock), so the numbers, trend and list have something to show.
+    const sess = db.prepare("INSERT INTO study_sessions (study_id, held_on, material_id, material_title, lesson, students, logged_for) VALUES (?, date('now', ?), ?, 'Foundations', ?, ?, ?)");
+    for (const [days, lesson] of [[-1, 'Lesson 3, Who is God'], [-4, 'Lesson 2'], [-9, 'Lesson 1'], [-12, ''], [-16, ''], [-23, ''], [-30, ''], [-37, ''], [-44, '']]) {
+      sess.run(s1, `${days} days`, foundations, lesson, JSON.stringify([{ id: ppl[1], name: 'A student' }]), ppl[0]);
+    }
     // A paired check-in iPad, so the Stations page is checked with a real row (its table once ran off phones).
     db.prepare("INSERT INTO checkin_devices (name, campus_id, token_hash, device) VALUES ('Kids hallway iPad', (SELECT MIN(id) FROM campuses), 'ui-smoke-token-hash', 'iPad (10th generation)')").run();
     // Long names, titles and emails, and repeating services: layouts that only broke on real phones.
@@ -965,13 +970,25 @@ async function main() {
           const tiles = await page.$$eval('.stats .stat span', (s) => s.map((x) => x.textContent.trim()));
           if (tiles.join('|') !== 'Active studies|Paused|Finished this year|Waiting for a match') problems.push(`tiles show [${tiles.join(', ')}]`);
           const tabs = await page.$$eval('[role=tab]', (s) => s.map((x) => x.textContent.trim().replace(/\s+\d+$/, '')));
-          if (tabs.join('|') !== 'Waiting|Studies|Teachers|Materials|People') problems.push(`tabs show [${tabs.join(', ')}]`);
+          if (tabs.join('|') !== 'Waiting|Studies|Sessions|Teachers|Materials|People') problems.push(`tabs show [${tabs.join(', ')}]`);
           await page.click('[data-tab=waiting]');
           await page.waitForSelector('[data-start]', { timeout: 3000 }).catch(() => problems.push('The waiting request did not show'));
           // A 200-character topic must wrap, not push the page sideways.
           const over = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
           if (size === 'phone' && over > 2) problems.push(`The Waiting tab scrolls sideways by ${over}px on a phone`);
           await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-waiting.png`), fullPage: true });
+          // Sessions: the headline number, the recent list, the chat setting, and the log form.
+          if (!(await page.locator('.sess-week .att-spark').count())) problems.push('The last-week number and trend did not show');
+          await page.click('[data-tab=sessions]');
+          await page.waitForSelector('[data-recent] table', { timeout: 3000 }).catch(() => problems.push('The recent sessions did not show'));
+          const overS = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+          if (size === 'phone' && overS > 2) problems.push(`The Sessions tab scrolls sideways by ${overS}px on a phone`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-sessions.png`), fullPage: true });
+          await page.click('[data-log]');
+          await page.waitForSelector('dialog[open] [name=held_on]', { timeout: 3000 }).catch(() => problems.push('The Log a session form did not open'));
+          await page.selectOption('dialog[open] [name=study_id]', { index: 1 }).catch(() => {});
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-log-form.png`) });
+          await page.keyboard.press('Escape');
           await page.click('[data-tab=materials]');
           await page.waitForSelector('[data-add-material]', { timeout: 3000 }).catch(() => problems.push('The materials tab did not open'));
           await page.click('[data-tab=studies]');
