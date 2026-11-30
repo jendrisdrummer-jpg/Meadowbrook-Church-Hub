@@ -11,7 +11,7 @@ let picked = null; // the page chosen in the picker, kept while the person moves
 const previewUrl = (p) => `/site-preview${p.slug === '' ? '/' : `/${p.slug}`}?embed=1`;
 
 // Draws a page at its real width inside a smaller box: the frame is scaled down to fit whatever room there is.
-function fit(el) {
+export function fit(el) {
   const boxes = [...el.querySelectorAll('[data-shot]')];
   // Both boxes get the same height (the larger scaled one); each frame is then taller than its page's first screen
   // by the right amount (height / scale), so the laptop simply shows a bit more of the page.

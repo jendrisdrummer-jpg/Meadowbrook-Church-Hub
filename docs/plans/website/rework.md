@@ -1096,7 +1096,7 @@ This **replaces W4 onward in plan.md section 15.** W1 to W3 stand. Each step is 
 | Step | What | Replaces | Owner can see when it lands | Hours |
 |---|---|---|---|---|
 | **R1** (built; see [features](../../features.md)) | The website space: Website menu replacing the Hub sidebar under `#/website/...`, routes, **Overview** (live laptop and phone previews, "Edit this page", status card) | | The new Website space | 8-10 |
-| **R2** | **Pages** screen: tree with menu folders, "…" menu, search, large preview, reorder with keyboard alternative, menu structure in site globals | | Manage pages the SnapPages way | 12-16 |
+| **R2** (built; see [features](../../features.md)) | **Pages** screen: tree with menu folders, "…" menu, search, large preview, reorder with keyboard alternative, menu structure in site globals | | Manage pages the SnapPages way | 12-16 |
 | **R3** | **Full-screen editor shell**: top bar, rail, real-size canvas, Screen switch, Page and Theme tabs (Theme tab empty), Pages drawer with outline, close; Hub chrome hidden; today's panel carried across; phone "edit text" route | The editor no longer cramped | 20-26 |
 | **R4** | Floating section and block toolbars, gutter icons, **Blocks drawer** (icon grid, current blocks plus Spacer and Icon), **Sections gallery** v1 (today's sections with themed thumbnails), Page settings drawer General tab | part of W4 | Feels like the reference builder | 14-18 |
 | **R5** | Drag and drop for sections and blocks, "+" insertion points, in-place text with the rich-text toolbar, live-region announcements | W4 | **First hands-on try of the editor** | 16-22 |
@@ -1106,7 +1106,7 @@ This **replaces W4 onward in plan.md section 15.** W1 to W3 stand. Each step is 
 | **R9** | Section variants from design.md, the Sections gallery to about 35 themed previews, effects (reveals, highlight, circle scribble, mosaic hero, marquee, grain and duotone) | W6 part 2 | A varied, crafted-looking page | 16-22 |
 | **R10** | Hub live blocks 1: service times, find a campus, latest message and archive, watch live, events; Video; `data.js` | W7 | Real times and messages on the page | 16-20 |
 | **R11** | **Versions and Publish**: migration for `site_versions` (needs approval), Save version, Versions tab, restore, publish check, `site.publish` audit | part of W8 | Publish, and go back to earlier drafts | 12-16 |
-| **R12** | Hosts: test address, share links, staging with noindex, 404 page, redirects table, **Domain** settings screen | rest of W8 | **A real test site at its own address** | 16-20 |
+| **R12** (note: the public header draws the R2 menu, so it must show only published pages, escape every name and drop empty folders) | Hosts: test address, share links, staging with noindex, 404 page, redirects table, **Domain** settings screen | rest of W8 | **A real test site at its own address** | 16-20 |
 | **R13** | Forms blocks: plan-your-visit routed to the scheduled First Impressions team chat, I'm new, any public Form; **Forms** menu link | W9 | Guests can say they're coming | 12-16 |
 | **R14** | Life groups (with types), courses, Kids age groups, Leadership, Giving and App promo blocks | W10 | Groups, courses, leaders on the site | 14-18 |
 | **R15** | **Template engine**: `templates.js`, first-run picker, apply, switch (look only and rebuild with Parked), plus **Open Doors** | | Pick a complete site | 18-24 |
