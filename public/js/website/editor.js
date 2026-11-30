@@ -391,6 +391,7 @@ export default async function editor(el, pageId) {
     if (typeof id !== 'string') return;
     apply((d) => ops.addSection(d, index, id), { then: (r) => r.id, say: 'Section added.' });
     send({ type: 'select', id: S.selected });
+    frame.focus(); // keys now act on the new section (Delete needs focus on the page, not on the rail button)
   }
   const afterSelected = () => { const a = at(); return a ? a.section ? ops.locate(S.doc, a.section.id).si + 1 : S.doc.sections.length : S.doc.sections.length; };
   const showShortcuts = () => dialog({ title: 'Keyboard shortcuts', submit: '', cancel: 'Close', body: shortcutsBody() });
