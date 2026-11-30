@@ -245,6 +245,14 @@ h3 { font-size: 0.9375rem; font-weight: 600; margin: 0 0 6px; }
 .wrap { overflow-wrap: anywhere; min-width: 0; }
 .study-person { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .study-person:last-of-type { border-bottom: 0; }
+/* Bible study sessions: last week is the big number, with this week so far and a 12-week trend. */
+.sess-week { display: grid; grid-template-columns: auto 1fr minmax(160px, 1.3fr); gap: 10px 32px; align-items: center; margin-bottom: 18px; }
+.sess-big b { display: block; font: 400 3rem/1.05 var(--serif); letter-spacing: -.02em; font-variant-numeric: lining-nums tabular-nums; }
+.sess-big > span { display: block; }
+.sess-side div { padding: 2px 0; }
+.sess-side b { font: 400 1.5rem/1.2 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
+.sess-trend .att-spark-wrap { margin-top: 0; }
+@media (max-width: 640px) { .sess-week { grid-template-columns: auto 1fr; } .sess-trend { grid-column: 1 / -1; } }
 .study-contact { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 2px; overflow-wrap: anywhere; }
 .study-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .icon-btn.tap { min-width: 44px; min-height: 44px; }
