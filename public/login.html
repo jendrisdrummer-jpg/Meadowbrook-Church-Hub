@@ -39,7 +39,7 @@
     }
   </style>
 </head>
-<body>
+<body class="login-page">
   <main class="card login">
     <div class="head">
       <div class="brand-mark">M</div>
@@ -51,6 +51,13 @@
 
     <!-- Sign in: Google, or email + password -->
     <div class="view" data-view="signin">
+      <!-- Public demo only: one click into a made-up account (shown when /auth/options lists them) -->
+      <section id="demo" class="demo-pick hidden" aria-label="Explore the demo">
+        <p class="muted small demo-note">This is a sample site with made-up people. No password needed. Explore as:</p>
+        <div class="demo-grid" id="demo-grid"></div>
+        <div class="or">or</div>
+        <button type="button" class="btn wide" id="demo-app">Try the member app</button>
+      </section>
       <form id="password" class="hidden" autocomplete="on">
         <label class="field">Email<input type="email" name="email" required autocomplete="email"></label>
         <label class="field">Password<input type="password" name="password" required autocomplete="current-password"></label>
@@ -156,7 +163,26 @@
     $('#or').classList.toggle('hidden', !(google && opts.email));
     $('#create-link').classList.toggle('hidden', !opts.signups);
     $('#dev').classList.toggle('hidden', !opts.dev);
-    $('#none').classList.toggle('hidden', google || opts.email || opts.dev);
+    $('#none').classList.toggle('hidden', google || opts.email || opts.dev || Boolean(opts.demo));
+    // Public demo: a button for each made-up account, and one that opens the member app as a volunteer.
+    if (opts.demo) {
+      $('#demo').classList.remove('hidden');
+      $('#sub').textContent = 'Church Hub demo';
+      const go = async (who, to) => {
+        error('');
+        const r = await post('/auth/demo', { who });
+        if (r.ok) location.href = to; else error(r.data.error);
+      };
+      for (const a of opts.demo) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `btn${a.key === 'pastor' ? ' primary' : ''}`;
+        b.textContent = a.note ? `${a.label} (${a.note})` : a.label;
+        b.addEventListener('click', () => go(a.key, next));
+        $('#demo-grid').append(b);
+      }
+      $('#demo-app').addEventListener('click', () => go('volunteer', '/app/'));
+    }
 
     document.addEventListener('click', (e) => {
       const go = e.target.closest('[data-go]');

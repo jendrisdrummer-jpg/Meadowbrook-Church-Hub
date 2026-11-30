@@ -19,6 +19,7 @@ how it's built and how to change it.
 | [guides/](guides/README.md) | **Staff beta guides** in plain language: getting started, scheduling, attendance, media, the phone app, and a 15-item beta checklist |
 | [leadership-preview.md](leadership-preview.md) | **Current milestone:** the owner's personal testing checklist on the live site, the leadership demo guide, likely questions, a one-page feature overview, known issues and next steps |
 | [deploy-runbook.md](deploy-runbook.md) | Deploying `milestone-1` to Render: pre-deploy checks, owner steps, the first hour, go/no-go, rollback, env var list, rehearsal record |
+| [public-demo.md](public-demo.md) | The public demo: a free, separate Render service with a made-up church for friends and prospects; the owner's Render steps, env vars, how it keeps apart from the live Hub |
 | [restore-drill.md](restore-drill.md) | Backup restore drill on a laptop (offline mode), and its record |
 | [testing.md](testing.md) | Test layers, writing tests, core workflow regression checklist, phone checks |
 | [release-checklist.md](release-checklist.md) | Release-readiness checklist for significant features |

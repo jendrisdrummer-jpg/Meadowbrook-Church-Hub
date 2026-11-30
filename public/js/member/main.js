@@ -401,7 +401,7 @@ async function give(el, tab, q) {
     ? html`<div class="card m-big-action">${icon('heart')}<h2 style="margin:0">Thank you for your generosity</h2>
         <p class="muted" style="margin:0">Give securely online, one time or recurring.</p>
         <a class="btn primary" href="${url}" target="_blank" rel="noopener">Give now ${icon('external')}</a></div>`
-    : html`<div class="m-empty">${icon('heart')}<p>Online giving isn’t set up yet.</p></div>`);
+    : html`<div class="m-empty">${icon('heart')}<p>${app.demo ? 'Online giving isn’t available in the demo.' : 'Online giving isn’t set up yet.'}</p></div>`);
 }
 
 function page(el, tab) {

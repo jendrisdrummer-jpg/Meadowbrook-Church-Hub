@@ -3,12 +3,13 @@
 // textToRich() turns that into the rich-text model (never HTML); richToText() turns the model back. Pure.
 // Links are filtered again by cleanDoc on save, so a typed javascript: link never survives.
 
-const ESC = /[\\*[\]]/g;
-const esc = (s) => s.replace(ESC, (c) => `\\${c}`);
+// Backslash and star always need a backslash. A bracket only does where it would start a link ("[a](b)") in plain
+// words, so "[Say which ages]" shows as typed; inside a link's own words every bracket is escaped.
+const esc = (s, inLink = false) => s.replace(/[\\*]/g, (c) => `\\${c}`).replace(inLink ? /[[\]]/g : /\[(?=[^\]]*\]\()/g, (c) => `\\${c}`);
 const mark = (t, run) => (run.b && run.i ? `***${t}***` : run.b ? `**${t}**` : run.i ? `*${t}*` : t);
 
 const runText = (r) => {
-  const t = mark(esc(String(r.t).replace(/\n/g, ' ')), r);
+  const t = mark(esc(String(r.t).replace(/\n/g, ' '), !!r.href), r);
   return r.href ? `[${t}](${r.href.replace(/\)/g, '%29')})` : t;
 };
 const runsText = (runs) => runs.map(runText).join('');

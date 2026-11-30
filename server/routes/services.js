@@ -7,6 +7,8 @@ import { ensureServices } from './series.js';
 import { applyTemplate } from './templates.js';
 import { filesForSongs } from './songfiles.js';
 import { campusEligibility } from '../eligibility.js';
+import { outsideRule, outsideNote, teamDay } from '../serving-rules.js';
+import { ruleView, typeOptions } from './serving-rules.js';
 import { ledTeamIds, seesTeamDetail, ledPositionsClause } from '../team-scope.js';
 import { notifyScheduled, notifyResponse, remindPending, notifyUnscheduled, assignmentRow, unreachableReasons } from '../notify.js';
 
@@ -348,6 +350,14 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
     if (same) out.push({ level: 'warn', text: `Also on ${same.name} this service` });
     const declined = db.prepare("SELECT 1 FROM assignments WHERE person_id = ? AND service_id = ? AND status = 'declined'").get(personId, s.id);
     if (declined) out.push({ level: 'warn', text: 'Declined this service' });
+    // Their serving rule for this position's team ("3rd Sundays only"). A preference, so it can be overridden.
+    const teamId = positionId != null ? db.prepare('SELECT team_id FROM positions WHERE id = ?').get(positionId)?.team_id : null;
+    const outside = teamId != null ? outsideRule(db, personId, teamId, s) : null;
+    if (outside) {
+      const who = db.prepare('SELECT first_name, nickname FROM people WHERE id = ?').get(personId);
+      const team = db.prepare('SELECT name FROM teams WHERE id = ?').get(teamId);
+      out.push({ level: 'rule', text: `Outside ${who?.nickname || who?.first_name || 'their'}’s ${team?.name || 'team'} rule: ${outside}`, rule: outside });
+    }
     return out;
   }
 
@@ -382,9 +392,15 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
       FROM team_members tm JOIN people p ON p.id = tm.person_id
       WHERE tm.team_id = ? AND p.archived = 0 GROUP BY p.id`).all(pos.id, s.starts_at, s.id, s.starts_at, s.starts_at, pos.id, s.id, s.starts_at, s.starts_at, pos.team_id);
     return rows
-      .map((p) => ({ ...p, plays_position: Boolean(p.plays_position), conflicts: conflictsFor(p.id, s, pos.id), ...eligibility(p.id, s) }))
+      .map((p) => {
+        const conflicts = conflictsFor(p.id, s, pos.id);
+        const ruleHit = conflicts.find((c) => c.level === 'rule');
+        return { ...p, plays_position: Boolean(p.plays_position), conflicts, outside_rule: Boolean(ruleHit), rule_summary: ruleHit?.rule ?? null, ...eligibility(p.id, s) };
+      })
       .sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1)
         || (a.conflicts.some((c) => c.level === 'block') - b.conflicts.some((c) => c.level === 'block'))
+        // People outside their serving rule come after everyone inside it (but before anyone who is away or double-booked).
+        || (a.outside_rule - b.outside_rule)
         || (b.plays_position - a.plays_position)
         // Doing the same job the week before or after counts extra, so people get weeks off.
         || ((a.recent_count + 2 * a.nearby) - (b.recent_count + 2 * b.nearby))
@@ -412,14 +428,19 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
     if (conflicts.some((c) => c.level === 'block') && !req.body?.force) {
       return res.status(409).json({ error: conflicts.filter((c) => c.level === 'block').map((c) => c.text).join('; '), conflicts });
     }
+    // Outside their serving rule: the leader must confirm. The spot keeps the "Outside rule" tag, and the request says so.
+    const ruleHit = conflicts.find((c) => c.level === 'rule');
+    if (ruleHit && !req.body?.allow_outside_rule) {
+      return res.status(409).json({ error: ruleHit.text, outside_rule: true, rule: ruleHit.rule, conflicts });
+    }
     // A new (or re-asked) spot is a draft until the scheduler sends requests.
     // Someone already confirmed in person ("accepted") doesn't need a request.
     const accepted = req.body?.status === 'accepted';
-    db.prepare(`INSERT INTO assignments (service_id, position_id, person_id, status, sent_at) VALUES (?, ?, ?, ?, ${accepted ? "datetime('now')" : 'NULL'})
-      ON CONFLICT(service_id, position_id, person_id) DO UPDATE SET status = excluded.status, responded_at = NULL, decline_reason = '', reminded_at = NULL,
+    db.prepare(`INSERT INTO assignments (service_id, position_id, person_id, status, sent_at, outside_rule) VALUES (?, ?, ?, ?, ${accepted ? "datetime('now')" : 'NULL'}, ?)
+      ON CONFLICT(service_id, position_id, person_id) DO UPDATE SET status = excluded.status, outside_rule = excluded.outside_rule, responded_at = NULL, decline_reason = '', reminded_at = NULL,
         sent_at = CASE WHEN excluded.sent_at IS NOT NULL THEN excluded.sent_at WHEN assignments.status = 'declined' THEN NULL ELSE assignments.sent_at END
       WHERE NOT (assignments.status = 'accepted' AND excluded.status = 'pending')`) // adding someone who already said yes changes nothing
-      .run(s.id, positionId, personId, accepted ? 'accepted' : 'pending');
+      .run(s.id, positionId, personId, accepted ? 'accepted' : 'pending', ruleHit ? 1 : 0);
     const a = db.prepare('SELECT id FROM assignments WHERE service_id = ? AND position_id = ? AND person_id = ?').get(s.id, positionId, personId);
     res.status(201).json({ ok: true, id: a.id, conflicts });
   });
@@ -475,6 +496,12 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
     // A leader who isn't staff sees only the teams they lead here.
     const led = ledTeamIds(db, req.user);
     if (led && teamId && !led.has(teamId)) throw forbidden();
+    // The team's roster, rules and notes only go to someone who covers its campus.
+    if (teamId) {
+      const t = db.prepare('SELECT campus_id FROM teams WHERE id = ?').get(teamId);
+      if (!t) throw notFound('Team');
+      if (!canCampus(req.user, t.campus_id)) throw forbidden();
+    }
     ensureServices(db);
     const cf = campusFilter(req.user, 's.campus_id');
     const services = db.prepare(`SELECT s.id, s.campus_id, s.service_type_id, s.title, s.starts_at, s.duration_min, s.locked,
@@ -485,7 +512,7 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
     const ids = services.map((x) => x.id);
     const inIds = `(${[...ids, -1].map(() => '?').join(',')})`;
     const needs = db.prepare(`SELECT service_id, position_id, count FROM service_needs WHERE service_id IN ${inIds}`).all(...ids, -1);
-    const assignments = db.prepare(`SELECT a.id, a.service_id, a.position_id, a.person_id, a.status, a.sent_at, a.decline_reason, p.first_name, p.last_name, p.nickname, p.photo
+    const assignments = db.prepare(`SELECT a.id, a.service_id, a.position_id, a.person_id, a.status, a.sent_at, a.decline_reason, a.outside_rule, p.first_name, p.last_name, p.nickname, p.photo
       FROM assignments a JOIN people p ON p.id = a.person_id WHERE a.service_id IN ${inIds} ORDER BY a.created_at`).all(...ids, -1);
     // Positions of teams at these campuses (or church-wide). Without a team picked, only
     // positions something is needed or scheduled for.
@@ -510,6 +537,11 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
 
     // The team's people: what they play, how often they serve this month (anywhere), and when they're away.
     let members = [];
+    // The rule summary for everyone who schedules this team; the note only for those who see the team in full.
+    const ruleFor = (personId, tid, detail) => {
+      const v = ruleView(db, personId, tid, { showNote: detail });
+      return { rule_summary: v?.restrictive ? v.summary : null, ...(detail && v?.note ? { rule_note: v.note } : {}) };
+    };
     if (teamId) {
       const first = `${month}-01`;
       const last = `${month}-31`;
@@ -527,6 +559,7 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
           is_leader: Boolean(m.is_leader),
           position_ids: String(m.position_ids || '').split(',').filter(Boolean).map(Number),
           away: db.prepare('SELECT start_date, end_date, reason FROM blockouts WHERE person_id = ? AND end_date >= ? AND start_date <= ? ORDER BY start_date').all(m.id, first, last),
+          ...ruleFor(m.id, teamId, detail),
         }));
     }
 
@@ -640,16 +673,20 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
   r.get('/my/schedule', requireRole('volunteer'), (req, res) => {
     const pid = req.user.personId;
     if (!pid) return res.json({ linked: false, assignments: [], blockouts: [], teams: [] });
+    const myTeams = db.prepare(`SELECT t.id, t.name, t.color, t.campus_id, t.members_set_rules, tm.is_leader, ps.name position FROM team_members tm JOIN teams t ON t.id = tm.team_id
+        LEFT JOIN positions ps ON ps.id = tm.position_id WHERE tm.person_id = ? ORDER BY t.name`).all(pid)
+      .map(({ campus_id, members_set_rules, ...t }) => ({ ...t, members_set_rules: Boolean(members_set_rules), rule: ruleView(db, pid, t.id, { showNote: true }), service_types: typeOptions(db, { campus_id }), day: teamDay(db, t.id) }));
     res.json({
       linked: true,
-      assignments: db.prepare(`SELECT a.id, a.status, a.decline_reason, s.id service_id, s.starts_at, s.title, s.series,
-          ps.name position, t.name team, t.color team_color, c.name campus, c.short_name campus_short, c.address
+      person_id: pid,
+      assignments: db.prepare(`SELECT a.id, a.status, a.decline_reason, a.outside_rule, s.id service_id, s.starts_at, s.title, s.series,
+          ps.name position, ps.team_id, t.name team, t.color team_color, c.name campus, c.short_name campus_short, c.address
         FROM assignments a JOIN services s ON s.id = a.service_id JOIN positions ps ON ps.id = a.position_id
         JOIN teams t ON t.id = ps.team_id JOIN campuses c ON c.id = s.campus_id
-        WHERE a.person_id = ? AND a.sent_at IS NOT NULL AND s.starts_at >= date('now', '-1 day') ORDER BY s.starts_at`).all(pid),
+        WHERE a.person_id = ? AND a.sent_at IS NOT NULL AND s.starts_at >= date('now', '-1 day') ORDER BY s.starts_at`).all(pid)
+        .map(({ team_id, outside_rule, ...a }) => ({ ...a, outside_rule_text: outside_rule ? outsideNote(db, pid, team_id, a.team) : null })),
       blockouts: db.prepare("SELECT * FROM blockouts WHERE person_id = ? AND end_date >= date('now') ORDER BY start_date").all(pid),
-      teams: db.prepare(`SELECT t.name, t.color, tm.is_leader, ps.name position FROM team_members tm JOIN teams t ON t.id = tm.team_id
-        LEFT JOIN positions ps ON ps.id = tm.position_id WHERE tm.person_id = ? ORDER BY t.name`).all(pid),
+      teams: myTeams,
     });
   });
 
