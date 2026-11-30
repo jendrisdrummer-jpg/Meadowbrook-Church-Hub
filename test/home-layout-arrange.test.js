@@ -1,7 +1,7 @@
 // Customise Home: how a saved layout is applied to the cards a person can see. No server, no dates.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, isStandard, hiddenByDefault, DEFAULT_ORDER } from '../public/js/home-layout.js';
+import { arrange, isStandard, hiddenByDefault, DEFAULT_ORDER, orderFor, blocks, ORDER_FOR, shortRange } from '../public/js/home-layout.js';
 import { HOME_CARDS } from '../server/routes/me.js';
 
 const ids = (cards) => cards.map((c) => c.id);
@@ -47,4 +47,26 @@ test('the standard Home leaves out attendance and totals when glance is there, b
   assert.ok(!isStandard(arrange(DEFAULT_ORDER, null), DEFAULT_ORDER));
   const saved = arrange(DEFAULT_ORDER, { order: DEFAULT_ORDER, hidden: [] });
   assert.ok(saved.every((c) => !c.hidden));
+});
+
+test('standard order per role: staff see the church first, leaders their week first, volunteers their serving', () => {
+  assert.deepEqual(orderFor('admin').slice(0, 5), ['attention', 'glance', 'serving', 'services', 'away']);
+  assert.deepEqual(orderFor('staff'), orderFor('admin'));
+  assert.deepEqual(orderFor('leader'), ['attention', 'serving', 'services', 'away', 'glance']);
+  assert.deepEqual(orderFor('volunteer'), ['serving', 'glance']);
+  for (const list of Object.values(ORDER_FOR)) assert.ok(list.every((id) => HOME_CARDS.includes(id)), 'every id is one the server accepts');
+});
+
+test('blocks: neighbouring cards share a row, wide sections stand alone, and moving a card splits the row', () => {
+  assert.deepEqual(blocks(orderFor('staff').filter((id) => !['attendance', 'totals'].includes(id))),
+    [{ wide: true, ids: ['attention'] }, { wide: true, ids: ['glance'] }, { wide: false, ids: ['serving', 'services', 'away'] }]);
+  assert.deepEqual(blocks(['serving', 'attention', 'services', 'away']).map((b) => b.ids), [['serving'], ['attention'], ['services', 'away']]);
+  assert.deepEqual(blocks([]), []);
+});
+
+test('shortRange: a compact away range for the Home card', () => {
+  assert.equal(shortRange('2026-12-02', '2026-12-09'), 'Dec 2–9');
+  assert.equal(shortRange('2026-12-05', '2026-12-05'), 'Dec 5');
+  assert.equal(shortRange('2026-12-30', '2027-01-02'), 'Dec 30 – Jan 2');
+  assert.equal(shortRange('2026-03-04'), 'Mar 4');
 });

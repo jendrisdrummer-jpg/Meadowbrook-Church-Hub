@@ -89,6 +89,23 @@ export function buildGlance(db, user, { campusId, today, at, spots }) {
         const pick = wide('s.campus_id');
         const count = (extra, ...more) => db.prepare(`SELECT COUNT(*) n FROM studies s WHERE ${cf.sql}${pick.sql} AND ${extra}`).get(...cf.args, ...pick.args, ...more).n;
         studies = { active: count("s.status = 'active'"), finished_30: count("s.status = 'finished' AND s.finished_on >= ?", since) };
+        // Sessions the way the Bible studies page counts them (/studies/sessions/summary): Sunday to Saturday weeks, "last week" is
+        // the latest complete one, the same campus rule as that page (a campus picked in the sidebar is strict). People = everyone
+        // who took part in those sessions (the students ticked, plus the teacher it was logged for), each counted once.
+        const thisWeek = sundayOf(today);
+        const lastWeek = addDays(thisWeek, -7);
+        const first = addDays(lastWeek, -7 * (WEEKS - 1));
+        const rows = db.prepare(`SELECT x.held_on, x.students, x.logged_for FROM study_sessions x JOIN studies s ON s.id = x.study_id
+          WHERE x.held_on >= ? AND x.held_on <= ? AND ${cf.sql}${campusId ? ' AND s.campus_id = ?' : ''}`).all(first, addDays(lastWeek, 6), ...cf.args, ...(campusId ? [campusId] : []));
+        const weeks = Array.from({ length: WEEKS }, (_, i) => addDays(first, i * 7)).map((week) => ({ week, n: rows.filter((x) => x.held_on >= week && x.held_on <= addDays(week, 6)).length }));
+        const people = new Set();
+        for (const x of rows) {
+          if (x.held_on < lastWeek) continue;
+          if (x.logged_for) people.add(x.logged_for);
+          try { for (const st of JSON.parse(x.students || '[]')) people.add(st.id); } catch { /* an unreadable row adds no one */ }
+        }
+        const activeNow = db.prepare(`SELECT COUNT(*) n FROM studies s WHERE s.status = 'active' AND ${cf.sql}${campusId ? ' AND s.campus_id = ?' : ''}`).get(...cf.args, ...(campusId ? [campusId] : [])).n;
+        studies.sessions = { last_week: { start: lastWeek, end: addDays(lastWeek, 6), count: weeks[WEEKS - 1].n, people: people.size }, weeks, active: activeNow };
       }
       return courses || studies ? { key: 'grow', courses, studies } : null;
     },
