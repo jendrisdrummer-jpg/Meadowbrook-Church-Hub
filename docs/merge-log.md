@@ -92,6 +92,14 @@ No migrations. The owner merged it after a fresh backup; Checks were clean. Roll
 
 The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far. After deploy: set the groups name to Life group / Life groups in Settings → Church; grant the Life groups team and Course managers switches.
 
-Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, written as migration 44; Courses took 44, Life groups 45 and group types 46; the website switch (W1, #172) takes 47, so it becomes 48; the website pages (W2) are also written as 48, so whichever of #163 and W2 merges second renumbers to 49). The held child-safety stack renumbers after them.
+**Deployed 29 November 2026, evening CT:** PR #181. It held:
+- #176: group types (a per-church list, e.g. Serve, Growth, Social) and a church-written groups description. Migration 46.
+- Website builder W1–W3 and polish (#172, #177, #179, #180): the "Edit the website" switch (campus-limited admins need it), pages, starter pages, a private draft preview, and the visual editor in a sandboxed frame. Not public yet. Migrations 47 and 48. Each step security-reviewed with findings fixed; the art director rated the editor ready on a laptop.
+- #178: review follow-ups (revoked course completions can be re-earned, finished notice after commit, unlinked Course managers out of campus-limited admins' reach).
+- #175 (art-director agent) and #174 (merge log): agent setup and docs only.
+
+The owner merged it after a fresh backup; Render showed Live and Checks were clean. Rollback: none so far. Check-in service worker cache now v6. After deploy: set Kinds of groups to Serve, Growth, Social, paste the groups description, and give each Life group its type.
+
+Held: #162 (two-campus features, security-reviewed and fixed) and #163 (the Mux and YouTube archive, written as migration 44; 44–48 are now shipped, so it becomes 49). The held child-safety stack renumbers after it.
 
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).

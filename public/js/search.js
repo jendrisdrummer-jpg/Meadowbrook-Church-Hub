@@ -5,7 +5,7 @@ import { get, html, mount, icon, avatar } from './lib.js';
 const TYPE_ICON = { person: 'user', team: 'teams', song: 'music', service: 'calendar', event: 'calendar', media: 'play', task: 'tasks', page: 'link' };
 let open = null;
 
-// pages(): the hub pages this person can open, as [{ path, label, icon, external }].
+// pages(): the hub pages this person can open, as [{ path, label, also (older name), icon, external }].
 export function initSearch(pages, go) {
   document.addEventListener('keydown', (e) => {
     const typing = /^(input|textarea|select)$/i.test(e.target.tagName) || e.target.isContentEditable;
@@ -43,7 +43,7 @@ export function openSearch(pages, go) {
     close();
     if (it.external) location.href = it.href; else go(it.href);
   };
-  const pageMatches = (q) => pages().filter((p) => !q || p.label.toLowerCase().includes(q)).slice(0, q ? 4 : 8)
+  const pageMatches = (q) => pages().filter((p) => !q || `${p.label} ${p.also || ''}`.toLowerCase().includes(q)).slice(0, q ? 4 : 8)
     .map((p) => ({ type: 'page', title: p.label, sub: 'Go to page', href: p.path, external: p.external, icon: p.icon }));
 
   function draw(groups, q) {
