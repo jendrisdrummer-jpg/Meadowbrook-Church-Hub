@@ -428,7 +428,7 @@ steps use **your admin account** unless they say otherwise.
   decides how it looks.
 
 #### 8. App Builder: the church changes its own app (3 min)
-- **Click:** **App Builder** (under Church app). Show the tab list, the phone preview, **Me** and **A
+- **Click:** **App** (under Online). Show the tab list, the phone preview, **Me** and **A
   guest**, then a widget such as **Announcement** or **Link list**. **Don't press Save changes.**
   Leave with **Discard changes** if you changed anything.
 - **Say:** "Staff with the **Edit the app** switch can rearrange tabs and add a banner or a list of
