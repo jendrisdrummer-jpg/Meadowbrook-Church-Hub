@@ -14,6 +14,8 @@ import { csvRecords, toCsv } from '../csv.js';
 import { eligibleCampuses } from '../eligibility.js';
 import { ledPositionsClause, seesTeamDetail } from '../team-scope.js';
 import { visibleFields, valueFromText, setValues } from './fields.js';
+import { ruleView, typeOptions } from './serving-rules.js';
+import { teamDay } from '../serving-rules.js';
 
 export const STATUSES = ['guest', 'regular', 'member', 'inactive'];
 const PERSON_FIELDS = ['first_name', 'last_name', 'nickname', 'email', 'phone', 'birthdate', 'gender', 'grade', 'campus_id',
@@ -163,9 +165,20 @@ export default function peopleRoutes(db, { uploadDir }) {
         members: db.prepare('SELECT id, first_name, last_name, nickname, household_role, birthdate, photo FROM people WHERE household_id = ? AND archived = 0 ORDER BY household_role, birthdate').all(household.id),
         ...(staff ? { pickups: db.prepare('SELECT * FROM household_pickups WHERE household_id = ?').all(household.id) } : {}),
       },
-      teams: db.prepare(`SELECT t.id, t.name, t.color, tm.is_leader, ps.name position FROM team_members tm
+      // Each team carries the person's serving rule (the note only for staff and that team's leaders)
+      // and whether the person may change it: the viewer's own team leadership or staff reach decides.
+      teams: db.prepare(`SELECT t.id, t.name, t.color, t.campus_id, t.members_set_rules, tm.is_leader, ps.name position FROM team_members tm
         JOIN teams t ON t.id = tm.team_id LEFT JOIN positions ps ON ps.id = tm.position_id
-        WHERE tm.person_id = ? AND t.archived = 0 ORDER BY t.name`).all(p.id),
+        WHERE tm.person_id = ? AND t.archived = 0 ORDER BY t.name`).all(p.id).map(({ campus_id, members_set_rules, ...t }) => ({
+        ...t,
+        members_set_rules: Boolean(members_set_rules),
+        // The rule (and its note) only for those who see the team in full, and the person's own page.
+        rule: seesTeamDetail(db, req.user, t.id) || p.id === req.user.personId
+          ? ruleView(db, p.id, t.id, { showNote: (seesTeamDetail(db, req.user, t.id) && canCampus(req.user, campus_id)) || p.id === req.user.personId }) : null,
+        can_set_rule: (staff || seesTeamDetail(db, req.user, t.id)) && canCampus(req.user, campus_id) && canCampus(req.user, p.campus_id),
+        service_types: typeOptions(db, { campus_id }),
+        day: teamDay(db, t.id),
+      })),
       upcoming: db.prepare(`SELECT a.id, a.status, a.sent_at, s.id service_id, s.starts_at, s.title, ps.name position, c.short_name campus
         FROM assignments a JOIN services s ON s.id = a.service_id JOIN positions ps ON ps.id = a.position_id
         JOIN campuses c ON c.id = s.campus_id
@@ -345,6 +358,7 @@ export default function peopleRoutes(db, { uploadDir }) {
       const hh = getHousehold(dup.household_id);
       if (hh && !canCampus(req.user, hh.campus_id)) throw new HttpError(403, 'The duplicate belongs to a family at a campus you don’t cover, so it can’t be merged here. Ask an admin who covers that campus to merge them.');
     }
+    let rulesMoved = 0; let rulesDropped = 0; // serving rules carried over, and the duplicate's that lost to the kept person's
     let keptCustomer = false; // both had a Stripe customer: the duplicate's stays where it is
     const movedUsers = []; // accounts whose linked person changes: their live chat reconnects
     tx(db, () => {
@@ -352,6 +366,16 @@ export default function peopleRoutes(db, { uploadDir }) {
         db.prepare(`UPDATE OR IGNORE ${table} SET ${col} = ? WHERE ${col} = ?`).run(keep.id, dup.id);
       }
       db.prepare('UPDATE OR IGNORE team_members SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
+      // Serving rules: the kept person's rule for a team wins; the duplicate's moves only where there is none.
+      for (const rule of db.prepare('SELECT * FROM serving_rules WHERE person_id = ?').all(dup.id)) {
+        if (db.prepare('SELECT 1 FROM serving_rules WHERE person_id = ? AND team_id = ?').get(keep.id, rule.team_id)) { rulesDropped++; continue; }
+        rulesMoved++;
+        db.prepare(`INSERT INTO serving_rules (person_id, team_id, weeks, every_other_from, max_per_month, note, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(keep.id, rule.team_id, rule.weeks, rule.every_other_from, rule.max_per_month, rule.note, rule.updated_by, rule.updated_at);
+        db.prepare(`INSERT INTO serving_rule_services (person_id, team_id, service_type_id) SELECT ?, team_id, service_type_id FROM serving_rule_services WHERE person_id = ? AND team_id = ?`)
+          .run(keep.id, dup.id, rule.team_id);
+      }
+      db.prepare('DELETE FROM serving_rules WHERE person_id = ?').run(dup.id); // its chosen services go with it
       db.prepare('UPDATE OR IGNORE attendance SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
       db.prepare('DELETE FROM attendance WHERE person_id = ?').run(dup.id);
       // Profile answers: the kept person's answer wins; the duplicate's moves only where there was none.
@@ -420,7 +444,7 @@ export default function peopleRoutes(db, { uploadDir }) {
       if (dupNotes) db.prepare("UPDATE people SET notes = trim(coalesce(notes, '') || CASE WHEN trim(coalesce(notes, '')) = '' THEN '' ELSE char(10) END || ?) WHERE id = ?").run(`From merged record: ${dupNotes}`, keep.id);
     });
     for (const id of movedUsers) closeStreams({ userId: id });
-    audit(db, req, 'person.merge', `${dup.id} → ${keep.id}${keptCustomer ? ' (both had a giving customer; the duplicate’s was left in place)' : ''}`);
+    audit(db, req, 'person.merge', `${dup.id} → ${keep.id}${rulesMoved || rulesDropped ? ` (rules_moved: ${rulesMoved}, rules_dropped: ${rulesDropped})` : ''}${keptCustomer ? ' (both had a giving customer; the duplicate’s was left in place)' : ''}`);
     if (!keep.household_id && dup.household_id) audit(db, req, 'household.member_add', { person_id: keep.id, household_id: dup.household_id, role: getPerson(keep.id).household_role, via: 'merge' });
     // The duplicate's existing account moves with the merge (it was already linked; nobody new is linked).
     for (const x of dupUsers) audit(db, req, 'user.link', { user_id: x.id, person_id: keep.id, from_person_id: dup.id, via: 'merge' });

@@ -3,6 +3,7 @@
 import { get, post, patch, del, html, raw, mount, icon, fmtDate, fmtTime, dialog, formData, toast, toastAction, fail, today } from './lib.js';
 import { isIOS, isMobile, isInstalled, inShell, pushSupported, canPromptInstall, promptInstall, currentSubscription, enablePush, disablePush } from './push.js';
 import { courses } from './labels.js';
+import { editRule, ruleText, setBy } from './serving-rule.js';
 
 const ROLES = ['volunteer', 'leader', 'staff', 'admin'];
 
@@ -38,12 +39,25 @@ export async function drawSchedule(el, { planHref, decline: askDecline, notifyCa
         <div style="margin-top:6px"><b>${a.position}</b> <span class="muted">· ${a.team}</span></div>
         <div class="muted small">${fmtTime(a.starts_at)} at ${a.campus}${a.title ? ` · ${a.title}` : ''}</div>
         ${a.decline_reason ? html`<div class="muted small">“${a.decline_reason}”</div>` : ''}
+        ${a.outside_rule_text && a.status !== 'declined' ? html`<div class="small" style="margin-top:6px">${icon('info', 'ic small-ic')} ${a.outside_rule_text}</div>` : ''}
         <div class="row" style="margin-top:10px">
           ${a.status !== 'accepted' ? html`<button class="btn small primary" data-accept="${a.id}">Accept</button>` : ''}
           ${a.status !== 'declined' ? html`<button class="btn small" data-decline="${a.id}">Can’t make it</button>` : ''}
           <a class="btn small ghost" href="${planHref(a)}">Order of service</a>
         </div>
       </div>`;
+
+  // A team is a quiet fold-out: "When I can serve" lives inside it, never on the main screen. A team that turned
+  // self-service off still shows the pattern its leaders set, without a Change button.
+  const mayEdit = (t) => t.members_set_rules || t.is_leader;
+  const teamRow = (t) => (!mayEdit(t) && !t.rule?.restrictive
+    ? html`<div class="row" style="padding:4px 0"><span class="dot" style="background:${t.color}"></span>${t.name}${t.position ? html`<span class="muted">· ${t.position}</span>` : ''}${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}</div>`
+    : html`<details class="team-detail" data-team-detail="${t.id}"><summary><span class="dot" style="background:${t.color}"></span>${t.name}${t.position ? html`<span class="muted">· ${t.position}</span>` : ''}${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}</summary>
+      <div class="rule-line small"><b>When I can serve:</b> <span class="${t.rule?.restrictive ? '' : 'muted'}">${ruleText(t.rule)}</span>
+        ${t.rule?.note ? html`<span class="muted">“${t.rule.note}”</span>` : ''}
+        ${setBy(t.rule) && !t.rule.updated_by_self ? html`<span class="muted">${setBy(t.rule)}</span>` : ''}
+        ${mayEdit(t) ? html`<button type="button" class="btn small ghost" data-rule="${t.id}" aria-label="Change when I can serve with ${t.name}">Change</button>`
+          : html`<span class="muted">Your team leaders set this.</span>`}</div></details>`);
 
   mount(el, html`<div class="grid two">
     <div class="stack">
@@ -62,8 +76,7 @@ export async function drawSchedule(el, { planHref, decline: askDecline, notifyCa
       </div>
       ${notifyCard ? html`<div class="card app-card notify-banner" data-app-card></div>` : ''}
       <div class="card"><h2>My teams</h2>
-        ${d.teams.length ? d.teams.map((t) => html`<div class="row" style="padding:4px 0"><span class="dot" style="background:${t.color}"></span>${t.name}${t.position ? html`<span class="muted">· ${t.position}</span>` : ''}${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}</div>`)
-          : html`<p class="muted">You’re not on a team yet.</p>`}
+        ${d.teams.length ? d.teams.map((t) => teamRow(t)) : html`<p class="muted">You’re not on a team yet.</p>`}
       </div>
     </div>
   </div>`);
@@ -91,6 +104,11 @@ export async function drawSchedule(el, { planHref, decline: askDecline, notifyCa
         if (b) toastAction('Date removed.', 'Undo', () => post('/blockouts', { start_date: b.start_date, end_date: b.end_date, reason: b.reason || '' }).then(() => reload('[data-away]')).catch(fail));
       }
       if (t.matches('[data-away]')) await away();
+      if (t.dataset.rule) {
+        const team = d.teams.find((x) => x.id === Number(t.dataset.rule));
+        const others = d.teams.filter((x) => x.id !== team.id && mayEdit(x));
+        if (await editRule({ personId: d.person_id, team, rule: team.rule, others })) reload(`[data-team-detail="${team.id}"] [data-rule]`);
+      }
     } catch (err) { fail(err); }
   };
   const away = async () => {
