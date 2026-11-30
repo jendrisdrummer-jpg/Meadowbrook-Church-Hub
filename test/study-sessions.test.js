@@ -282,7 +282,66 @@ test('the recent list: coordinators see every study they reach, a teacher only t
 test('people merge moves the sessions to the kept person', async () => {
   const dup = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id) VALUES ('Tommy', 'Test', 1)").run().lastInsertRowid);
   db.prepare('UPDATE study_sessions SET logged_for = ? WHERE study_id = ?').run(dup, S.tom);
+  db.prepare('UPDATE study_sessions SET students = ? WHERE study_id = ?').run(JSON.stringify([{ id: P.jane, name: 'Jane Test' }, { id: dup, name: 'Tommy Test' }]), S.tom);
   const r = await api('admin', 'POST', `/people/${P.tom}/merge`, { duplicate_id: dup });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(db.prepare('SELECT logged_for FROM study_sessions WHERE study_id = ?').get(S.tom).logged_for, P.tom);
+  assert.deepEqual(JSON.parse(db.prepare('SELECT students FROM study_sessions WHERE study_id = ?').get(S.tom).students), [{ id: P.jane, name: 'Jane Test' }, { id: P.tom, name: 'Tommy Test' }], 'student ids follow the kept person, in order');
+});
+
+test('only a coordinator who covers every campus changes the chat setting; anyone may read it', async () => {
+  const before = getSetting(db, 'study_chat_post', true);
+  assert.equal((await api('northcoord', 'GET', '/studies/settings')).status, 200);
+  const r = await api('northcoord', 'PUT', '/studies/settings', { post_to_chat: !before });
+  assert.equal(r.status, 403);
+  assert.equal(getSetting(db, 'study_chat_post', true), before);
+  assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: before })).status, 200);
+});
+
+test('links in a lesson are left out of the chat post', async () => {
+  db.exec('DELETE FROM study_sessions'); db.exec('DELETE FROM messages');
+  const r = await api('sarah', 'POST', `/studies/${S.sarah}/sessions`, { lesson: 'Lesson 2 https://example.com/x', held_on: '2026-06-10' });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.posted, true);
+  const [m] = chatMessages();
+  assert.ok(!m.body.includes('http'), m.body);
+  assert.match(m.body, /Lesson 2$/);
+});
+
+test('chat posts are limited to ten an hour per account; the session still saves', async () => {
+  db.exec('DELETE FROM study_sessions'); db.exec('DELETE FROM messages');
+  db.exec('DELETE FROM audit_log');
+  const days = Array.from({ length: 11 }, (_, i) => `2026-06-${String(i + 1).padStart(2, '0')}`);
+  for (const d of days.slice(0, 10)) assert.equal((await api('sarah', 'POST', `/studies/${S.sarah}/sessions`, { held_on: d })).data.posted, true);
+  assert.equal(chatMessages().length, 10);
+  const r = await api('sarah', 'POST', `/studies/${S.sarah}/sessions`, { held_on: days[10] });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.posted, false);
+  assert.equal(chatMessages().length, 10);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM study_sessions').get().n, 11);
+});
+
+test('quiet list: last session counts only studies the coordinator reaches, and archived teachers are left out', async () => {
+  db.exec('DELETE FROM study_sessions');
+  P.walt = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id) VALUES ('Walt', 'Test', 1)").run().lastInsertRowid);
+  const mk = (campus) => { const id = Number(db.prepare('INSERT INTO studies (campus_id, started_on) VALUES (?, ?)').run(campus, '2026-01-05').lastInsertRowid); db.prepare("INSERT INTO study_people (study_id, person_id, role) VALUES (?, ?, 'teacher')").run(id, P.walt); return id; };
+  mk(1); const south = mk(2);
+  db.prepare("INSERT INTO study_sessions (study_id, held_on, students, logged_for, logged_by) VALUES (?, '2026-04-01', '[]', ?, ?)").run(south, P.walt, U.coord);
+  const walt = async (who) => (await api(who, 'GET', '/studies/sessions/summary')).data.quiet_teachers.find((t) => t.name === 'Walt Test');
+  assert.equal((await walt('northcoord')).last_session_on, null, 'South session is not visible to a North coordinator');
+  assert.equal((await walt('coord')).last_session_on, '2026-04-01');
+  db.prepare('UPDATE people SET archived = 1 WHERE id = ?').run(P.walt);
+  assert.equal(await walt('coord'), undefined);
+  db.prepare('UPDATE people SET archived = 0 WHERE id = ?').run(P.walt);
+});
+
+test('logged_by says "A coordinator" for an account with no person, never an email', async () => {
+  db.exec('DELETE FROM study_sessions');
+  const r = await api('coord', 'POST', `/studies/${S.tom}/sessions`, { held_on: '2026-06-09' });
+  assert.equal(r.status, 201);
+  const list = (await api('sarah', 'GET', `/studies/sessions?study=${S.sarah}`)).data;
+  assert.equal(list.length, 0);
+  const mine = (await api('coord', 'GET', `/studies/sessions?study=${S.tom}`)).data;
+  assert.equal(mine[0].logged_by, 'A coordinator');
+  assert.ok(!JSON.stringify(mine).includes('coord@'));
 });

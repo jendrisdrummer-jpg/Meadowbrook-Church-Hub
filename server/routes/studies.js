@@ -23,6 +23,7 @@ const LESSON_MAX = 120;
 const SESSION_BACK_DAYS = 60; // how far back a session can be logged
 const IMPORT_MAX_ROWS = 2000;
 const REQUESTS_PER_HOUR = 5;
+const CHAT_POSTS_PER_HOUR = 10; // session posts per account; past it the session still saves, just unposted
 const SEARCHES = 120; // name searches per account per 10 minutes
 const SEARCH_WINDOW = 10 * 60e3;
 const isStaff = (user) => rank(user.role) >= rank('staff');
@@ -461,7 +462,7 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
   const sundayOf = (d) => addDays(d, -new Date(`${d}T12:00:00Z`).getUTCDay());
   const oneLine = (v, max) => str(String(v ?? '').replace(/\s+/g, ' '), max);
   const SESSION_SELECT = `SELECT x.*, s.campus_id, s.status study_status,
-      t.first_name t_first, t.last_name t_last, t.nickname t_nick, bp.first_name b_first, bp.last_name b_last, bp.nickname b_nick, bu.email b_email
+      t.first_name t_first, t.last_name t_last, t.nickname t_nick, bp.first_name b_first, bp.last_name b_last, bp.nickname b_nick
     FROM study_sessions x JOIN studies s ON s.id = x.study_id LEFT JOIN people t ON t.id = x.logged_for
     LEFT JOIN users bu ON bu.id = x.logged_by LEFT JOIN people bp ON bp.id = bu.person_id`;
   const canEditSession = (req, x) => (canStudies(req.user) && canCampus(req.user, x.campus_id)) || (x.logged_by === req.user.id && teaches(req, x.study_id));
@@ -469,7 +470,7 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
     id: x.id, study_id: x.study_id, held_on: x.held_on, material_title: x.material_title, lesson: x.lesson, note: x.note,
     students: JSON.parse(x.students || '[]'), // [{ id, name }]
     teacher: x.logged_for ? { id: x.logged_for, name: nameOf({ first_name: x.t_first, last_name: x.t_last, nickname: x.t_nick }) } : null,
-    logged_by: x.b_first ? nameOf({ first_name: x.b_first, last_name: x.b_last, nickname: x.b_nick }) : (x.b_email || '').split('@')[0],
+    logged_by: x.b_first ? nameOf({ first_name: x.b_first, last_name: x.b_last, nickname: x.b_nick }) : 'A coordinator',
     can_edit: canEditSession(req, x),
   });
   const getSession = (id) => {
@@ -511,13 +512,14 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
     // Quiet teachers: nothing logged on any of their active studies since three weeks ago (new studies get that long to start).
     const since = addDays(t, -21);
     const mineStudies = "SELECT sp2.study_id FROM study_people sp2 JOIN studies s2 ON s2.id = sp2.study_id WHERE sp2.person_id = p.id AND sp2.role = 'teacher' AND sp2.removed_at IS NULL AND s2.status = 'active'";
+    const cf3 = campusFilter(req.user, 's3.campus_id');
     const quiet = db.prepare(`SELECT p.id, p.first_name, p.last_name, p.nickname,
         EXISTS (SELECT 1 FROM users u WHERE u.person_id = p.id AND u.active = 1) has_account,
-        (SELECT MAX(x.held_on) FROM study_sessions x WHERE x.study_id IN (SELECT study_id FROM study_people WHERE person_id = p.id AND role = 'teacher')) last_on
+        (SELECT MAX(x.held_on) FROM study_sessions x JOIN studies s3 ON s3.id = x.study_id WHERE ${cf3.sql} AND x.study_id IN (SELECT study_id FROM study_people WHERE person_id = p.id AND role = 'teacher' AND removed_at IS NULL)) last_on
       FROM study_people sp JOIN studies s ON s.id = sp.study_id JOIN people p ON p.id = sp.person_id
-      WHERE sp.role = 'teacher' AND sp.removed_at IS NULL AND s.status = 'active' AND s.started_on <= ? AND ${w}
+      WHERE sp.role = 'teacher' AND sp.removed_at IS NULL AND s.status = 'active' AND s.started_on <= ? AND p.archived = 0 AND ${w}
         AND NOT EXISTS (SELECT 1 FROM study_sessions x WHERE x.held_on >= ? AND x.study_id IN (${mineStudies}))
-      GROUP BY p.id ORDER BY last_on IS NOT NULL, last_on, p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE LIMIT 50`).all(since, ...args, since);
+      GROUP BY p.id ORDER BY last_on IS NOT NULL, last_on, p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE LIMIT 50`).all(...cf3.args, since, ...args, since);
     res.json({
       today: t,
       last_week: { start: lastWeek, end: addDays(thisWeek, -1), count: between(lastWeek, addDays(thisWeek, -1)) },
@@ -537,7 +539,7 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
   r.get('/studies/settings', requireStudies, (req, res) => {
     res.json({ ...chatSetting(), chats: hooks.studyChats?.(req) ?? [] });
   });
-  r.put('/studies/settings', requireStudies, (req, res) => {
+  r.put('/studies/settings', requireStudies, requireAllCampuses, (req, res) => {
     const b = req.body || {};
     if (b.post_to_chat !== undefined && typeof b.post_to_chat !== 'boolean') throw bad('Say whether to post to the chat.');
     const now = chatSetting();
@@ -559,12 +561,16 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
   function chatLine(teacher, students, material, lesson) {
     const names = students.map((n) => oneLine(n, 80));
     const who = names.length > 6 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || 'their student';
-    const what = [material, lesson].filter(Boolean).join(', ');
+    const clean = String(lesson ?? '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim(); // no links in a church-wide post
+    const what = [material, clean].filter(Boolean).join(', ');
     return `${oneLine(teacher, 120)} met with ${who}${what ? `: ${what}` : '.'}`;
   }
   // Best effort: a chat that has gone away must never stop a session being saved.
   function postSession(req, teacher, students, material, lesson) {
     if (!chatSetting().post_to_chat) return false;
+    // The log was audited just before this, so it counts itself.
+    const recent = db.prepare("SELECT COUNT(*) n FROM audit_log WHERE user_id = ? AND action = 'study.session_log' AND at > datetime('now', '-1 hour')").get(req.user.id).n;
+    if (recent > CHAT_POSTS_PER_HOUR) return false;
     const chatId = chatSetting().chat_id;
     if (!chatId || !hooks.studyPosted) return false;
     try { return hooks.studyPosted(chatId, chatLine(teacher.name, students, material, lesson), req.user.personId === teacher.id ? req.user.id : null); } catch { return false; }

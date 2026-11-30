@@ -145,6 +145,7 @@ export default async function studies(el) {
   async function sessions(panel) {
     const [rows, settings] = await Promise.all([get('/studies/sessions?limit=50'), get('/studies/settings')]);
     const quiet = numbers.quiet_teachers;
+    const readOnly = Boolean(state.me.campusIds); // only a coordinator who covers every campus may change the church-wide setting
     mount(panel, html`${quiet.length ? html`<div class="card" style="margin-bottom:14px"><div class="card-head"><h2>Haven’t logged in ${numbers.quiet_days / 7} weeks</h2><span class="pill warn">${quiet.length}</span></div>
         <table class="list pair"><tbody>${quiet.map((t) => html`<tr><td><b>${who(t)}</b>${t.has_account ? '' : html` <span class="pill">No account yet</span>`}</td>
           <td class="muted small">${t.last_session_on ? `Last session ${fmtDate(t.last_session_on)}` : 'Nothing logged yet'}</td></tr>`)}</tbody></table>
@@ -152,13 +153,14 @@ export default async function studies(el) {
       <h2 style="margin:0 0 10px">Recent sessions</h2><div data-recent>${sessionList(rows, { empty: 'No sessions logged yet. Tap “Log a session” after a study meets.' })}</div>
       <div class="card" style="margin-top:18px"><h2 style="margin:0 0 8px">Post in a chat</h2>
         <p class="muted small" style="margin:0 0 10px">When a session is logged, a short message (who met, and the lesson) is posted in the chat you choose. Editing or deleting a session doesn’t change that message. Notes and contact details are never posted.</p>
-        <div class="form"><label class="check wide"><input type="checkbox" data-post ${settings.post_to_chat ? 'checked' : ''}> Post logged sessions in a chat</label>
-          <label class="field wide">Chat<select data-chat>${options(settings.chats.concat(settings.chat_id && !settings.chats.some((c) => c.id === settings.chat_id) ? [{ id: settings.chat_id, name: settings.chat_name || 'A chat you can’t open' }] : []).map((c) => ({ value: c.id, label: c.name })), settings.chat_id ?? '', { blank: 'Choose a chat…' })}</select>
+        <div class="form"><label class="check wide"><input type="checkbox" data-post ${settings.post_to_chat ? 'checked' : ''} ${readOnly ? 'disabled' : ''}> Post logged sessions in a chat</label>
+          <label class="field wide">Chat<select data-chat ${readOnly ? 'disabled' : ''}>${options(settings.chats.concat(settings.chat_id && !settings.chats.some((c) => c.id === settings.chat_id) ? [{ id: settings.chat_id, name: settings.chat_name || 'A chat you can’t open' }] : []).map((c) => ({ value: c.id, label: c.name })), settings.chat_id ?? '', { blank: 'Choose a chat…' })}</select>
             ${settings.chats.length ? '' : html`<small class="muted">You don’t belong to any team or group chats yet. Ask to be added to the one for Bible studies, then come back.</small>`}</label></div>
         ${settings.post_to_chat && !settings.chat_id ? html`<p class="small" style="margin:0 0 8px">Choose a chat to start posting.</p>` : ''}
-        <button type="button" class="btn small" data-save-chat>Save</button></div>`);
+        ${readOnly ? html`<p class="muted small" style="margin:0">Ask a coordinator who covers every campus to change this.</p>` : html`<button type="button" class="btn small" data-save-chat>Save</button>`}</div>`);
     bindSessions($('[data-recent]', panel), rows, refresh);
-    $('[data-save-chat]', panel).onclick = async () => {
+    const save = $('[data-save-chat]', panel);
+    if (save) save.onclick = async () => {
       const chat = $('[data-chat]', panel).value;
       try {
         await put('/studies/settings', { post_to_chat: $('[data-post]', panel).checked, chat_id: chat ? Number(chat) : null });
