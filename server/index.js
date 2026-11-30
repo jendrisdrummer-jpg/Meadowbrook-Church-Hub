@@ -106,7 +106,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(stationRoutes(db));
   api.use(checkinRoutes(db));
   api.use(attendanceRoutes(db));
-  api.use(dashboardRoutes(db));
+  api.use(dashboardRoutes(db, { now }));
   api.use(fieldRoutes(db));
   api.use(templateRoutes(db));
   api.use(notificationRoutes(db));

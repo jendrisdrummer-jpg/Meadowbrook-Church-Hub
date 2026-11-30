@@ -1,5 +1,7 @@
 import { get, patch, put, del, html, raw, mount, icon, fmtDate, fmtTime, toast, fail, dialog, today } from '../lib.js';
-import { state, can, setTitle, campusQuery } from '../app.js';
+import { state, can, setTitle, campusQuery, groupWords } from '../app.js';
+import { loadGlance } from '../glance.js';
+import { course, courses } from '../labels.js';
 import { greetingForHour } from '../greeting.js';
 import { sparkline, pctChange, changeText } from '../attendance-chart.js';
 import { declineAssignment } from '../myschedule.js';
@@ -14,7 +16,12 @@ export default async function home(el) {
   h1.classList.add('greeting');
   h1.replaceChildren(`${hello}, `, Object.assign(document.createElement('em'), { textContent: first }));
   // Staff and admins also see last Sunday's attendance; a failure here just hides the card.
-  const [d, att] = await Promise.all([get(`/dashboard${campusQuery()}`), can('staff') ? get(`/attendance/summary?weeks=12${campusQuery('&')}`).catch(() => null) : null]);
+  const gw = groupWords();
+  const [d, att, glance] = await Promise.all([get(`/dashboard${campusQuery()}`), can('staff') ? get(`/attendance/summary?weeks=12${campusQuery('&')}`).catch(() => null) : null,
+    // Volunteers have no summary cards (the server returns none); skip the request for them.
+    can('leader') || state.me.courses || state.managesClasses || state.me.studies || state.me.finance || state.me.lifeGroups
+      ? loadGlance(campusQuery(), { me: state.me, groupOne: gw.one, groupMany: gw.many, courseOne: course(), courseMany: courses(), fmtDate }) : ''])
+    ;
 
   // Volunteers: anything waiting for a reply comes first, then what's coming up.
   const row = (a) => html`<tr>
@@ -35,7 +42,7 @@ export default async function home(el) {
     : '';
 
   if (!can('leader')) {
-    mount(el, html`${setupHint}<div class="card"><div class="card-head"><h2>${volunteer && waitingReply.length ? 'Please reply' : 'Your next times serving'}</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>`);
+    mount(el, html`${setupHint}<div class="card"><div class="card-head"><h2>${volunteer && waitingReply.length ? 'Please reply' : 'Your next times serving'}</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>${glance}`);
     bind(el);
     return;
   }
@@ -116,7 +123,7 @@ export default async function home(el) {
   const yourTime = html`<div class="card"><div class="card-head"><h2>Your next time serving</h2><a href="#/my" class="btn small">My schedule</a></div>${mine}</div>`;
   const totals = html`<p class="home-totals muted small"><b>${p.total ?? 0}</b> people · <b>${p.members ?? 0}</b> members · <b>${p.new_guests ?? 0}</b> new guests in 30 days</p>`;
   // Every card has a stable id; the ones this role can't see simply aren't in `cards`.
-  const cards = { attention: tileRow, services, serving: yourTime, away: awayCard, ...(staff ? { attendance: attCard, totals } : {}) };
+  const cards = { attention: tileRow, services, serving: yourTime, away: awayCard, ...(staff ? { attendance: attCard, totals } : {}), ...(glance ? { glance } : {}) };
   const available = DEFAULT_ORDER.filter((id) => cards[id]);
   const layout = state.me.homeLayout;
   const tools = html`<div class="home-tools"><button type="button" class="btn small ghost" data-customise>${icon('settings')} Customise</button></div>`;
@@ -128,11 +135,21 @@ export default async function home(el) {
         <div class="stack">${services}</div>
         <div class="stack">${yourTime}${staff ? attCard : ''}${awayCard}</div>
       </div>
-      ${staff ? totals : ''}`
-    : html`<div class="grid two home-grid home-flow">${arrange(available, layout).filter((c) => !c.hidden).map((c) => html`<div class="${c.id === 'attention' || c.id === 'totals' ? 'wide' : ''}">${cards[c.id]}</div>`)}</div>`;
+      ${staff ? totals : ''}${glance}`
+    : html`<div class="grid two home-grid home-flow">${arrange(available, layout).filter((c) => !c.hidden).map((c) => html`<div class="${['attention', 'totals', 'glance'].includes(c.id) ? 'wide' : ''}">${cards[c.id]}</div>`)}</div>`;
   mount(el, html`${setupHint}${teamHead}${tools}${body}`);
   el.querySelector('[data-customise]').onclick = () => customise(el, available);
   bind(el);
+}
+
+// After "+ Person" / "+ Group" / "+ Course" the page opens by itself; press its add button once it has drawn
+// (a few tries; if it never shows up the person simply lands on the page).
+function openAdd() {
+  let tries = 0;
+  const t = setInterval(() => {
+    const b = document.querySelector('[data-actions] [data-add], [data-actions] [data-new]');
+    if (b) { clearInterval(t); b.click(); } else if (++tries > 20) clearInterval(t);
+  }, 100);
 }
 
 function bind(el) {
@@ -140,6 +157,10 @@ function bind(el) {
     // Remember which tab or team the link should open on; the link itself then does its normal thing.
     const go = e.target.closest('[data-tab-go]');
     if (go) { try { sessionStorage.setItem('mb.service.tab', go.dataset.tabGo); } catch { /* not remembered */ } }
+    // Quick actions on the glance cards: "Guests" opens People already filtered; "+ Person" opens its Add dialog.
+    const gp = e.target.closest('[data-g-people]');
+    if (gp) { try { sessionStorage.setItem('mb.people', JSON.stringify({ status: gp.dataset.gPeople })); } catch { /* not remembered */ } }
+    if (e.target.closest('[data-g-add]')) openAdd();
     const sched = e.target.closest('[data-sched-team]');
     if (sched) {
       try { sessionStorage.setItem('mb.schedule', JSON.stringify({ ...JSON.parse(sessionStorage.getItem('mb.schedule') || '{}'), teamId: Number(sched.dataset.schedTeam) })); } catch { /* not remembered */ }
