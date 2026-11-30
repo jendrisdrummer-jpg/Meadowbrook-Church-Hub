@@ -251,7 +251,7 @@ async function main() {
             await btn.click();
             if ((await btn.getAttribute('aria-expanded')) !== 'true' || !(await page.locator('[data-me] .menu').isVisible())) problems.push('the name button did not open the account menu');
             const mine = page.locator('[data-me] .menu [data-profile]');
-            const linkedPerson = await page.evaluate(() => fetch('/me').then((r) => r.json()).then((m) => m.personId));
+            const linkedPerson = await page.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.personId));
             if (linkedPerson) {
               const want = ['admin', 'staff', 'leader'].includes(who) ? `#/people/${linkedPerson}` : '/app/#/my-info';
               if ((await mine.getAttribute('href').catch(() => null)) !== want) problems.push(`My profile should go to ${want}`);
