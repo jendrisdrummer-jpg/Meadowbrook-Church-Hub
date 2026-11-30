@@ -123,6 +123,10 @@ async function main() {
     db.prepare("INSERT INTO study_completions (person_id, material_id, material_title, teacher_names, teacher_ids, completed_on, source) VALUES (?, ?, 'Foundations', 'A past teacher', ?, '2025-11-02', 'profile')").run(ppl[1], foundations, JSON.stringify([ppl[0]]));
     db.prepare("INSERT INTO study_requests (person_id, format, topic, times, share_contact) VALUES (?, 'one_on_one', ?, 'Weekday evenings', 1)").run(ppl[4], `Prayer and the life of a disciple ${'with very long words like supercalifragilisticexpialidocious '.repeat(3)}`.slice(0, 200));
     smokeStudyPerson = ppl[0];
+    // That person serves on every team in two positions each (7+ teams), one with a serving rule: the grouped Teams and serving list.
+    db.prepare('INSERT OR IGNORE INTO team_members (team_id, person_id, position_id, is_leader) SELECT team_id, ?, id, 0 FROM positions').run(ppl[0]);
+    const ruleTeam = db.prepare('SELECT team_id FROM team_members WHERE person_id = ? ORDER BY team_id LIMIT 1').get(ppl[0]);
+    if (ruleTeam) db.prepare("INSERT OR IGNORE INTO serving_rules (person_id, team_id, weeks) VALUES (?, ?, '3')").run(ppl[0], ruleTeam.team_id);
     // A paired check-in iPad, so the Stations page is checked with a real row (its table once ran off phones).
     db.prepare("INSERT INTO checkin_devices (name, campus_id, token_hash, device) VALUES ('Kids hallway iPad', (SELECT MIN(id) FROM campuses), 'ui-smoke-token-hash', 'iPad (10th generation)')").run();
     // Long names, titles and emails, and repeating services: layouts that only broke on real phones.
@@ -696,6 +700,29 @@ async function main() {
             await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-studies-card.png`), fullPage: true });
           }
           results.push({ area: 'hub', page: '/studies (tiles, tabs, a study, the person card)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-studies-list.png` });
+        }
+        // Teams and serving: one row per team, a rule line only where one is set, and the long list folds after five.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/people/${smokeStudyPerson}`);
+          await page.waitForSelector('[data-team-list]', { timeout: 4000 }).catch(() => problems.push('The Teams and serving list did not appear'));
+          const info = await page.evaluate(() => {
+            const rows = [...document.querySelectorAll('.person-team')];
+            const ids = rows.map((r) => r.querySelector('a[href^="#/teams/"]')?.getAttribute('href'));
+            return { rows: rows.length, unique: new Set(ids).size, shown: rows.filter((r) => r.offsetParent).length, rules: document.querySelectorAll('.rule-line').length, any: /Any week/.test(document.querySelector('[data-team-list]')?.textContent || ''), over: document.documentElement.scrollWidth - innerWidth };
+          });
+          if (info.rows !== info.unique) problems.push('A team appears on more than one row');
+          if (info.any) problems.push('“Any week” is shown on the Teams and serving list');
+          if (info.rules !== 1) problems.push(`Expected one serving rule line, saw ${info.rules}`);
+          if (info.rows > 5) {
+            if (info.shown !== 5) problems.push(`Expected 5 teams before “Show all”, saw ${info.shown}`);
+            await page.click('[data-teams-all]');
+            if (await page.getAttribute('[data-teams-all]', 'aria-expanded') !== 'true') problems.push('Show all did not set aria-expanded');
+            if ((await page.evaluate(() => [...document.querySelectorAll('.person-team')].filter((r) => r.offsetParent).length)) !== info.rows) problems.push('Show all did not reveal every team');
+          }
+          if (size === 'phone' && info.over > 2) problems.push(`The person page scrolls sideways by ${info.over}px on a phone`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-teams.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/people/:id (Teams and serving, grouped by team)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-person-teams.png` });
         }
         // A course with nine steps: the finish column sits after Name, so "Mark finished" is in view without scrolling sideways.
         if (who === 'admin' && only !== 'app') {

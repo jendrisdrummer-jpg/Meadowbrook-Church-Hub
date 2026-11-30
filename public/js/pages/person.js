@@ -17,6 +17,7 @@ const ROLE_HELP = {
   admin: 'Everything, including settings and accounts',
 };
 
+const TEAMS_SHOWN = 5;
 const GRADES = [{ value: -1, label: 'Pre-K' }, { value: 0, label: 'Kindergarten' }, ...Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: gradeLabel(i + 1) }))];
 
 // Plain wording for where someone can serve (see server/eligibility.js for the rules).
@@ -34,6 +35,21 @@ export default async function person(el, id) {
       <div class="kebab-menu hidden" role="menu"><button type="button" role="menuitem" data-merge title="Merge a duplicate record into this one">${icon('copy')} Merge duplicate</button></div></span>` : ''}`);
   const now = new Date().toLocaleDateString('en-CA');
   const h = p.household;
+  // One row per team (the server sends one per position): positions joined, and the serving rule once, since rules are per team.
+  const teamRows = [];
+  for (const t of p.teams) {
+    const row = teamRows.find((r) => r.id === t.id);
+    if (!row) teamRows.push({ ...t, positions: t.position ? [t.position] : [] });
+    else { if (t.position && !row.positions.includes(t.position)) row.positions.push(t.position); row.is_leader ||= t.is_leader; }
+  }
+  const teamRow = (t, hidden) => html`<div class="person-team ${hidden ? 'team-extra hidden' : ''}">
+    <div class="row person-team-main"><a class="person-team-name" href="#/teams/${t.id}"><span class="dot" style="background:${t.color}"></span><span>${t.name}${t.positions.length ? html` <span class="muted">· ${t.positions.join(', ')}</span>` : ''}</span></a>
+      ${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}
+      ${t.can_set_rule && !t.rule?.restrictive ? html`<button type="button" class="btn small ghost" data-rule="${t.id}" aria-label="Set a serving rule for ${displayName(p)} with ${t.name}">Set a serving rule</button>` : ''}</div>
+    ${t.rule?.restrictive ? html`<div class="rule-line small" data-rule-line="${t.id}"><span>${ruleText(t.rule)}</span>
+      ${t.rule.note ? html`<span class="muted">“${t.rule.note}”</span>` : ''}
+      ${setBy(t.rule) ? html`<span class="muted">${setBy(t.rule)}</span>` : ''}
+      ${t.can_set_rule ? html`<button type="button" class="btn small ghost" data-rule="${t.id}" aria-label="Change when ${displayName(p)} serves with ${t.name}">Change</button>` : ''}</div>` : ''}</div>`;
 
   mount(el, html`
     ${p.archived ? html`<div class="alert" style="margin-bottom:14px">This person is archived. ${staff ? html`<button class="btn small" data-unarchive>Restore</button>` : ''}</div>` : ''}
@@ -82,12 +98,8 @@ export default async function person(el, id) {
 
       <div class="stack">
         <div class="card"><div class="card-head"><h2>Teams and serving</h2>${staff ? html`<button class="btn small" data-serves>${icon('edit')} Edit</button>` : ''}</div>
-          ${p.teams.length ? p.teams.map((t) => html`<a class="row" href="#/teams/${t.id}" style="padding:4px 0;color:inherit"><span class="dot" style="background:${t.color}"></span>${t.name}
-            ${t.position ? html`<span class="muted">· ${t.position}</span>` : ''}${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}</a>
-            <div class="rule-line small" data-rule-line="${t.id}"><span class="${t.rule?.restrictive ? '' : 'muted'}">${ruleText(t.rule)}</span>
-              ${t.rule?.note ? html`<span class="muted">“${t.rule.note}”</span>` : ''}
-              ${setBy(t.rule) ? html`<span class="muted">${setBy(t.rule)}</span>` : ''}
-              ${t.can_set_rule ? html`<button type="button" class="btn small ghost" data-rule="${t.id}" aria-label="Change when ${displayName(p)} serves with ${t.name}">Change</button>` : ''}</div>`) : html`<p class="muted">Not on a team.</p>`}
+          ${teamRows.length ? html`<div data-team-list>${teamRows.map((t, i) => teamRow(t, i >= TEAMS_SHOWN))}</div>
+            ${teamRows.length > TEAMS_SHOWN ? html`<button type="button" class="btn small ghost" data-teams-all aria-expanded="false" style="margin-top:6px">Show all ${teamRows.length} teams</button>` : ''}` : html`<p class="muted">Not on a team.</p>`}
           <h3 style="margin-top:12px">Scheduled to serve</h3>
           ${p.upcoming.length ? html`<table class="list stack-sm"><tbody>${p.upcoming.map((a) => html`<tr class="click" data-href="#/services/${a.service_id}">
             <td>${fmtDate(a.starts_at)} <span class="muted small">${fmtTime(a.starts_at)} ${a.campus}</span></td><td>${a.position}</td>
@@ -170,6 +182,11 @@ export default async function person(el, id) {
     const b = e.target.closest('button');
     if (!b) return;
     try {
+      if (b.matches('[data-teams-all]')) {
+        const open = b.getAttribute('aria-expanded') !== 'true';
+        el.querySelectorAll('.team-extra').forEach((r) => r.classList.toggle('hidden', !open));
+        b.setAttribute('aria-expanded', open); b.textContent = open ? 'Show fewer' : `Show all ${teamRows.length} teams`;
+      }
       if (b.matches('[data-att-all]')) { el.querySelectorAll('.att-extra').forEach((r) => r.classList.remove('hidden')); b.remove(); }
       if (b.matches('[data-archive]') && await confirm('Archive this person?', 'They’ll be hidden from lists and check-in. You can restore them later.', 'Archive')) {
         await patch(`/people/${p.id}`, { archived: true }); go('/people');

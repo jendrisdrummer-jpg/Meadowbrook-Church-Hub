@@ -89,8 +89,9 @@ export function glanceModel(c, ctx) {
       const o = { title: many, icon: 'groups', chip: 'Right now', actions: [act(`All ${lc(many)}`, '#/groups', 'groups'), c.can_add && act(`Add ${an(ctx.groupOne)} ${lc(ctx.groupOne)}`, '#/groups', 'plus', { add: true })] };
       // The donut counts groups by type (what the server counts), and its caption says so.
       const chart = donut(`${many} by type`, c.by_type, `${num(c.groups)} ${plural(c.groups, 'group', 'groups')} by type`);
-      if (!c.people) return card({ ...o, big: num(c.groups), label: plural(c.groups, lc(ctx.groupOne), lc(many)), chart: chart && { ...chart, caption: 'By type' } });
-      return card({ ...o, big: num(c.people), label: `${plural(c.people, 'person', 'people')} in ${lc(many)}`, chart });
+      // The headline is how many groups are meeting; the people in them (people on the Hub, not a head count) sit quietly under it.
+      return card({ ...o, big: num(c.groups), label: `${plural(c.groups, lc(ctx.groupOne), lc(many))} meeting`, chart: chart && (c.people ? chart : { ...chart, caption: 'By type' }),
+        secondary: c.people ? `${num(c.people)} ${plural(c.people, 'person', 'people')} from the Hub` : '' });
     }
 
     case 'outreach': {
