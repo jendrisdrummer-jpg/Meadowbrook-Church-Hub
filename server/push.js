@@ -2,6 +2,7 @@
 // messages to the browsers and installed apps people allowed notifications on.
 import crypto from 'node:crypto';
 import { getSetting, setSetting } from './db.js';
+import { publicDemoOn } from './demo-profile.js';
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const fromB64u = (s) => Buffer.from(String(s), 'base64url');
@@ -60,6 +61,7 @@ export function encrypt(payload, p256dh, auth) {
 
 // Sends one message. Resolves to the push service's HTTP status (404/410 = subscription gone).
 export async function sendPush(sub, message, keys, subject, { ttl = 24 * 3600, urgency = 'normal' } = {}) {
+  if (publicDemoOn()) return 0; // the public demo sends no push
   const res = await fetch(sub.endpoint, {
     method: 'POST',
     headers: {

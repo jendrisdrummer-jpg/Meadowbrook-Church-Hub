@@ -360,11 +360,11 @@ test('editor source: the canvas frame is sandboxed without same-origin, and its 
   for (const type of ['ready', 'select', 'key']) assert.match(editor, new RegExp(`m\\.type === '${type}'`));
   assert.match(editor, /KEY_NAMES\.has\(m\.key\)/);
   assert.match(editor, /ops\.locate\(S\.doc, m\.id\)/, 'a selected id must exist in the page');
-  for (const file of ['website/editor.js', 'website/panel.js', 'website/saver.js', 'website/history.js', 'site/ops.js', 'site/richtext.js']) {
+  for (const file of ['website/editor.js', 'website/shell.js', 'website/edit-text.js', 'website/text-items.js', 'website/panel.js', 'website/saver.js', 'website/history.js', 'site/ops.js', 'site/richtext.js']) {
     const src = read(file);
     assert.ok(!/\.innerHTML|insertAdjacentHTML|outerHTML|document\.write|\beval\(|new Function/.test(src), `${file} never writes markup from the DOM`);
   }
-  assert.match(editor, /Object\.hasOwn\(actions, b\.dataset\.act\)/);
+  assert.match(editor, /Object\.hasOwn\(actions, t\.dataset\.act\)/);
 });
 
 // ---------------------------------------------------------------- review fixes: pictures, local drafts, hostile live input
@@ -459,15 +459,186 @@ test('editor source: restoring over someone else’s newer draft asks first and 
   assert.match(src, /userId: state\.me\?\.id/);
 });
 
-test('editor source: no room for a readable laptop page means the phone view; undo selects what it brings back; the save state starts drawn', async () => {
+test('editor source: the page is drawn at real size; undo selects what it brings back; the save state starts drawn', async () => {
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../public/js/website/editor.js', import.meta.url), 'utf8');
-  assert.match(src, /const fits = w - 2 >= LAPTOP \* MIN_SCALE/);
-  assert.match(src, /if \(!fits && S\.device === 'laptop'\) \{ S\.device = 'phone'; S\.autoPhone = true; \}/);
-  assert.match(src, /laptopBtn\.disabled = !fits/);
-  assert.match(src, /const scale = Math\.min\(1, \(w - 2\) \/ LAPTOP\)/, 'a laptop page that fits is never forced below 0.6 and never needs a sideways scroll');
+  assert.match(src, /layoutFor\(S\.want, \{ w: stage\.clientWidth, h: stage\.clientHeight \}\)/, 'the frame is sized from the room beside the rail');
+  assert.ok(!/scale\(|transform-origin|MIN_SCALE/.test(src), 'the page is never scaled');
   assert.match(src, /const back = ops\.order\(S\.doc\)\.filter\(\(id\) => !had\.has\(id\)\)/);
   assert.match(src, /drawSave\('saved'\);\n\}/);
   const css = fs.readFileSync(new URL('../public/site/edit.css', import.meta.url), 'utf8');
   assert.ok(!/\[data-bid\]\.is-selected::before/.test(css), 'blocks carry no name tag on the canvas');
+});
+
+// ---------------------------------------------------------------- R3: the full-screen shell
+
+test('the Screen switch: Desktop is as wide as the room (never scaled, capped), Tablet 820, Phone 390, and a narrow window falls back to Tablet', async () => {
+  const { layoutFor, SCREENS } = await import('../public/js/website/shell.js');
+  assert.deepEqual(layoutFor('desktop', { w: 1216, h: 752 }), { device: 'desktop', canDesktop: true, framed: false, width: 1216, height: 752 });
+  assert.equal(layoutFor('desktop', { w: 2400, h: 900 }).width, 1600, 'a very wide window shows the page no wider than 1600');
+  const t = layoutFor('tablet', { w: 1216, h: 752 });
+  assert.deepEqual([t.device, t.width, t.height, t.framed], ['tablet', 820, 720, true]);
+  const p = layoutFor('phone', { w: 1216, h: 752 });
+  assert.deepEqual([p.device, p.width], ['phone', 390]);
+  // 1099 and under is the site's tablet layout, so Desktop isn't offered and the page is shown as Tablet.
+  const n = layoutFor('desktop', { w: 1099, h: 700 });
+  assert.deepEqual([n.device, n.canDesktop, n.width], ['tablet', false, 820]);
+  assert.equal(layoutFor('desktop', { w: 1100, h: 700 }).device, 'desktop');
+  assert.equal(layoutFor('tablet', { w: 600, h: 700 }).width, 568, 'a frame never outgrows its room');
+  assert.equal(layoutFor('nonsense', { w: 1300, h: 700 }).device, 'desktop', 'an unknown value is not trusted');
+  assert.equal(layoutFor('constructor', { w: 1300, h: 700 }).device, 'desktop');
+  assert.deepEqual(Object.keys(SCREENS), ['desktop', 'tablet', 'phone']);
+});
+
+test('the Pages drawer: the page list marks the current page and escapes names; the outline has a select and Move buttons on every row', async () => {
+  const { pageRows, pageOutline } = await import('../public/js/website/shell.js');
+  const pages = [{ id: 1, title: 'Home', slug: '' }, { id: 2, title: '<img src=x onerror=alert(1)>', slug: 'kids' }, { id: 3, title: 'Gone', slug: 'gone', deleted: 1 }];
+  const list = pageRows(pages, 2).toString();
+  assert.match(list, /aria-current="page"/);
+  assert.equal((list.match(/aria-current="page"/g) || []).length, 1, 'one current page');
+  assert.ok(!/<img/.test(list) && /&lt;img/.test(list), 'a page name is text, never markup');
+  assert.ok(!/Gone/.test(list), 'a deleted page is not offered');
+  assert.match(pageRows(pages, 2, 'kid').toString(), /\/kids/);
+  assert.match(pageRows(pages, 2, 'zzz').toString(), /No page called that/);
+  const doc = home();
+  doc.sections[0].blocks[0].props.text = '<script>alert(1)</script>';
+  const out = pageOutline(doc, doc.sections[1].id).toString();
+  assert.ok(!/<script/.test(out), 'headings are text in the outline');
+  const rows = (out.match(/class="se-orow/g) || []).length;
+  assert.equal((out.match(/data-act="select"/g) || []).length, rows, 'a select button on every row');
+  assert.equal((out.match(/data-act="row-up"/g) || []).length, rows, 'Move up on every row');
+  assert.equal((out.match(/data-act="row-down"/g) || []).length, rows, 'Move down on every row');
+  assert.equal((out.match(/aria-current="true"/g) || []).length, 1, 'one selected row');
+  assert.match(out, /aria-label="Move [^"]+ up"/);
+  assert.match(pageOutline(empty(), null).toString(), /This page is empty/);
+});
+
+test('the rail and top bar: words under every icon, one toolbar, aria-expanded on what opens, and Theme leaves only Screen', async () => {
+  const { railHtml, barHtml, RAIL } = await import('../public/js/website/shell.js');
+  const S = { drawer: 'pages', panel: false, device: 'tablet', screenOpen: false };
+  const rail = railHtml('page', S).toString();
+  assert.match(rail, /role="toolbar"/);
+  assert.match(rail, /aria-label="Editor tools"/);
+  for (const w of ['Sections', 'Pages', 'Edit', 'Screen']) assert.match(rail, new RegExp(`<span>${w}</span>`));
+  assert.match(rail, /data-drawer-btn="pages"[^>]*aria-expanded="true"/);
+  assert.match(rail, /aria-label="Screen: Tablet"/);
+  const theme = railHtml('theme', S).toString();
+  assert.equal((theme.match(/class="se-rb/g) || []).length, 6, 'the Theme tab’s rail shows its five planned items and Screen');
+  assert.equal((theme.match(/aria-disabled="true"/g) || []).length, 5, 'the five are not live until R8');
+  assert.match(theme, /title="Arrives with themes"/);
+  for (const w of ['Colours', 'Fonts', 'Shape and buttons', 'Header and footer', 'Motion']) assert.match(theme, new RegExp(`<span>${w}</span>`));
+  assert.equal(RAIL.theme.length, 5);
+  assert.match(rail, /role="toolbar"[^>]*aria-label="Tools"/, 'the toolbar and its nav are not both called Editor tools');
+  const bar = barHtml('Kids & <b>teens</b>').toString();
+  assert.match(bar, /Kids &amp; &lt;b&gt;teens&lt;\/b&gt;/);
+  assert.match(bar, /data-tab="theme" aria-pressed="false"/);
+  assert.ok(!/role="tablist"/.test(bar), 'Page and Theme are a .seg group, not a tablist (design-system.md)');
+  for (const label of ['Undo', 'Redo', 'Close the editor']) assert.match(bar, new RegExp(`aria-label="${label}"`));
+});
+
+test('the Edit text route lists every block that has words, in page order, nested columns included', async () => {
+  const { textItems } = await import('../public/js/website/text-items.js');
+  const doc = home();
+  const items = textItems(doc);
+  assert.ok(items.length >= 10);
+  assert.equal(items[0].type, 'heading');
+  assert.ok(items.every((i) => i.fields.length && i.fields.every((f) => ['text', 'rich'].includes(f.kind.k))));
+  assert.ok(!items.some((i) => ['divider', 'columns'].includes(i.type)), 'blocks with no words are left out');
+  assert.ok(items.some((i) => i.parentId !== doc.sections[i.si].id), 'a block inside columns is found');
+  const ids = items.map((i) => i.id);
+  assert.deepEqual(ids, ops.order(doc).filter((id) => ids.includes(id)), 'same order as the page');
+  assert.equal(textItems(empty()).length, 0);
+  // Changing the words goes through the same op as the full editor.
+  const first = items[0];
+  const next = ops.setProp(doc, first.id, 'text', 'A new heading').doc;
+  assert.equal(textItems(next)[0].excerpt, 'A new heading');
+  assert.equal(textItems(doc)[0].excerpt, 'Welcome to X', 'the old page is untouched');
+});
+
+test('editor source: the Hub steps aside while editing, the shortcuts and regions are wired, and Escape closes the innermost thing first', async () => {
+  const fs = await import('node:fs');
+  const read = (p) => fs.readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8');
+  const app = read('js/app.js');
+  assert.match(app, /if \(!path\.startsWith\('\/website\/edit\/'\)\) document\.body\.classList\.remove\('site-editing'\)/, 'moving between two pages inside the editor keeps the Hub away');
+  const css = read('css/app.css');
+  assert.match(css, /body\.site-editing \.side, body\.site-editing \.topbar, body\.site-editing \.bottomnav, body\.site-editing \.skip-link \{ display: none !important; \}/);
+  assert.match(css, /\.site-ed \{ position: fixed; inset: 0;/);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\n  \.se-drawer \{ transition/, 'drawers slide only when motion is welcome');
+  assert.ok(!/animation:[^;]*se-/.test(css.slice(css.indexOf('Website page editor (R3)'), css.indexOf('Website space (R1)'))), 'nothing in the editor replays an animation on a click');
+  const ed = read('js/website/editor.js');
+  assert.match(ed, /const KEY_NAMES = new Set\(\['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'Enter', 'F6', '\/'/);
+  assert.match(ed, /function cycleRegions\(back\)/);
+  assert.match(ed, /if \(S\.pop\) \{ closePop\(\{ back: true \}\); return true; \}/, 'a pop-up closes before a drawer, a drawer before the selection moves up');
+  assert.match(ed, /k\.mod && name === '\/'/);
+  assert.match(ed, /go\(closeTo\)/);
+  assert.match(ed, /\['conflict', 'rejected', 'retrying'\]\.includes\(saver\.state\)/, 'Close asks first when saving is failing');
+  assert.match(ed, /matchMedia\('\(max-width: 699px\)'\)\.matches\) return \(await import\('\.\/edit-text\.js'\)\)/, 'a narrow window gets the Edit text route');
+  // Every key the canvas script forwards is one the editor knows (and everything else it ignores).
+  const edit = read('js/site/edit.js');
+  for (const k of ['Tab', 'Escape', 'Delete', 'Backspace', 'Enter', 'F6', 'ArrowUp', 'ArrowDown']) { assert.match(edit, new RegExp(`'${k}'`)); assert.match(ed, new RegExp(`'${k}'`)); }
+  assert.ok(!/'scale'|setScale/.test(edit), 'the canvas is not scaled any more, so that message is gone');
+  assert.match(read('js/search.js'), /site-editing/, 'the Hub’s own Ctrl+/ and Ctrl+K search steps aside in the editor');
+});
+
+// ---------------------------------------------------------------- review fixes (R3): brackets in words
+
+test('words with square brackets show as typed: only text that would start a link is escaped, and it round-trips', () => {
+  const rt = (rich) => textToRich(richToText(rich));
+  const plain = [{ k: 'p', runs: [{ t: '[Say which ages] and [more] (here)' }] }];
+  assert.equal(richToText(plain), '[Say which ages] and [more] (here)', 'no backslashes');
+  assert.deepEqual(textToRich('[Say which ages]'), [{ k: 'p', runs: [{ t: '[Say which ages]' }] }], 'an unmatched bracket is just words');
+  assert.deepEqual(rt(plain), plain);
+  const looksLikeLink = [{ k: 'p', runs: [{ t: 'see [a](b) here' }] }];
+  assert.match(richToText(looksLikeLink), /\\\[a\]\(b\)/);
+  assert.deepEqual(rt(looksLikeLink), looksLikeLink, 'a link typed as words stays words');
+  assert.deepEqual(textToRich('[a](b)')[0].runs[0].href, 'b', 'a real link is still a link');
+  const linked = [{ k: 'p', runs: [{ t: '[Ages] 3-5', href: 'https://x.org' }] }];
+  assert.deepEqual(rt(linked), linked, 'brackets inside a link’s words survive');
+  const stars = [{ k: 'p', runs: [{ t: 'a * b \\ c' }] }];
+  assert.deepEqual(rt(stars), stars);
+});
+
+// ---------------------------------------------------------------- review fixes (R3): frame token, repeats, Close target, keys
+
+test('Close goes back only to a Website screen the router knows; anything else, stored or not, means the Overview', async () => {
+  const { closeTarget, inSpace } = await import('../public/js/website/shell.js');
+  const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
+  assert.equal(closeTarget('/website/pages', store()), '/website/pages');
+  assert.equal(closeTarget('/website', store()), '/website');
+  assert.equal(closeTarget('/website/settings/general', store()), '/website/settings/general');
+  for (const bad of ['//evil', '/website/../x', '/website//edit/5', '/website/#x', 'javascript:alert(1)', '/website%2F..', '/website/edit/3', '/website/edit', '/website\n', '', null, undefined, 5]) {
+    assert.equal(closeTarget(bad, store()), '/website', `${String(bad)} is not trusted`);
+    assert.equal(inSpace(bad), false);
+  }
+  const seeded = store();
+  seeded.setItem('mb-site-from', 'javascript:alert(1)');
+  assert.equal(closeTarget('/website/edit/4', seeded), '/website', 'a bad stored value is ignored');
+  const good = store();
+  closeTarget('/website/pages', good);
+  assert.equal(closeTarget('/website/edit/4', good), '/website/pages', 'a move between pages inside the editor keeps the origin');
+});
+
+test('the canvas frame carries a one-use token, both sides check it, a held Delete acts once, and Delete needs the right focus', async () => {
+  const fs = await import('node:fs');
+  const read = (p) => fs.readFileSync(new URL(`../public/js/${p}`, import.meta.url), 'utf8');
+  const ed = read('website/editor.js');
+  const edit = read('site/edit.js');
+  assert.match(ed, /const token = crypto\.randomUUID\(\)/);
+  assert.match(ed, /\?edit=1#t=\$\{token\}/);
+  assert.match(ed, /if \(m\.t !== token\) return;\n    if \(m\.type === 'ready'\)/, 'nothing, not even ready, is believed without the token');
+  assert.ok(ed.indexOf('m.t !== token') < ed.indexOf("m.type === 'ready'"));
+  assert.match(edit, /history\.replaceState/, 'the token is taken out of the address once read');
+  assert.match(edit, /msg\.t = token/);
+  assert.match(edit, /\[0-9a-f-\]\{36\}/);
+  assert.match(edit, /e\.repeat && \(e\.key === 'Delete'/);
+  assert.match(ed, /e\.repeat && \(e\.key === 'Delete'/);
+  assert.match(ed, /Date\.now\(\) - \(S\.removedAt \|\| 0\) < 400/);
+  assert.match(ed, /\{ then: \(\) => null \}/, 'nothing is selected after a removal, so a second Delete can’t remove the parent');
+  assert.match(ed, /f\.dataset\.id === S\.selected/, 'Delete on a focused button does nothing');
+  assert.match(ed, /closePanel\(\{ back: true \}\); return true; \}\n      if \(S\.drawer/, 'Esc inside the panel closes it');
+  assert.match(ed, /requestAnimationFrame\(\(\) => \{ live\.textContent = msg; \}\)/, 'the same words said twice are spoken twice');
+  assert.ok(!/<main/.test(ed), 'the Hub already has the one main');
+  const text = read('website/edit-text.js');
+  assert.match(text, /saver\.pending\(\)/, 'the phone route offers back a copy kept on this phone');
+  assert.match(text, /aria-describedby/);
 });

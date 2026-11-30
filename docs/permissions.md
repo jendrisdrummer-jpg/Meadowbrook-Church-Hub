@@ -140,6 +140,8 @@ leaders, staff and admins in. Leader access can also come **automatically** from
 | | Volunteer | Leader | Staff | Admin |
 |---|:-:|:-:|:-:|:-:|
 | Own schedule, accept/decline, away dates | ✓ | ✓ | ✓ | ✓ |
+| Set **their own** serving rule for a team they are on ("When I can serve", inside the team's page in the app), only while the team's **Members can set their own serving rule** setting is on (default on) | ✓ | ✓ | ✓ | ✓ |
+| Set anyone's serving rule on a team they **lead**, and turn the team's setting on or off | | ✓ (their teams) | ✓ | ✓ |
 | Edit **their own** phone and birthday (More → My info; saved straight to their People record), and, for an adult in a household, that household's home address (it changes for the whole family), and send a “Tell the office” note. A teen whose record is a child can change their phone only, not their birthday (age decides check-in rooms). Never email, family, role, status, campus or notes: see `routes/me.js` | ✓ | ✓ | ✓ | ✓ |
 | Order of service for services they serve at; all services in the app | ✓ | ✓ | ✓ | ✓ |
 | Chat with their teams and groups; tasks | ✓ | ✓ | ✓ | ✓ |
@@ -161,6 +163,10 @@ leaders, staff and admins in. Leader access can also come **automatically** from
 | Website page (open it; later steps: build and publish the church website) | Only with the **Edit the website** flag (any role) | | | ✓ if the admin covers every campus (always); a campus-limited admin needs the flag |
 | Settings, campuses, accounts, profile fields, import, merge duplicates, backups, reset Mux key | | | | ✓ |
 
+### Serving rules
+
+`PUT` and `DELETE /people/:id/teams/:teamId/rule`: allowed for (1) the person themselves, only when the team's `members_set_rules` is on (otherwise a kind 403: "Your team leaders set the serving pattern for Worship…"); (2) a leader of that team, for people on that team, and only within the campuses of their account (a campus-limited leader can't reach people or teams at another campus); (3) staff and admins whose campuses cover both the person and the team. Anyone else gets 403 before anything about the person or team is revealed (reach is checked before the team-membership check, and "not found" reads as 403 for a campus-limited caller; a volunteer asking about a team they aren't on is told only "You’re not on that team"); the person must be on the team (400 otherwise). Leaders and staff can still set rules while the team setting is off. **Every change is audited** (`serving_rule.set`, `serving_rule.clear`, with `by_self`), and so is turning the team setting on or off (`team.serving_rules_setting`). The rule note is shown only to staff, that team's leaders and the person themselves. People who may schedule a team see the rule summary; a **leader of another team** sees the roster as a volunteer would (no rule count). A rule is a preference: any leader who may schedule the team can confirm a one-off override, which is tagged and told to the volunteer. Nothing about rules appears on Home or in announcements; volunteers find it only inside the team.
+
 ### Team leaders and other teams
 
 A leader who isn't staff sees **full detail only for the teams they lead** (`team_members.is_leader = 1`):
@@ -179,6 +185,9 @@ what can be *seen*; who may *schedule* is still `canSchedule` and the `schedule_
 | `GET /services/:id/candidates` | 403 for a team they neither lead nor may schedule |
 | `GET /schedule` | Only their teams; `team_id` of another team is 403; `led_team_ids` lists theirs |
 | `GET /dashboard`, `GET /attention` | Needs, counts and away dates for their teams' members only |
+| `GET /dashboard/glance` | People and Sundays cards only (campus-scoped); no Grow, Groups, Outreach, Online or Giving (unless the account holds that area’s flag, for example Finance for Giving) |
+
+**Home “Your church at a glance”** (`GET /dashboard/glance`, `server/glance.js`): any signed-in account may ask, but each card is built only if the account passes that page’s own guard, with its campus scoping, and is otherwise missing from the answer. People and Sundays: leader+ (`campusFilter`). Grow: Courses for staff and admins, Course managers (campus-scoped, `staffManages`) and named course managers for their courses; Bible studies for staff, admins and the Bible studies coordinator. Life groups: `canRunGroups` with the groups page’s own scope (`runnerGroupScope`; church-wide groups only for the small groups team). Outreach: staff, form responses only for forms the account manages (`manages`), connect cards and events by campus. Online: staff. Giving: the Finance flag, even for admins, church-wide like the Giving page. A `campus_id` the account can’t see is 403; a campus picked in the sidebar only narrows. Tested in `test/glance.test.js`.
 
 Home's attention counts (`attention()` in `dashboard.js`) are limited to the person's campuses and, for a leader who isn't staff, to the teams they lead. Connect cards and app sign-ups use the same filters as their pages (leader+, campus-scoped). New form responses are counted for staff only, and only on forms they manage (`manages()` in `forms.js`: church-wide forms need an account with no campus limit). Volunteers get zeros.
 
@@ -292,6 +301,8 @@ the roll list). Any failing ID refuses the whole request with 403 and marks no o
 (`present: false`) is not checked, so a wrong mark can always be undone. Check-in stations act as
 a leader limited to their own campus, so they follow the same rule.
 
+**Church-wide name search on the roll** (`GET /services/:id/roll/search?q=`, `POST /services/:id/roll/church`). For the spotter who can't find a regular from the other campus. Same guard as the roll: `requireAttendance` (the Attendance switch, or leader and above) and `canAttendCampus` for the **service's** campus (403 for a service at a campus the account can't take attendance for). The people it looks at are not limited to the account's campuses, so what it returns is deliberately small: **`id`, `first_name`, `last_name`, `nickname` and `campus` (the campus short name, empty for no campus). Nothing else** (no photo, phone, email, family, notes, health details, birthdate, age, status or role). Words under two characters are ignored (a search with none is not counted). It finds active people only (not archived, not inactive), children included (the owner decided a child from the other campus should appear, as a name and campus only like everyone else), needs two typed characters, returns at most 20, treats `%` and `_` as plain characters, and is limited to 60 searches per 10 minutes per account (429). Not audited, like the Bible studies name search. `POST /services/:id/roll/church {person_id}` marks that one person present exactly as the roll does (idempotent; the person must exist, be active and not archived; 404 otherwise), limited to 120 per 10 minutes per account, and **is audited** as `attendance.church_wide` (service, person, their home campus, whether it was a late correction). It is a separate route so `POST /services/:id/roll` keeps refusing people at campuses the account can't reach, and so it can mark one person at a time. The person stays at their home campus. Unmarking uses the normal roll route. **Duplicate check for new guests** (`POST /services/:id/roll/guest`): matches first and last name across every campus (archived people excluded) and answers `duplicate: {id, first_name, last_name, campus}`, still names only, preferring a match at the service's own campus; inactive people are left out; each check counts against the same 60-per-10-minutes search limit as `roll/search` (429); `force: true` adds anyway and isn't counted. **The roll list** (`GET /services/:id/roll`) shows anyone from a campus the account can't reach (people it marked through the church-wide search) as a name only: `id`, `first_name`, `last_name`, `nickname`, `campus_id`, with photo, status, family and role null and `recent` 0, so the screen shows a plain name with no family grouping or add-child button.
+
 **Adding people to an existing family.** Check-in treats every adult in a household as an approved
 pickup, and only staff may grant pickups (audited). So below staff, including leaders and paired
 check-in stations, `POST /people` with a `household_id` is allowed only for `household_role: 'child'`;
@@ -310,9 +321,12 @@ non-empty list of campuses; an empty list is refused (400), duplicates collapse.
 staff and admins only; leaders and volunteers can't change them. Campus-limited staff can only add or
 remove campuses they can access (other campuses already on the list are left alone), and every change
 is audited (`person.serving_campuses`). The list is shown on `GET /people/:id` (not sensitive).
+Two more routes share the single route's checks (`campusIdList` and `planServing` in `routes/people.js`):
+`POST /people/:id/serving-campuses/add {campus_id}` (the one-tap fix while scheduling: staff and admins only, the person and the campus must both be in the account's reach, 403 otherwise; with no list yet the home campus is written into the list too; audited as `person.serving_campuses` with `added`) and
+`POST /people/bulk/serving-campuses {person_ids, campus_ids}` (People → Select → **Set serving campuses…**: staff and admins only, up to 500 people per request, 400 beyond that; replaces each person's list, an empty list means home campus only). Every person id and campus id is checked before anything is written: an unknown campus is 400, an unknown person 404, a person outside the account's campuses, or a chosen campus outside them that the person doesn't already have, 403, and any one failure refuses the whole request and changes nothing. Campuses already on someone's list that the account can't reach are kept. One audit row per request, `person.serving_campuses_bulk` (person ids, the chosen campuses, how many changed, and each changed person's previous list as `from`).
 Scheduling honours it on the server: candidates are marked `eligible`, autofill skips ineligible people,
 and a manual assignment for one is refused with 409 unless the request sends `allow_other_campus: true`
-(the screen sends that only after the scheduler confirms a warning).
+(the screen sends that only after the scheduler confirms a warning). That 409 also carries `campus_id`, `campus_name` and `can_add_campus` (true only for staff and admins whose campuses reach both the person and the service), which is what shows the **Add {Campus} for them** button.
 
 ## Field-level visibility
 

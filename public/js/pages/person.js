@@ -5,6 +5,7 @@ import { gradeLabel, ageLabel } from '../checkin-rules.js';
 import { course, coursesLc } from '../labels.js';
 import { drawProfile } from '../profile.js';
 import { drawStudiesCard } from '../studies-card.js';
+import { editRule, ruleText, setBy } from '../serving-rule.js';
 
 // Households are called families in the interface; the data keeps its name ("Diaz Household" reads "Diaz family").
 
@@ -82,7 +83,11 @@ export default async function person(el, id) {
       <div class="stack">
         <div class="card"><div class="card-head"><h2>Teams and serving</h2>${staff ? html`<button class="btn small" data-serves>${icon('edit')} Edit</button>` : ''}</div>
           ${p.teams.length ? p.teams.map((t) => html`<a class="row" href="#/teams/${t.id}" style="padding:4px 0;color:inherit"><span class="dot" style="background:${t.color}"></span>${t.name}
-            ${t.position ? html`<span class="muted">· ${t.position}</span>` : ''}${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}</a>`) : html`<p class="muted">Not on a team.</p>`}
+            ${t.position ? html`<span class="muted">· ${t.position}</span>` : ''}${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}</a>
+            <div class="rule-line small" data-rule-line="${t.id}"><span class="${t.rule?.restrictive ? '' : 'muted'}">${ruleText(t.rule)}</span>
+              ${t.rule?.note ? html`<span class="muted">“${t.rule.note}”</span>` : ''}
+              ${setBy(t.rule) ? html`<span class="muted">${setBy(t.rule)}</span>` : ''}
+              ${t.can_set_rule ? html`<button type="button" class="btn small ghost" data-rule="${t.id}" aria-label="Change when ${displayName(p)} serves with ${t.name}">Change</button>` : ''}</div>`) : html`<p class="muted">Not on a team.</p>`}
           <h3 style="margin-top:12px">Scheduled to serve</h3>
           ${p.upcoming.length ? html`<table class="list stack-sm"><tbody>${p.upcoming.map((a) => html`<tr class="click" data-href="#/services/${a.service_id}">
             <td>${fmtDate(a.starts_at)} <span class="muted small">${fmtTime(a.starts_at)} ${a.campus}</span></td><td>${a.position}</td>
@@ -122,6 +127,13 @@ export default async function person(el, id) {
     if (!(await confirm('Merge records?', `${displayName(dup)}’s history, teams and schedule will move to ${displayName(p)}, and the duplicate will be archived.`, 'Merge'))) return;
     try { await post(`/people/${p.id}/merge`, { duplicate_id: dup.id }); toast('Merged.'); reload(); } catch (e) { fail(e); }
   });
+
+  for (const b of el.querySelectorAll('[data-rule]')) {
+    b.addEventListener('click', async () => {
+      const t = p.teams.find((x) => x.id === Number(b.dataset.rule));
+      if (await editRule({ personId: p.id, team: t, rule: t.rule, who: p.nickname || p.first_name })) reload();
+    });
+  }
 
   el.querySelector('[data-serves]')?.addEventListener('click', async () => {
     const camps = visibleCampuses();
