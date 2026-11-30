@@ -78,7 +78,7 @@ export function addFolder(items, label) {
   const name = String(label || '').trim().replace(/\s+/g, ' ');
   if (!name) return { error: 'Please give the folder a name.' };
   if (name.length > LIMITS.label) return { error: `A folder name can be up to ${LIMITS.label} characters.` };
-  if (items.length >= LIMITS.top) return { error: topFull };
+  if (items.length >= LIMITS.top) return { error: `The menu has room for ${LIMITS.top + 1} items, Home included. Hide a page from the menu to make room for a folder.` };
   const key = Math.random().toString(36).slice(2, 10);
   return { items: [...clone(items), { type: 'folder', key, label: name, children: [] }], key, said: `Folder “${name}” added to the menu.` };
 }
