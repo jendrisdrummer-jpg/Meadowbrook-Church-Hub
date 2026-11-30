@@ -360,7 +360,6 @@ export function seedDemo(db, P = LOCAL_PROFILE) {
       mediaIds.forEach((id, i) => {
         const n = Math.round(rand() * 5 * lift * (1.5 - i * 0.2));
         if (n > 0) db.prepare('INSERT INTO media_views (media_id, day, source, live, count) VALUES (?, ?, ?, 0, ?)').run(id, iso(date), 'app', Math.max(1, Math.round(n * 0.85)));
-        if (n > 2) db.prepare('INSERT INTO media_views (media_id, day, source, live, count) VALUES (?, ?, ?, 0, ?)').run(id, iso(date), 'hub', Math.round(n * 0.15) || 1);
       });
       if (dow === 0) db.prepare('INSERT INTO media_views (media_id, day, source, live, count) VALUES (0, ?, ?, 1, ?)').run(iso(date), 'app', 18 + Math.round(rand() * 22));
     }

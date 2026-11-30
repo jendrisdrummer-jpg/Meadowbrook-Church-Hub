@@ -1327,7 +1327,7 @@ const MIGRATIONS = [
   CREATE TABLE media_views (
     media_id INTEGER NOT NULL DEFAULT 0,
     day TEXT NOT NULL,                              -- YYYY-MM-DD, the church's own date
-    source TEXT NOT NULL CHECK (source IN ('app', 'website', 'hub')),
+    source TEXT NOT NULL CHECK (source IN ('app', 'website')),
     live INTEGER NOT NULL DEFAULT 0 CHECK (live IN (0, 1)),
     count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (media_id, day, source, live)

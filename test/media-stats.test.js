@@ -57,11 +57,11 @@ test('a play is counted once per request, per video, day, place and live-or-reco
   assert.equal((await view({ id: ids.a, source: 'app' })).status, 204);
   assert.equal((await view({ id: ids.a, source: 'app' })).status, 204);
   assert.equal((await view({ id: ids.a, source: 'website' })).status, 204);
-  assert.equal((await view({ id: ids.b, source: 'hub' }, 'admin')).status, 204);
+  assert.equal((await view({ id: ids.b, source: 'website' }, 'admin')).status, 204);
   assert.deepEqual(rows(), [
     { media_id: ids.a, day: TODAY, source: 'app', live: 0, count: 2 },
     { media_id: ids.a, day: TODAY, source: 'website', live: 0, count: 1 },
-    { media_id: ids.b, day: TODAY, source: 'hub', live: 0, count: 1 },
+    { media_id: ids.b, day: TODAY, source: 'website', live: 0, count: 1 },
   ]);
 });
 
@@ -76,7 +76,7 @@ test('unknown, hidden and not-yet-playable videos are ignored, with the same ans
 test('bad bodies are ignored: unknown places, extra fields, wrong types, no body', async () => {
   const before = total();
   const bad = [
-    { id: ids.a, source: 'tv' }, { id: ids.a, source: 'APP' }, { id: ids.a }, { id: ids.a, source: ['app'] },
+    { id: ids.a, source: 'tv' }, { id: ids.a, source: 'hub' },  { id: ids.a, source: 'APP' }, { id: ids.a }, { id: ids.a, source: ['app'] },
     { id: String(ids.a), source: 'app' }, { id: 1.5, source: 'app' }, { id: -1, source: 'app' }, { id: ids.a, source: 'app', person_id: 3 },
     { id: ids.a, source: 'app', live: 'yes' }, { source: 'app' }, [],
     { source: 'app', live: true, id: ids.a }, // a live view names no video
@@ -127,16 +127,29 @@ test('nothing about the viewer is stored: no person, no address, no device', asy
   for (const needle of ['127.0.0.1', '203.0.113.9', 'SecretBrowser', 'admin@mb.org', '::1']) assert.ok(!dump.includes(needle), `${needle} is not stored`);
 });
 
-test('an address sending too many is ignored (still 204) until it slows down', async () => {
+test('an address is limited per video (20) and overall (150), still 204, and another video still counts', async () => {
   const own = openDb(':memory:');
-  own.exec("INSERT INTO media (id, video_id, title, yt_title, status, day, recorded_at) VALUES (1, 'a', 'Alpha', 'Alpha', 'published', '2026-01-04', '2026-01-04T16:00:00Z')");
+  for (let i = 1; i <= 9; i++) own.prepare("INSERT INTO media (id, video_id, title, yt_title, status, day, recorded_at) VALUES (?, ?, 'T', 'T', 'published', '2026-01-04', '2026-01-04T16:00:00Z')").run(i, `v${i}`);
   const s = createApp({ db: own, uploadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mb-ms-rl-')), now: () => NOW }).listen(0);
   await new Promise((r) => s.once('listening', r));
   try {
-    const post = () => fetch(`http://127.0.0.1:${s.address().port}/api/media/views`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify({ id: 1, source: 'app' }) });
-    for (let i = 0; i < 160; i++) assert.equal((await post()).status, 204, 'always the same answer');
-    assert.equal(own.prepare('SELECT SUM(count) n FROM media_views').get().n, 150, 'the first 150 counted, the rest ignored');
+    const post = (id) => fetch(`http://127.0.0.1:${s.address().port}/api/media/views`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify({ id, source: 'app' }) });
+    const n = (id) => own.prepare('SELECT COALESCE(SUM(count), 0) n FROM media_views WHERE media_id = ?').get(id).n;
+    for (let i = 0; i < 25; i++) assert.equal((await post(1)).status, 204, 'always the same answer');
+    assert.equal(n(1), 20, 'one video: the first 20 count');
+    await post(2);
+    assert.equal(n(2), 1, 'a second video from the same address still counts');
+    // Overall: 20 each for videos 3 to 9 brings the total to 20 + 1 + 140 = 161 tries; only 150 get through.
+    for (let id = 3; id <= 9; id++) for (let i = 0; i < 20; i++) await post(id);
+    assert.equal(own.prepare('SELECT SUM(count) n FROM media_views').get().n, 150);
   } finally { s.close(); }
+});
+
+test('the 1 KB limit is only for counting views: other routes still take big bodies', async () => {
+  const description = 'x'.repeat(2048);
+  const r = await send('admin', 'PATCH', `/media/${ids.a}`, { description });
+  assert.equal(r.status, 200);
+  assert.equal(db.prepare('SELECT description FROM media WHERE id = ?').get(ids.a).description.length, 2048);
 });
 
 test('stats: 7, 30 and 90 day totals, the daily list and the split, on a fixed clock', () => {
@@ -147,7 +160,7 @@ test('stats: 7, 30 and 90 day totals, the daily list and the split, on a fixed c
   put(1, '2026-03-12', 'website', 0, 2); // 6 days back: the 7-day window's first day is 12 March
   put(2, '2026-03-11', 'app', 0, 4); // 7 days back: outside 7, inside 30
   put(0, '2026-03-15', 'app', 1, 3); // live
-  put(2, '2026-02-17', 'hub', 0, 6); // 29 days back: the 30-day window's first day
+  put(2, '2026-02-17', 'website', 0, 6); // 29 days back: the 30-day window's first day
   put(2, '2026-02-16', 'app', 0, 10); // 30 days back: outside 30, inside 90
   put(1, '2025-12-19', 'app', 0, 1); // 89 days back: the 90-day window's first day
   put(1, '2025-12-18', 'app', 0, 100); // 90 days back: in no window
@@ -157,7 +170,7 @@ test('stats: 7, 30 and 90 day totals, the daily list and the split, on a fixed c
   assert.equal(s30.views, 20);
   assert.equal(s30.live, 3);
   assert.equal(s30.recorded, 17);
-  assert.deepEqual(s30.by_source, [{ source: 'app', n: 12 }, { source: 'website', n: 2 }, { source: 'hub', n: 6 }]);
+  assert.deepEqual(s30.by_source, [{ source: 'app', n: 12 }, { source: 'website', n: 8 }]);
   assert.equal(s30.daily.length, 30);
   assert.equal(s30.daily[0].day, '2026-02-17');
   assert.equal(s30.daily.at(-1).day, TODAY);

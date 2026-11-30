@@ -208,7 +208,7 @@ async function openPanel(id, ctx) {
     mounted = true;
     const src = m.source === 'mux' ? { playbackId: m.raw_playback_id || m.playback_id, poster: m.mux_thumb || m.picture } : { videoId: m.video_id };
     if (m.source === 'mux' && !src.playbackId) dlg.querySelector('[data-player]').innerHTML = '<div class="md-wait">This video isn’t ready to play here yet.</div>';
-    else mountPlayer(dlg.querySelector('[data-player]'), { ...src, start: m.raw_deleted ? 0 : m.start || 0, view: { source: 'hub', id: m.id } }).then((p) => { player = p; });
+    else mountPlayer(dlg.querySelector('[data-player]'), { ...src, start: m.raw_deleted ? 0 : m.start || 0 }).then((p) => { player = p; });
   };
   box.addEventListener('toggle', mountIt);
   mountIt();

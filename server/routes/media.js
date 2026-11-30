@@ -83,10 +83,14 @@ export default function mediaRoutes(db, { now = () => new Date() } = {}) {
   // A video started playing (the player's first "playing" event on a page load). Public, because the app is
   // used signed out. Counts a daily total and nothing about the viewer. Always answers 204, whether it
   // counted or not, so it can't be used to find out which videos exist. The body is limited to 1 KB in
-  // server/index.js; an address that sends more than 150 in 10 minutes (a whole church Wi-Fi shares one,
-  // so it's generous) is ignored until it slows down.
+  // server/index.js; an address that sends more than 20 for one video or 150 in all in 10 minutes (a whole church
+  // Wi-Fi shares one, so it's generous) is ignored until it slows down.
   r.post('/media/views', (req, res) => {
-    if (ipAllowed(limits, 'view', req.ip, 150, 10 * 60e3, { wide: 8 })) {
+    // Per video first (20 plays of one video per address in 10 minutes), then overall, so one address can't pile
+    // up a single video's count. Both are in memory and keyed by address bucket; nothing is written down.
+    const b = req.body;
+    const key = Number.isInteger(b?.id) ? b.id : b?.live === true ? 'live' : null;
+    if ((key === null || ipAllowed(limits, `viewv${key}`, req.ip, 20, 10 * 60e3)) && ipAllowed(limits, 'view', req.ip, 150, 10 * 60e3)) {
       try { recordView(db, req.body, appToday(db, now())); } catch (e) { console.error('Media views: a view could not be counted:', e.message); }
     }
     res.status(204).end();

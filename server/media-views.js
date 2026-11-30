@@ -8,7 +8,7 @@
 // the viewer is kept: no person, address or device. So a member's viewing can't be looked up, by anyone.
 import { liveNow } from './media.js';
 
-export const VIEW_SOURCES = ['app', 'website', 'hub'];
+export const VIEW_SOURCES = ['app', 'website'];
 export const RANGES = [7, 30, 90];
 
 export const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);

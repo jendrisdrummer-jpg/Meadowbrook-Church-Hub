@@ -4,7 +4,7 @@ import { get, html, mount, icon, fmtDate } from '../lib.js';
 import { setTitle } from '../app.js';
 
 const RANGES = [7, 30, 90];
-const SOURCES = { app: 'In the app', website: 'On the website', hub: 'In the Hub' };
+const SOURCES = { app: 'In the app', website: 'On the website' };
 const num = (n) => Number(n || 0).toLocaleString('en-US');
 const short = (day) => fmtDate(day, { month: 'short', day: 'numeric' });
 let lastDays = 30;

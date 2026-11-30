@@ -275,7 +275,7 @@ async function main() {
             top: document.querySelectorAll('table.list tbody tr').length, overflow: document.documentElement.scrollWidth - vw, hash: location.hash,
           }), viewport.width);
           if (stat.hash !== '#/media/stats') problems.push(`the card opened ${stat.hash}`);
-          if (stat.tiles !== 3 || stat.bars !== 30 || stat.rows !== 5 || stat.top < 1) problems.push(`Media stats looks wrong: ${JSON.stringify(stat)}`);
+          if (stat.tiles !== 3 || stat.bars !== 30 || stat.rows !== 4 || stat.top < 1) problems.push(`Media stats looks wrong: ${JSON.stringify(stat)}`);
           if (size === 'phone' && stat.overflow > 2) problems.push(`Media stats scrolls sideways by ${stat.overflow}px`);
           await page.click('[data-days="90"]');
           await page.waitForFunction(() => document.querySelectorAll('.ms-col').length === 90);
