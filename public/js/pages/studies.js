@@ -5,6 +5,7 @@ import { get, post, put, patch, del, html, mount, icon, dialog, formData, option
 import { state, can, setTitle, visibleCampuses, hashQuery } from '../app.js';
 import { progressText } from '../study-progress.js';
 import { drawStudiesCard } from '../studies-card.js';
+import { shareButton, bindShare } from '../study-share.js';
 import { logSessionForm, sessionList, bindSessions, weekNumbers, teacherView, isCoordinator, churchToday } from '../study-sessions.js';
 
 export { progressText };
@@ -35,7 +36,8 @@ export default async function studies(el) {
   let year = String(new Date().getFullYear());
   let summary;
 
-  setTitle('Bible studies', html`<button class="btn" data-new>${icon('plus')} New study</button><button class="btn primary" data-log>${icon('plus')} Log a session</button>`);
+  setTitle('Bible studies', html`${shareButton()}<button class="btn" data-new>${icon('plus')} New study</button><button class="btn primary" data-log>${icon('plus')} Log a session</button>`);
+  bindShare();
   document.querySelector('[data-new]').onclick = async () => { if (await studyForm()) refresh(); };
   document.querySelector('[data-log]').onclick = async () => { try { if (await logSessionForm()) refresh(); } catch (e) { fail(e); } };
 

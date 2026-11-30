@@ -1020,6 +1020,24 @@ async function main() {
           await page.selectOption('dialog[open] [name=study_id]', { index: 1 }).catch(() => {});
           await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-log-form.png`) });
           await page.keyboard.press('Escape');
+          // Share a summary: for the coordinator and an all-campus admin only (staff without the switch don't see it).
+          const shareCount = await page.locator('[data-share]').count();
+          if (who === 'staff' && shareCount) problems.push('Staff without the coordinator switch see Share a summary');
+          if (who !== 'staff') {
+            if (!shareCount) problems.push('Share a summary button is missing');
+            else {
+              await page.click('[data-share]');
+              await page.waitForSelector('dialog[open] [data-sheet] .stat', { timeout: 4000 }).catch(() => problems.push('The Share a summary numbers did not appear'));
+              if (!(await page.locator('dialog[open] [data-download][href*="sheet.csv"]').count())) problems.push('The Download CSV link is missing');
+              const overD = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+              if (size === 'phone' && overD > 2) problems.push(`Share a summary scrolls sideways by ${overD}px on a phone`);
+              await page.selectOption('dialog[open] [name=period]', 'custom');
+              if (!(await page.locator('dialog[open] [name=from]').isVisible())) problems.push('Choosing dates did not show the date boxes');
+              await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-share.png`) });
+              await page.keyboard.press('Escape');
+              if (await page.locator('dialog[open]').count()) problems.push('Escape did not close Share a summary');
+            }
+          }
           await page.click('[data-tab=materials]');
           await page.waitForSelector('[data-add-material]', { timeout: 3000 }).catch(() => problems.push('The materials tab did not open'));
           await page.click('[data-tab=studies]');
