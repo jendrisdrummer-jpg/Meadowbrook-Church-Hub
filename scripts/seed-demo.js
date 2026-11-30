@@ -336,20 +336,36 @@ export function seedDemo(db, P = LOCAL_PROFILE) {
       ins('study_completions', { person_id: adultsSouth[1].id, material_id: mat[2], study_id: s3, material_title: 'Prayer: Talking With God', teacher_names: `${adultsSouth[0].first} ${adultsSouth[0].last}`, teacher_ids: JSON.stringify([adultsSouth[0].id]), completed_on: iso(daysFrom(-30)), source: 'teacher' });
       ins('study_requests', { person_id: adultsNorth[12].id, campus_id: north, format: 'one_on_one', material_id: mat[0], topic: 'Starting from the beginning', times: 'Weekday evenings', share_contact: 1 });
 
-      // Media: placeholders only. No pictures, and ids that are not real videos.
-      [['Rooted: Deep Roots', 'Colossians 2:6-7', 'Rooted'], ['Rooted: Good Soil', 'Mark 4:1-20', 'Rooted'], ['Rooted: Growing Together', 'Ephesians 4:11-16', 'Rooted'],
-        ['Advent Hope: Waiting', 'Isaiah 9:2-7', 'Advent Hope'], ['Advent Hope: Light in the Dark', 'John 1:1-14', 'Advent Hope'], ['Psalms: A Song for Every Season', 'Psalm 23', 'Psalms of Summer']]
-        .forEach(([title, scripture, series], i) => {
-          const day = iso(daysFrom(-(7 * (i + 1)) - new Date().getDay()));
-          ins('media', { video_id: `demo-placeholder-${i + 1}`, title, yt_title: title, description: 'A placeholder for the demo. In a real Hub, the message plays here.', duration: 2400 + i * 90, recorded_at: `${day}T16:00:00Z`, day, campus_id: north, speaker: P.speaker, series, scripture, topics: JSON.stringify(['faith', 'hope']) });
-        });
-
       // A second form: a connect card.
       ins('forms', {
         slug: 'connect-card', title: 'Connect card', intro: 'Visiting today? Tell us a little about you so we can say hello.',
         questions: JSON.stringify([{ id: 'how', label: 'How did you hear about us?', type: 'choice', options: ['A friend', 'Online', 'Drove by', 'Other'], required: false }, { id: 'pray', label: 'Is there anything we can pray about?', type: 'longtext', required: false }]),
         ask_contact: JSON.stringify({ name: 'required', email: 'optional', phone: 'optional' }),
       });
+    }
+
+    // Media: placeholders only (no pictures, and ids that are not real videos), in the local and the public demo.
+    const mediaIds = [];
+    [['Rooted: Deep Roots', 'Colossians 2:6-7', 'Rooted'], ['Rooted: Good Soil', 'Mark 4:1-20', 'Rooted'], ['Rooted: Growing Together', 'Ephesians 4:11-16', 'Rooted'],
+      ['Advent Hope: Waiting', 'Isaiah 9:2-7', 'Advent Hope'], ['Advent Hope: Light in the Dark', 'John 1:1-14', 'Advent Hope'], ['Psalms: A Song for Every Season', 'Psalm 23', 'Psalms of Summer']]
+      .forEach(([title, scripture, series], i) => {
+        const day = iso(daysFrom(-(7 * (i + 1)) - new Date().getDay()));
+        mediaIds.push(ins('media', { video_id: `demo-placeholder-${i + 1}`, title, yt_title: title, description: 'A placeholder for the demo. In a real Hub, the message plays here.', duration: 2400 + i * 90, recorded_at: `${day}T16:00:00Z`, day, campus_id: north, speaker: P.speaker, series, scripture, topics: JSON.stringify(['faith', 'hope']) }));
+      });
+
+    // Made-up views for the last 60 days so Home's Online card and Media stats look alive: a bump after each Sunday,
+    // the newest messages watched most, live views on Sundays. Daily totals only, like the real thing.
+    const VIEW_DAYS = 60;
+    setSetting(db, 'media_views_since', iso(daysFrom(-(VIEW_DAYS - 1))));
+    for (let back = VIEW_DAYS - 1; back >= 0; back--) {
+      const date = daysFrom(-back);
+      const dow = date.getDay();
+      const lift = dow === 0 ? 3 : dow === 1 ? 2.2 : dow === 3 ? 1.2 : 0.7;
+      mediaIds.forEach((id, i) => {
+        const n = Math.round(rand() * 5 * lift * (1.5 - i * 0.2));
+        if (n > 0) db.prepare('INSERT INTO media_views (media_id, day, source, live, count) VALUES (?, ?, ?, 0, ?)').run(id, iso(date), 'app', Math.max(1, Math.round(n * 0.85)));
+      });
+      if (dow === 0) db.prepare('INSERT INTO media_views (media_id, day, source, live, count) VALUES (0, ?, ?, 1, ?)').run(iso(date), 'app', 18 + Math.round(rand() * 22));
     }
   });
 }

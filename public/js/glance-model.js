@@ -129,20 +129,18 @@ export function glanceModel(c, ctx) {
     }
 
     case 'online': {
-      // The Hub doesn't count plays, so this is what was added; `plays` is where a real count would go.
-      if (!c.total && c.plays == null) return null;
-      const plays = c.plays != null;
-      const big = plays ? c.plays : c.added_30;
-      const o = { title: 'Online', icon: 'play', actions: [act('Media', '#/media', 'play'), ctx.me?.appEditor && act('App', '#/app-builder', 'phone'), ctx.me?.siteEditor && act('Website', '#/website', 'globe')] };
+      // Views are counted by the Hub itself when a video starts playing; before any, it says what was published.
+      if (!c.total && !c.views_30) return null;
+      const o = { title: 'Online', icon: 'play', actions: [act('Media stats', '#/media/stats', 'chart'), act('Media', '#/media', 'play'), ctx.me?.appEditor && act('App', '#/app-builder', 'phone'), ctx.me?.siteEditor && act('Website', '#/website', 'globe')] };
       const look = c.needs_look ? `${c.needs_look} to look at` : '';
-      if (!big) {
-        return c.total ? card({ ...o, big: num(c.total), label: `${plural(c.total, 'video', 'videos')} published`, chip: 'Right now', chart: null, secondary: look })
-          : plain({ ...o, chip: 'Last 30 days' }, 'No media plays in the last 30 days.');
+      const published = `${num(c.total)} ${plural(c.total, 'video', 'videos')} published`;
+      if (!c.views_30) {
+        return card({ ...o, big: num(c.total), label: plural(c.total, 'video', 'videos') + ' published', chip: 'Right now', chart: null, secondary: look || 'No views counted in the last 30 days.' });
       }
       return card({
-        ...o, big: num(big), label: plays ? 'media plays' : `${plural(c.added_30, 'video', 'videos')} added`, chip: 'Last 30 days',
-        chart: spark('Videos added each week', c.weeks.map((w) => w.n)),
-        secondary: `${num(c.total)} published${look ? ` · ${look}` : ''}`,
+        ...o, big: num(c.views_30), label: plural(c.views_30, 'view', 'views'), chip: 'Last 30 days',
+        chart: spark('Views each day', c.days),
+        secondary: [published, look].filter(Boolean).join(' · '),
       });
     }
 

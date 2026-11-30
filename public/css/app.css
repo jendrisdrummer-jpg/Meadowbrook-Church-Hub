@@ -1943,6 +1943,30 @@ dialog.md-panel.se-settings { width: min(420px, 100vw); }
 .sch-chip .pill.outside { padding: 0 6px; font-size: 0.6875rem; flex: none; }
 .sch-chip.outside-rule { flex-wrap: wrap; white-space: normal; row-gap: 2px; } /* the tag drops under the name in a narrow cell instead of being clipped */
 
+/* Media stats: views each day, and the little bar rows beside it. Tokens only, so both themes work. */
+.ms-page > .card, .ms-page > .grid { margin: 16px 0 0; }
+.ms-page > .stats { margin-bottom: 0; }
+.ms-chart { margin-top: 4px; }
+.ms-plot { display: flex; align-items: flex-end; gap: 2px; height: 160px; border-bottom: 1px solid var(--line); }
+.ms-col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; border-radius: 4px 4px 0 0; }
+.ms-col:hover { background: var(--accent-soft); }
+.ms-bar { display: block; width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
+.ms-axis { display: flex; gap: 2px; padding-top: 4px; }
+.ms-axis span { flex: 1; min-width: 0; font-size: 0.6875rem; color: var(--muted); text-align: center; white-space: nowrap; overflow: visible; }
+.ms-rows { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; }
+.ms-rows li { display: grid; grid-template-columns: minmax(96px, 36%) 1fr auto; align-items: center; gap: 10px; }
+.ms-lab { color: var(--text-2); font-size: 0.875rem; }
+.ms-track { display: block; height: 10px; background: var(--panel-2); border-radius: 5px; overflow: hidden; }
+.ms-track i { display: block; height: 100%; background: var(--accent); border-radius: 5px; min-width: 2px; }
+.ms-rows b { font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .ms-page > .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .ms-page .stat { padding: 12px; }
+  .ms-page .stat b { font-size: 1.625rem; }
+}
+.ms-views { text-align: right; }
+.ms-unit { display: none; }
+@media (max-width: 640px) { .ms-views { text-align: left; } .ms-unit { display: inline; color: var(--text-2); font-size: 0.8125rem; } }
 /* ---- Website page editor (R5): typing in place, the "+" points, drag and drop ---- */
 .se-grip { cursor: grab; touch-action: none; }
 .se-grip:active { cursor: grabbing; }

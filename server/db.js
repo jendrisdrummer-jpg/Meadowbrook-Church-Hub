@@ -1319,6 +1319,23 @@ const MIGRATIONS = [
   CREATE INDEX study_sessions_study ON study_sessions (study_id, held_on);
   CREATE INDEX study_sessions_teacher ON study_sessions (logged_for, held_on);
   `,
+  `
+  -- Media stats: the Hub counts video plays itself, anonymously. One row per video, church day,
+  -- place it was played and live-or-recorded, with a running count. No person, address or device is
+  -- stored, so nobody's viewing can be looked up. media_id 0 is a live stream that isn't a library video.
+  -- Number 51 (after Bible study sessions, 50). The Mux archive PR (#163) will need renumbering to 52 or later.
+  CREATE TABLE media_views (
+    media_id INTEGER NOT NULL DEFAULT 0,
+    day TEXT NOT NULL,                              -- YYYY-MM-DD, the church's own date
+    source TEXT NOT NULL CHECK (source IN ('app', 'website')),
+    live INTEGER NOT NULL DEFAULT 0 CHECK (live IN (0, 1)),
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (media_id, day, source, live)
+  ) WITHOUT ROWID;
+  CREATE INDEX media_views_day ON media_views (day);
+  -- The day counting began, so an empty page can say "views are counted from ...".
+  INSERT OR IGNORE INTO settings (key, value) VALUES ('media_views_since', json_quote(date('now')));
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

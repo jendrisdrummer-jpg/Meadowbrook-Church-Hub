@@ -5,6 +5,9 @@
 // anything already set up, but nothing in the staff screens offers them.
 import { Router } from 'express';
 import { requireRole, requireAllCampuses } from '../auth.js';
+import { createLimiter, ipAllowed } from '../ratelimit.js';
+import { appToday } from './app.js';
+import { recordView, viewStats, videoViews, RANGES } from '../media-views.js';
 import { setSetting } from '../db.js';
 import crypto from 'node:crypto';
 import { bad, notFound, int, str, audit } from '../http.js';
@@ -54,8 +57,9 @@ function seconds(v, field) {
   return Math.round(parts.reduce((t, x) => t * 60 + Number(x), 0));
 }
 
-export default function mediaRoutes(db) {
+export default function mediaRoutes(db, { now = () => new Date() } = {}) {
   const r = Router();
+  const limits = createLimiter(); // per app, so a test (or a restart) starts clean; addresses are never written down
 
   // ---------------------------------------------------------------- the app (public)
   // What the app can show: published and playable (a Mux video needs its playback id).
@@ -74,6 +78,22 @@ export default function mediaRoutes(db) {
       ? db.prepare(`${LIST} WHERE ${shown()} AND m.series = ? AND m.id != ? ORDER BY m.day DESC LIMIT 12`).all(m.series, m.id).map(publicItem)
       : [];
     res.json({ ...publicItem(m), more });
+  });
+
+  // A video started playing (the player's first "playing" event on a page load). Public, because the app is
+  // used signed out. Counts a daily total and nothing about the viewer. Always answers 204, whether it
+  // counted or not, so it can't be used to find out which videos exist. The body is limited to 1 KB in
+  // server/index.js; an address that sends more than 20 for one video or 150 in all in 10 minutes (a whole church
+  // Wi-Fi shares one, so it's generous) is ignored until it slows down.
+  r.post('/media/views', (req, res) => {
+    // Per video first (20 plays of one video per address in 10 minutes), then overall, so one address can't pile
+    // up a single video's count. Both are in memory and keyed by address bucket; nothing is written down.
+    const b = req.body;
+    const key = Number.isInteger(b?.id) ? b.id : b?.live === true ? 'live' : null;
+    if ((key === null || ipAllowed(limits, `viewv${key}`, req.ip, 20, 10 * 60e3)) && ipAllowed(limits, 'view', req.ip, 150, 10 * 60e3)) {
+      try { recordView(db, req.body, appToday(db, now())); } catch (e) { console.error('Media views: a view could not be counted:', e.message); }
+    }
+    res.status(204).end();
   });
 
   // ---------------------------------------------------------------- the hub (staff)
@@ -291,6 +311,12 @@ export default function mediaRoutes(db) {
     res.json({ ok: true });
   });
 
+  // Media stats: views the Hub counted itself, church-wide like the Media page. ?days=7, 30 (default) or 90.
+  r.get('/media/stats', requireRole('staff'), (req, res) => {
+    const days = RANGES.includes(int(req.query.days)) ? int(req.query.days) : 30;
+    res.json(viewStats(db, appToday(db, now()), days));
+  });
+
   r.get('/media/:id', requireRole('staff'), (req, res) => {
     const m = db.prepare(`${LIST} WHERE m.id = ?`).get(int(req.params.id));
     if (!m) throw notFound('That video');
@@ -299,7 +325,7 @@ export default function mediaRoutes(db) {
     const services = db.prepare('SELECT s.id, s.title, s.starts_at, c.short_name campus FROM services s JOIN campuses c ON c.id = s.campus_id WHERE substr(s.starts_at, 1, 10) = ? ORDER BY s.starts_at').all(m.day);
     res.json({ ...publicItem(m), source: m.source, video_id: m.source === 'mux' ? null : m.video_id, status: m.status, skip_reason: m.skip_reason, reason: why(m), yt_title: m.yt_title, duration: m.duration, image: m.image, thumbnail: m.thumbnail,
       raw_playback_id: m.raw_deleted ? null : m.playback_id, raw_deleted: Boolean(m.raw_deleted), clip_status: m.clip_status, mux_thumb: m.source === 'mux' && m.playback_id && !m.raw_deleted ? thumb(m.playback_id, (m.start_sec || 0) + 90) : null,
-      campus_id: m.campus_id, service_id: m.service_id, service, services, recorded_at: m.recorded_at, was_live: Boolean(m.was_live) });
+      campus_id: m.campus_id, service_id: m.service_id, service, services, recorded_at: m.recorded_at, was_live: Boolean(m.was_live), views: videoViews(db, m.id, appToday(db, now())) });
   });
 
   // What the order of service says for a service (to fill in the details again).

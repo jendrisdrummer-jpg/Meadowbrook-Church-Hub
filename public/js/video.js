@@ -28,6 +28,21 @@ export function lengthText(sec) {
   return m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}` : `${Math.max(1, m)} min`;
 }
 
+// Counting a view: told once when a video really starts playing (its first "playing" event on this page
+// load, so pausing, resuming or seeking adds nothing). Sends only which video, where it was played
+// and whether it was live; the server keeps a daily total and nothing about who watched. A failure
+// is ignored: counting never gets in the way of watching. `view` is { source: 'app'|'hub'|'website', id }
+// for a library video, or { source, live: true } for the live stream.
+const counted = new Set();
+function countView(view) {
+  if (!view) return;
+  const key = view.live ? 'live' : `v${view.id}`;
+  if (counted.has(key)) return;
+  counted.add(key);
+  const body = view.live ? { source: view.source, live: true } : { source: view.source, id: view.id };
+  try { fetch('/api/media/views', { method: 'POST', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => {}); } catch { /* ignore */ }
+}
+
 let api;
 // YouTube's player script, once. Resolves to window.YT, or null if it can't load (then a plain
 // embedded player is used instead).
@@ -67,7 +82,7 @@ function loadHls() {
 }
 
 // Our own player for a Mux playback id: just the trimmed part, live or recorded.
-async function mountHls(box, { playbackId, start = 0, end = null, autoplay = false, onEnd, poster = '' }) {
+async function mountHls(box, { playbackId, start = 0, end = null, autoplay = false, onEnd, poster = '', view }) {
   const v = document.createElement('video');
   Object.assign(v, { controls: true, playsInline: true, autoplay, poster, preload: 'metadata' });
   v.setAttribute('playsinline', '');
@@ -80,6 +95,7 @@ async function mountHls(box, { playbackId, start = 0, end = null, autoplay = fal
     if (Hls?.isSupported()) { hls = new Hls({ startPosition: start || -1 }); hls.loadSource(src); hls.attachMedia(v); } else v.src = src;
   }
   let ended = false;
+  v.addEventListener('playing', () => countView(view), { once: true });
   v.addEventListener('loadedmetadata', () => { if (start && v.currentTime < start) v.currentTime = start; }, { once: true });
   v.addEventListener('timeupdate', () => {
     if (end && v.currentTime >= end && !ended) { ended = true; v.pause(); onEnd?.(); }
@@ -96,10 +112,11 @@ async function mountHls(box, { playbackId, start = 0, end = null, autoplay = fal
   };
 }
 
-// A player in `box` that plays just the trimmed part. onEnd runs at the trim's end.
+// A player in `box` that plays just the trimmed part. onEnd runs at the trim's end. `view` (see countView)
+// says what to count when it starts playing; leave it out to count nothing (course videos).
 // Returns { seek(sec), time() → sec|null, duration() → sec|null, pause(), destroy() }.
-export async function mountPlayer(box, { videoId, playbackId, start = 0, end = null, autoplay = false, onEnd, poster } = {}) {
-  if (playbackId) return mountHls(box, { playbackId, start, end, autoplay, onEnd, poster });
+export async function mountPlayer(box, { videoId, playbackId, start = 0, end = null, autoplay = false, onEnd, poster, view } = {}) {
+  if (playbackId) return mountHls(box, { playbackId, start, end, autoplay, onEnd, poster, view });
   const YT = await loadPlayerApi();
   if (!YT) {
     box.innerHTML = `<iframe src="${embedUrl(videoId, { start, end, autoplay })}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Video"></iframe>`;
@@ -115,6 +132,7 @@ export async function mountPlayer(box, { videoId, playbackId, start = 0, end = n
     playerVars: { rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, start: start || 0, autoplay: autoplay ? 1 : 0, origin: location.origin },
     events: {
       onStateChange: (e) => {
+        if (e.data === YT.PlayerState.PLAYING) countView(view);
         if (e.data === YT.PlayerState.ENDED && !ended) { ended = true; onEnd?.(); }
       },
     },
