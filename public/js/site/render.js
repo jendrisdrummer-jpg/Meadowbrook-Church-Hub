@@ -97,8 +97,8 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
       case 'columns': {
         const ratio = pick(p.ratio, Object.keys(COLUMN_RATIOS), '1-1');
         const cols = Array.isArray(p.cols) ? p.cols : [];
-        return html`<div class="${cls(`cols-${ratio}`, `va-${pick(st.valign, ['top', 'center'], 'top')}`)}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}>${cols.map((c) => {
-          return html`<div class="col">${(Array.isArray(c) ? c : []).map((x) => block(x, ctx))}</div>`;
+        return html`<div class="${cls(`cols-${ratio}`, `va-${pick(st.valign, ['top', 'center'], 'top')}`)}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}>${cols.map((c, ci) => {
+          return html`<div class="col"${edit ? raw(` data-col="${ci}"`) : ''}>${(Array.isArray(c) ? c : []).map((x) => block(x, ctx))}</div>`;
         })}</div>`;
       }
       default:

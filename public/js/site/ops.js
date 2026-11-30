@@ -223,6 +223,44 @@ export function moveBlockTo(doc, id, containerId, col = null) {
   return { doc: next };
 }
 
+// Drag and drop: a section to a gap between sections. `index` is the gap number in the page as it is now (0 before the
+// first section, N after the last). null when it would land where it already is, so a drop there changes nothing.
+export function moveSectionAt(doc, id, index) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'section') throw new OpError('That section isn’t on the page any more.');
+  if (!Number.isInteger(index) || index < 0 || index > doc.sections.length) throw new OpError('That place isn’t on the page any more.');
+  if (index === at.si || index === at.si + 1) return null;
+  const next = clone(doc);
+  const [s] = next.sections.splice(at.si, 1);
+  next.sections.splice(index > at.si ? index - 1 : index, 0, s);
+  return { doc: next };
+}
+
+// A block to a gap in a section's blocks (container is the section's id) or in one column (container is the columns block's
+// id, `col` its column). `index` is the gap number in that list as it is now. The nesting rules are the same as everywhere
+// else: columns never go inside columns, and a section or column holds at most LIMITS.blocksPerSection. null for "stays put".
+export function moveBlockAt(doc, id, containerId, col, index) {
+  const at = locate(doc, id);
+  const dest = locate(doc, containerId);
+  if (!at || at.kind !== 'block' || !dest) throw new OpError('That place isn’t on the page any more.');
+  const intoColumns = dest.kind === 'block';
+  if (intoColumns && dest.block.type !== 'columns') throw new OpError('Blocks can only go in a section or a column.');
+  if (intoColumns && (at.block.type === 'columns' || containerId === id)) throw new OpError('Columns can’t go inside columns.');
+  const list = intoColumns ? dest.block.props.cols[col ?? 0] : dest.section.blocks;
+  if (!list) throw new OpError('That column isn’t there.');
+  if (!Number.isInteger(index) || index < 0 || index > list.length) throw new OpError('That place isn’t on the page any more.');
+  const same = list === at.list;
+  if (same && (index === at.index || index === at.index + 1)) return null;
+  if (!same && list.length >= LIMITS.blocksPerSection) throw new OpError(`${intoColumns ? 'A column' : 'A section'} can hold ${LIMITS.blocksPerSection} blocks.`);
+  const next = clone(doc);
+  const from = locate(next, id);
+  const [b] = from.list.splice(from.index, 1);
+  const to = locate(next, containerId);
+  const dst = intoColumns ? to.block.props.cols[col ?? 0] : to.section.blocks;
+  dst.splice(same && index > at.index ? index - 1 : index, 0, b);
+  return { doc: next };
+}
+
 export function setProp(doc, id, name, value) {
   const at = locate(doc, id);
   if (!at || at.kind !== 'block') throw new OpError('That block isn’t on the page any more.');
