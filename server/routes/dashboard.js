@@ -169,8 +169,9 @@ export default function dashboardRoutes(db, { now = () => new Date() } = {}) {
       ORDER BY b.start_date, p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE LIMIT 500`).all(...args);
     const seen = new Set();
     const names = [];
-    for (const b of rows) if (!seen.has(b.person_id)) { seen.add(b.person_id); names.push(b.nickname || b.first_name); }
-    return { from, to, rows, count: seen.size, names };
+    const people = [];
+    for (const b of rows) if (!seen.has(b.person_id)) { seen.add(b.person_id); names.push(b.nickname || b.first_name); people.push({ name: b.nickname || b.first_name, start_date: b.start_date, end_date: b.end_date }); }
+    return { from, to, rows, count: seen.size, names, people };
   }
 
   // The teams someone may filter Away by: every team at their campuses for staff, the teams they lead for a leader.
@@ -234,7 +235,7 @@ export default function dashboardRoutes(db, { now = () => new Date() } = {}) {
     // Away dates this week (today and the six days after): for a leader who isn't staff, only people on teams they lead.
     const awayNow = away(req.user, { from: today, campusId });
     out.blockouts_this_week = awayNow.rows.slice(0, 20);
-    out.away = { count: awayNow.count, names: awayNow.names.slice(0, 3) };
+    out.away = { count: awayNow.count, names: awayNow.names.slice(0, 3), people: awayNow.people.slice(0, 4) }; // first names and each person's first away dates, for the card's short list
     out.attention = attention(req.user, campusId);
     out.my_teams = myTeams(req.user, campusId);
     res.json(out);

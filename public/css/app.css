@@ -1256,7 +1256,23 @@ table.list.pair .btn { white-space: nowrap; }
 .home-label { margin: 0 0 8px; font-size: 0.75rem; font-weight: 650; line-height: 1; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-text); }
 .home-team { gap: 10px 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .home-team h2 { margin: 0; }
-.attn { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.attn { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+/* Number cards balance by count (data-n) as the page column widens: 2 across (an odd last one spans), then 3, 4 or 5 across in one row. */
+.attn > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+@container (min-width: 520px) {
+  .attn[data-n="3"], .attn[data-n="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .attn[data-n="3"] > :last-child, .attn[data-n="6"] > :last-child { grid-column: auto; }
+  .attn[data-n="5"] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .attn[data-n="5"] > * { grid-column: span 2; }
+  .attn[data-n="5"] > :nth-child(n+4) { grid-column: span 3; }
+  .attn[data-n="7"], .attn[data-n="8"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .attn[data-n="7"] > :last-child { grid-column: auto; }
+}
+@container (min-width: 700px) {
+  .attn[data-n="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .attn[data-n="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .attn[data-n="5"] > *, .attn[data-n="5"] > :nth-child(n+4) { grid-column: auto; }
+}
 .attn-tile { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); color: var(--text); text-decoration: none; }
 .attn-tile b { display: block; font: 400 2rem/1.1 var(--serif); letter-spacing: -.02em; font-variant-numeric: lining-nums tabular-nums; }
 .attn-tile span { color: var(--text-2); font-size: 0.875rem; }
@@ -1294,6 +1310,10 @@ table.list.pair .btn { white-space: nowrap; }
 .home-card-link:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
 .home-big { margin: 0; font: 400 1.5rem/1.2 var(--serif); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .home-big b { font-weight: 400; font-size: 2.5rem; line-height: 1; font-variant-numeric: lining-nums tabular-nums; margin-right: 4px; }
+.home-away { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.home-away li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 0.9375rem; }
+.home-away b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.home-away .muted { font-size: 0.8125rem; white-space: nowrap; }
 .home-when, .home-more, .home-card > p.muted { margin: 0; }
 .home-act { position: relative; z-index: 1; gap: 8px; margin-top: 6px; }
 .home-act .btn { min-height: 44px; }
@@ -1327,7 +1347,7 @@ table.list.pair .btn { white-space: nowrap; }
 .cust-move .ic { width: 20px; height: 20px; }
 .cust-move[disabled] { opacity: .3; cursor: default; }
 @media (max-width: 640px) {
-  .attn { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .attn { gap: 10px; }
   .attn-tile b { font-size: 1.75rem; }
   .home-team .btn { flex: 1 1 140px; justify-content: center; }
 }

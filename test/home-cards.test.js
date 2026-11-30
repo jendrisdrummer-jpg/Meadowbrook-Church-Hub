@@ -105,8 +105,9 @@ test('home: the Away card summary counts people once and follows the same visibi
   const admin = (await api('admin', '/dashboard')).data;
   assert.equal(admin.away.count, 3);
   assert.deepEqual(admin.away.names, ['Ann', 'Sue', 'Bob'], 'in the order their dates start');
+  assert.deepEqual(admin.away.people.map((x) => [x.name, x.start_date, x.end_date]), [['Ann', '2026-03-03', '2026-03-04'], ['Sue', '2026-03-05', '2026-03-05'], ['Bob', '2026-03-10', '2026-03-12']], 'the short list: first name and first dates, one row each');
   const lena = (await api('lena', '/dashboard')).data;
-  assert.deepEqual(lena.away, { count: 1, names: ['Ann'] });
+  assert.deepEqual(lena.away, { count: 1, names: ['Ann'], people: [{ name: 'Ann', start_date: '2026-03-03', end_date: '2026-03-04' }] });
   assert.equal((await api('vic', '/dashboard')).data.away, undefined, 'volunteers get no away info');
 });
 
@@ -123,4 +124,15 @@ test('home: the services card counts services and open spots the way each role s
   assert.deepEqual(sum((await api('nstaff', '/dashboard')).data), { n: 2, open: 5, needed: 6 });
   assert.deepEqual(sum((await api('sstaff', '/dashboard')).data), { n: 1, open: 0, needed: 0 });
   assert.deepEqual(sum((await api('lena', '/dashboard')).data), { n: 2, open: 3, needed: 4 }, 'only Team A’s needs');
+});
+
+test('home: the Away card lists at most four people and counts the rest', async () => {
+  for (const [n, a] of [['Cy', '2026-03-05'], ['Di', '2026-03-06'], ['Ed', '2026-03-07']]) {
+    const id = Number(db.prepare('INSERT INTO people (first_name, last_name, campus_id) VALUES (?, ?, 1)').run(n, 'T').lastInsertRowid);
+    db.prepare('INSERT INTO blockouts (person_id, start_date, end_date) VALUES (?, ?, ?)').run(id, a, a);
+  }
+  const d = (await api('admin', '/dashboard')).data;
+  assert.equal(d.away.count, 6);
+  assert.equal(d.away.people.length, 4);
+  assert.deepEqual(d.away.people.map((x) => x.name), ['Ann', 'Cy', 'Sue', 'Di'], 'by start date, then last name');
 });

@@ -58,3 +58,12 @@ export const isStandard = (cards, available) => {
   const off = hiddenByDefault(available);
   return cards.length === available.length && cards.every((c, i) => c.id === available[i] && Boolean(c.hidden) === off.includes(c.id));
 };
+
+// "Dec 2–9", "Dec 30 – Jan 2" or "Dec 5": a short away range for a compact list. Pure (no clock, no locale).
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function shortRange(start, end) {
+  const [, m1, d1] = start.split('-').map(Number);
+  const [, m2, d2] = (end || start).split('-').map(Number);
+  if (start === (end || start)) return `${MONTHS[m1 - 1]} ${d1}`;
+  return m1 === m2 ? `${MONTHS[m1 - 1]} ${d1}–${d2}` : `${MONTHS[m1 - 1]} ${d1} – ${MONTHS[m2 - 1]} ${d2}`;
+}

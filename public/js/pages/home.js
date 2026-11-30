@@ -5,7 +5,7 @@ import { course, courses } from '../labels.js';
 import { greetingForHour, greetingName } from '../greeting.js';
 import { sparkline, pctChange, changeText } from '../attendance-chart.js';
 import { declineAssignment } from '../myschedule.js';
-import { orderFor, blocks, CARD_NAMES, arrange, isStandard, hiddenByDefault } from '../home-layout.js';
+import { orderFor, blocks, shortRange, CARD_NAMES, arrange, isStandard, hiddenByDefault } from '../home-layout.js';
 
 export default async function home(el) {
   const first = greetingName(state.me.name);
@@ -91,7 +91,7 @@ export default async function home(el) {
   ].filter(Boolean);
   const tileRow = tiles.length
     ? html`<h2 class="home-label">${staff ? 'Needs your attention' : one ? 'Your team this week' : 'Needs your attention'}</h2>
-        <div class="attn">${tiles.map((t) => html`<a class="attn-tile ${t.warn ? 'warn' : ''}" href="${t.href}" ${t.tab ? raw(`data-tab-go="${t.tab}"`) : ''}><b>${t.n}</b><span>${t.text}</span></a>`)}</div>`
+        <div class="attn" data-n="${tiles.length}">${tiles.map((t) => html`<a class="attn-tile ${t.warn ? 'warn' : ''}" href="${t.href}" ${t.tab ? raw(`data-tab-go="${t.tab}"`) : ''}><b>${t.n}</b><span>${t.text}</span></a>`)}</div>`
     : html`<div class="attn-clear">${icon('check')} You’re all caught up. Nothing needs your attention right now.</div>`;
 
   const teamHead = teams.length
@@ -135,10 +135,10 @@ export default async function home(el) {
 
   // Away this week: a count and a few first names; the card opens the Away page (everyone, with dates and reasons).
   const away = d.away;
-  const names = away.names.length > 3 || away.count > away.names.length ? `${away.names.slice(0, 2).join(', ')} and ${away.count - 2} more`
-    : away.names.length > 1 ? `${away.names.slice(0, -1).join(', ')} and ${away.names[away.names.length - 1]}` : away.names[0] || '';
   const awayCard = html`<div class="card home-card"><div class="card-head"><h2><a class="home-card-link" href="#/away">${teams.length ? 'Away on your team' : 'Away this week'}</a></h2></div>${away.count
-    ? html`<p class="home-big"><b>${away.count}</b> away this week</p><p class="muted">${names}</p><span class="home-go" aria-hidden="true">See who’s away ›</span>`
+    ? html`<p class="home-big"><b>${away.count}</b> away this week</p>
+        <ul class="home-away">${away.people.map((x) => html`<li><b>${x.name}</b><span class="muted">${shortRange(x.start_date, x.end_date)}</span></li>`)}</ul>
+        ${away.count > away.people.length ? html`<p class="muted small home-more">and ${away.count - away.people.length} more</p>` : ''}<span class="home-go" aria-hidden="true">See who’s away ›</span>`
     : html`<p class="home-big">Nobody away this week</p><p class="muted">Nobody has marked themselves away.</p><span class="home-go" aria-hidden="true">See who’s away ›</span>`}</div>`;
 
   // Your next time serving: just the next one, with the reply buttons on the card; the card opens My schedule.
