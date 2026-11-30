@@ -116,6 +116,15 @@ No migrations. The owner merged it after a fresh backup; Render showed Live and 
 
 Migration 49. The owner merged it after a fresh backup; Render showed Live and Checks were all green. Rollback: none so far.
 
-Held: #194 (Bible study sessions, migration 50; owner decisions given 30 Nov, being finished) and #163 (the Mux and YouTube archive; 49 is shipped and 50 is taken by #194, so it becomes 51). The held child-safety stack renumbers after it. Merged into milestone-1 since this deploy: #192 (sign-in `next=` off-site redirect fix).
+**Deployed 30 November 2026, 10:41 AM CT:** PR #202. It held:
+- #199: website rework R5. Drag and drop for sections and blocks, "+" insertion points, typing straight onto the page (bold, italic, links, lists), and spoken announcements. It had security, accessibility and art-director reviews, and the fixes are included.
+- #192: sign-in can no longer redirect off-site through the `next=` link.
+- #201: when someone leaves a team, their serving rule for that team is deleted.
+- #203: the public demo gets a "Switch role" menu, and "Pastor (admin)" now reads "Admin". The live Hub never loads it.
+- Docs only: #200 (merge log).
+
+No migrations. The owner merged it after a fresh backup; Render showed Live and Checks were all green. Rollback: none so far.
+
+Held: #194 (Bible study sessions, migration 50; owner decisions given 30 Nov, being finished) and #163 (the Mux and YouTube archive; 49 is shipped and 50 is taken by #194, so it becomes 51). The held child-safety stack renumbers after it.
 
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
