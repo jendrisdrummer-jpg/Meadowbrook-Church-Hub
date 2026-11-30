@@ -1297,6 +1297,23 @@ const MIGRATIONS = [
   -- Whether volunteers may set their own serving rule for this team (leaders and staff always may).
   ALTER TABLE teams ADD COLUMN members_set_rules INTEGER NOT NULL DEFAULT 1;
   `,
+  `
+  -- Media stats: the Hub counts video plays itself, anonymously. One row per video, church day,
+  -- place it was played and live-or-recorded, with a running count. No person, address or device is
+  -- stored, so nobody's viewing can be looked up. media_id 0 is a live stream that isn't a library video.
+  -- Number 50 may need renumbering if the Bible studies (#194) or Mux archive (#163) branch merges first.
+  CREATE TABLE media_views (
+    media_id INTEGER NOT NULL DEFAULT 0,
+    day TEXT NOT NULL,                              -- YYYY-MM-DD, the church's own date
+    source TEXT NOT NULL CHECK (source IN ('app', 'website', 'hub')),
+    live INTEGER NOT NULL DEFAULT 0 CHECK (live IN (0, 1)),
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (media_id, day, source, live)
+  ) WITHOUT ROWID;
+  CREATE INDEX media_views_day ON media_views (day);
+  -- The day counting began, so an empty page can say "views are counted from ...".
+  INSERT OR IGNORE INTO settings (key, value) VALUES ('media_views_since', json_quote(date('now')));
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

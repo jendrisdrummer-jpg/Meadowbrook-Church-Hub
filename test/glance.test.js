@@ -201,9 +201,9 @@ test('quick actions: at most three, and only ones this account can use', () => {
   const people = { key: 'people', new_30: 0, total: 0, by_status: {}, can_add: false };
   assert.deepEqual(glanceModel(people, ctx).actions.map((a) => a.label), ['All people', 'Guests']);
   assert.deepEqual(glanceModel({ ...people, can_add: true }, ctx).actions.map((a) => a.label), ['All people', 'Guests', 'Add a person']);
-  const online = { key: 'online', added_30: 2, total: 10, needs_look: 0, weeks: [], plays: null };
-  assert.deepEqual(glanceModel(online, ctx).actions.map((a) => a.label), ['Media']);
-  assert.deepEqual(glanceModel(online, { ...ctx, me: { appEditor: true, siteEditor: true } }).actions.map((a) => a.label), ['Media', 'App', 'Website']);
+  const online = { key: 'online', added_30: 2, total: 10, needs_look: 0, views_30: 0, days: [] };
+  assert.deepEqual(glanceModel(online, ctx).actions.map((a) => a.label), ['Media stats', 'Media']);
+  assert.deepEqual(glanceModel(online, { ...ctx, me: { appEditor: true, siteEditor: true } }).actions.map((a) => a.label), ['Media stats', 'Media', 'App']);
 });
 
 test('the church’s own words are used for groups and courses', () => {
@@ -216,7 +216,7 @@ test('the church’s own words are used for groups and courses', () => {
 
 test('no empty filler: a card with nothing to say is dropped', () => {
   assert.equal(glanceModel({ key: 'sundays', latest: null, weeks: [], spots: { needed: 0, filled: 0 } }, ctx), null);
-  assert.equal(glanceModel({ key: 'online', added_30: 0, total: 0, needs_look: 0, weeks: [], plays: null }, ctx), null);
+  assert.equal(glanceModel({ key: 'online', added_30: 0, total: 0, needs_look: 0, views_30: 0, days: [] }, ctx), null);
   assert.equal(glanceModel({ key: 'groups', people: 0, groups: 0, by_type: [] }, ctx), null);
 });
 

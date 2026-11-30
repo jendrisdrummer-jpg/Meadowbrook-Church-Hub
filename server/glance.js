@@ -9,6 +9,7 @@ import { staffManages } from './routes/classes.js';
 import { manages as managesForm } from './routes/forms.js';
 import { attendanceSummary } from './routes/checkin.js';
 import { reviewCount } from './media.js';
+import { dailyViews } from './media-views.js';
 
 export const WINDOW_DAYS = 30; // "Last 30 days": today and the 29 days before it
 const WEEKS = 8;               // length of the little weekly charts
@@ -144,13 +145,14 @@ export function buildGlance(db, user, { campusId, today, at, spots }) {
       };
     },
 
-    // Media page (staff). The Hub doesn't count plays, so this is what was added.
+    // Media page (staff), church-wide like the page itself. Views are what the Hub counts when a video
+    // starts playing (server/media-views.js); `added_30` is kept for the days before any were counted.
     online() {
       if (!staff) return null;
       const added = db.prepare("SELECT COUNT(*) n FROM media WHERE status = 'published' AND created_at >= ?").get(since).n;
       const total = db.prepare("SELECT COUNT(*) n FROM media WHERE status = 'published'").get().n;
-      const rows = db.prepare(`SELECT ${WEEK_OF('substr(created_at, 1, 10)')} week, COUNT(*) n FROM media WHERE status = 'published' AND created_at >= ? GROUP BY week`).all(firstWeek);
-      return { key: 'online', added_30: added, total, needs_look: reviewCount(db), weeks: weekly(rows, today), plays: null };
+      const daily = dailyViews(db, today, WINDOW_DAYS).map((d) => d.n);
+      return { key: 'online', added_30: added, total, needs_look: reviewCount(db), views_30: daily.reduce((a, n) => a + n, 0), days: daily };
     },
 
     // Giving page: only the Finance flag, even for admins. Its totals are church-wide, as the page's are.

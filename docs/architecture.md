@@ -45,6 +45,7 @@ header, `html`/`mount`, icons, dialogs, toasts, dates, `chips`, `pickPerson`), `
 | `notify.js` / `push.js` / `mail.js` | Inbox notifications, Web Push (own VAPID keys, no paid service), SMTP email. |
 | `stripe.js` | Stripe calls (giving, event payments) and webhook verification. |
 | `daily.js` / `live.js` | Video calls in chats (Daily), live chat updates (server-sent events). |
+| `media-views.js` | Media stats: counts a play (`recordView`, anonymous daily totals in `media_views`) and builds the numbers for the Media stats page, each video’s count and Home’s Online card. |
 | `media.js` / `mux.js` / `podcast.js` | YouTube sync (channel or messages playlist; each new video placed In the app / Not in the app / Needs a look) and live detection. `mux.js` and `podcast.js` are dormant (the church doesn’t use Mux; no staff screen). |
 | `backup.js` | Encrypted nightly backups to the disk and Google Drive. |
 | `classes.js` | Rules for Classes that need no request: marking a quiz, whether a make-up is open, how fast video credit may grow, question checks. Pure, so tests use fixed dates. |

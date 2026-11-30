@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (49 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (50 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -134,6 +134,7 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 | Table | Purpose |
 |---|---|
 | `media` | The library: YouTube or Mux source, the app's own title/picture/trim/tags, upload state, trimmed copy (`clip_*`), podcast audio (`audio_*`), `status` published / hidden / skipped (left out by a rule) / **review** (“Needs a look”: `skip_reason` holds why). `status` is free text, so adding `review` needed no migration. The playlist, skip words and minimum length are keys inside the `media` settings value (`playlist_id`, `playlist_input`, `playlist_title`, `skip_words`, `min_minutes`). |
+| `media_views` | **Media stats** (migration 50): anonymous daily play counts. Primary key `(media_id, day, source, live)`, plus `count`. `media_id` is the library video (0 for a live stream that isn’t a library video), `day` the church’s own date, `source` `app`, `website` or `hub` (CHECK), `live` 0 or 1. Counted by an upsert; **no person, address, device or time of day is stored**. Index `media_views_day`. Migration 50 also writes the setting `media_views_since` (the day counting began, shown on an empty Media stats page). Numbering: #194 (Bible studies, 50) and #163 (Mux archive, 51) were reserved; this is 50 only because it is last on `milestone-1`, so renumber whichever merges second (the number is written once, in the migration’s comment, and in the undo lists in `test/app-choices-migration.test.js` and `test/courses.test.js`). |
 
 ### Operations
 | Table | Purpose |

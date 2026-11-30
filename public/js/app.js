@@ -104,7 +104,7 @@ const ROUTES = [
   [/^\/forms(?:\/(new|\d+)(?:\/(responses))?)?$/, 'forms'],
   [/^\/announcements$/, 'announcements'],
   [/^\/stations$/, 'stations'],
-  [/^\/media(?:\/(published|skipped|hidden|setup|podcast))?$/, 'media'],
+  [/^\/media(?:\/(published|skipped|hidden|setup|podcast|stats))?$/, 'media'],
   [/^\/media\/(\d+)$/, 'media-item'],
   [/^\/app-builder$/, 'appbuilder'],
   [/^\/website(?:\/(\w+)(?:\/(\w+))?)?$/, 'website'],
