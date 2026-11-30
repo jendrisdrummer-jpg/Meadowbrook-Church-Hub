@@ -1,7 +1,8 @@
-// The page editor (W3): the page in a sandboxed canvas, a list of what is on it, and a panel for what is
-// selected. Everything is clicks and the panel for now (dragging and typing on the page come next).
+// The full-screen page editor (R3): a top bar, a left rail, the page at its real size in a sandboxed canvas, drawers
+// that slide over it, and today's editing panel. The Hub's own chrome steps aside while it is open.
 // The page document is only ever changed by the pure functions in site/ops.js; undo is history.js; saving is
 // saver.js. The canvas frame is untrusted: its messages are checked, and the server's cleanDoc is the only gate.
+// Layout and the drawers' markup are in shell.js; below 700 px the person gets the "edit text" route (edit-text.js).
 import { get, put, html, mount, icon, dialog, toast, toastAction, fail, $, $$ } from '../lib.js';
 import { setTitle, go, state } from '../app.js';
 import { renderPage } from '../site/render.js';
@@ -10,78 +11,72 @@ import { textToRich } from '../site/richtext.js';
 import * as ops from '../site/ops.js';
 import { createHistory } from './history.js';
 import { createSaver } from './saver.js';
-import { outline, pagePanel, sectionPanel, blockPanel, pageOptions, sectionChoices } from './panel.js';
+import { pagePanel, sectionPanel, blockPanel, pageOptions, sectionChoices } from './panel.js';
+import { SCREENS, layoutFor, closeTarget, forgetOrigin, barHtml, railHtml, screenPop, pagesDrawer, themeDrawer, pageRows, pageOutline, shortcutsBody, placePop } from './shell.js';
 
-const LAPTOP = 1100;
-const MIN_SCALE = 0.6; // below this the laptop-width page would be too small to read: the phone view is shown instead
-const PHONE = 390;
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+const session = (() => { try { return window.sessionStorage; } catch { return null; } })();
 const sameDoc = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // The editor can't know which pictures exist: it keeps well-formed names and the server decides.
 const tidy = (doc) => cleanDoc(doc, { keepAssetNames: true }).doc;
 const isEditing = (el) => el && (el.matches?.('input, textarea, select, [contenteditable]') || el.closest?.('dialog[open]'));
-const KEY_NAMES = new Set(['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'd', 'D', 'z', 'Z', 'y', 'Y']);
+const KEY_NAMES = new Set(['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'Enter', 'F6', '/', 'd', 'D', 'z', 'Z', 'y', 'Y']);
 
 export default async function editor(el, pageId) {
-  setTitle('Website', html`<a class="btn" href="#/website/pages">${icon('back')} All pages</a>`);
-  if (window.matchMedia('(max-width: 699px)').matches) {
-    mount(el, html`<div class="card stack" style="max-width:560px;margin:24px auto;text-align:center">
-      <h2 style="margin:0">Please use a laptop or tablet to edit</h2>
-      <p class="muted" style="margin:0">Building pages needs more room than a phone has. You can still look at the page here.</p>
-      <div><a class="btn primary" href="/site-preview/" target="_blank" rel="noopener">Look at the site</a></div></div>`);
-    return;
-  }
+  // Narrow screens (phones, or a laptop zoomed to 200%) get the simple "edit text" route, not the page builder.
+  if (window.matchMedia('(max-width: 699px)').matches) return (await import('./edit-text.js')).default(el, pageId);
+  setTitle('Website');
+  // The Hub steps aside while editing; the class is taken off again if the editor can't open.
+  document.body.classList.add('site-editing');
+  const closeTo = closeTarget(state.prevPath); // the screen the person came from
+  mount(el, html`<div class="site-ed se-loading" role="status">Opening the editor…</div>`);
   let page;
   let pages;
   try {
     [page, pages] = await Promise.all([get(`/site/pages/${pageId}`), get('/site/pages')]);
-  } catch (e) { fail(e); return; }
+  } catch (e) { document.body.classList.remove('site-editing'); mount(el, ''); fail(e); return; }
   // Moved on while the page was loading (the Website menu, a link): don't take the screen over afterwards.
-  if (!location.hash.startsWith('#/website/edit/')) return;
-  if (page.deleted) { mount(el, html`<div class="alert bad">That page was deleted. Restore it from the pages list to edit it.</div>`); return; }
+  if (!location.hash.startsWith('#/website/edit/')) { document.body.classList.remove('site-editing'); return; }
+  if (page.deleted) { document.body.classList.remove('site-editing'); mount(el, html`<div class="alert bad">That page was deleted. Restore it from the pages list to edit it.</div>`); return; }
 
   const off = new AbortController();
   const alive = () => { if (!el.isConnected) { off.abort(); return false; } return true; };
-  // The Hub's sidebar steps aside so the page has room; "All pages" is the way back (app.js clears this on the next route).
-  document.body.classList.add('site-editing');
-  const S = { scale: 1, undoToast: null, doc: tidy(page.draft), selected: null, device: 'laptop', frameReady: false, announcedProblems: new Set() };
+  setTitle(`Editing: ${page.title}`);
+  let want = 'desktop';
+  try { const w = session?.getItem('mb-site-screen'); if (w && Object.hasOwn(SCREENS, w)) want = w; } catch { /* fine */ }
+  const S = {
+    undoToast: null, doc: tidy(page.draft), selected: null, frameReady: false, announcedProblems: new Set(),
+    want, device: want, canDesktop: true, tab: 'page', drawer: null, pagesTab: 'pages', pageQuery: '',
+    panel: false, panelAuto: false, panelDismissed: null, screenOpen: false, pop: null,
+  };
   const hist = createHistory();
   const previewPath = (p) => `/site-preview${p.slug === '' ? '/' : `/${p.slug}`}`;
 
-  mount(el, html`<div class="site-ed">
-    <div class="se-bar">
-      <div class="se-bar-l">
-        <button type="button" class="btn" data-act="toggle-list" aria-expanded="true" aria-controls="se-rail">List</button>
-        <label class="se-pick"><span class="sr-only">Page</span><select data-page>${pages.filter((p) => !p.deleted).map((p) => html`<option value="${p.id}" ${p.id === page.id ? 'selected' : ''}>${p.title}</option>`)}</select></label>
-      </div>
-      <div class="seg" role="group" aria-label="Show the page as">
-        <button type="button" data-device="laptop" class="on" aria-pressed="true">Laptop</button>
-        <button type="button" data-device="phone" aria-pressed="false">Phone</button>
-      </div>
-      <div class="se-bar-r">
-        <button type="button" class="btn" data-act="add-section">${icon('plus')} Add a section</button>
-        <button type="button" class="icon-btn" data-act="undo" aria-label="Undo" title="Undo (Ctrl+Z)">${icon('undo')}</button>
-        <button type="button" class="icon-btn" data-act="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">${icon('redo')}</button>
-        <span class="se-save" data-save role="status"></span>
-        <button type="button" class="btn" data-act="preview">${icon('external')} Preview</button>
-      </div>
-    </div>
+  mount(el, html`<div class="site-ed" data-ed>
+    <a class="se-skip" href="#se-canvas" data-act="skip">Skip to the page</a>
+    ${barHtml(page.title)}
     <div data-banner></div>
-    <div class="se-main">
-      <aside class="se-rail" id="se-rail" aria-label="What is on this page"><h2 class="se-h">On this page</h2><nav data-outline aria-label="Sections and blocks"></nav>
-        <div style="margin-top:10px"><button type="button" class="btn small" data-act="add-section-end">${icon('plus')} Add a section</button></div></aside>
-      <div class="se-stage" data-stage><div class="se-frame-wrap" data-wrap><iframe class="se-frame" data-frame title="The page, as visitors will see it" sandbox="allow-scripts"></iframe></div></div>
-      <aside class="se-panel" data-panel aria-label="Change the selection" tabindex="-1"></aside>
+    <div class="se-body">
+      <div data-rail-host></div>
+      <div class="se-work">
+        <main class="se-stage" id="se-canvas" data-stage data-region="canvas" aria-label="${page.title} page, editing">
+          <div class="se-frame-wrap" data-wrap><iframe class="se-frame" data-frame title="${page.title} page, editing" sandbox="allow-scripts"></iframe></div>
+          <div class="se-overlay" data-overlay></div>
+        </main>
+        <aside class="se-drawer left" data-drawer data-region="drawer" aria-label="Pages and what is on this one" inert></aside>
+        <aside class="se-drawer right" data-panelwrap data-region="panel" aria-label="Change the selection" inert>
+          <button type="button" class="icon-btn se-pclose" data-act="close-panel" aria-label="Close this panel">${icon('x')}</button>
+          <div class="se-panel" data-panel tabindex="-1"></div>
+        </aside>
+      </div>
     </div>
     <div class="sr-only" aria-live="polite" data-live></div>
     ${pageOptions(pages)}
   </div>`);
   const $b = (s) => $(s, el);
-  // The list is open when there is room for it (or the person last left it open).
-  let listPref = null;
-  try { listPref = storage?.getItem('mb-site-list'); } catch { /* fine */ }
-  if (listPref === '0' || (listPref == null && window.innerWidth < 1500)) { $b('.se-main').classList.add('no-rail'); $b('[data-act="toggle-list"]').setAttribute('aria-expanded', 'false'); }
   const frame = $b('[data-frame]');
+  $b('.se-title').setAttribute('tabindex', '-1');
+  $b('.se-title').focus({ preventScroll: true });
 
   // ---------------------------------------------------------------- saving
   const saver = createSaver({
@@ -96,17 +91,19 @@ export default async function editor(el, pageId) {
   });
   function drawSave(state, info = {}) {
     if (!alive()) return;
-    // Plain text with a small icon, not a button-sized pill.
+    // Plain text with a small icon, not a button-sized pill. On a narrow bar the word hides unless something is wrong.
     const pill = $b('[data-save]');
     const words = { saved: ['Saved', 'good', 'check'], waiting: ['Saving…', '', 'clock'], saving: ['Saving…', '', 'clock'], retrying: ['Not saved. Trying again…', 'warn', 'alert'], conflict: ['Not saved', 'bad', 'alert'], rejected: ['Not saved', 'bad', 'alert'] }[state];
-    mount(pill, html`${icon(words[2], 'ic small-ic')} ${words[0]}`);
+    mount(pill, html`${icon(words[2], 'ic small-ic')}<span class="se-save-w">${words[0]}</span>`);
     pill.className = `se-save ${words[1]}`;
+    pill.title = words[0];
     const banner = $b('[data-banner]');
     if (state === 'conflict') {
       mount(banner, html`<div class="alert bad se-alert" role="alert"><span>Someone else changed this page. Reload to see their changes; yours are kept on this computer.</span> <button type="button" class="btn small" data-act="reload">Reload the page</button></div>`);
     } else if (state === 'rejected') {
       mount(banner, html`<div class="alert bad se-alert" role="alert"><span>${info.message || 'This page couldn’t be saved.'}</span> <button type="button" class="btn small" data-act="retry">Try again</button></div>`);
     } else if (!banner.querySelector('[data-restore]')) mount(banner, '');
+    layoutStage(); // the banner takes a little height
   }
   window.addEventListener('beforeunload', (e) => { if (alive() && (saver.unsaved || saver.state === 'saving')) { e.preventDefault(); e.returnValue = ''; } }, { signal: off.signal });
   window.addEventListener('hashchange', () => { if (alive() && !location.hash.startsWith(`#/website/edit/${page.id}`)) saver.flush(); }, { signal: off.signal });
@@ -137,60 +134,159 @@ export default async function editor(el, pageId) {
   // ---------------------------------------------------------------- the canvas
   const send = (msg) => { if (S.frameReady) frame.contentWindow?.postMessage(msg, '*'); };
   function drawFrame() {
-    send({ type: 'html', html: renderPage(S.doc, {}, {}, { edit: true, base: '/site-preview' }).html.toString(), selected: S.selected, scale: S.scale });
+    send({ type: 'html', html: renderPage(S.doc, {}, {}, { edit: true, base: '/site-preview' }).html.toString(), selected: S.selected });
   }
   frame.src = `${previewPath(page)}?edit=1`;
 
+  // The page is drawn at real size: as wide as the area beside the rail on Desktop, 820 px on Tablet, 390 px on Phone.
+  // Drawers and panels float over it and never change its width, so the layout being judged doesn't move.
   function layoutStage() {
     if (!alive()) return;
     const stage = $b('[data-stage]');
     const wrap = $b('[data-wrap]');
-    const w = stage.clientWidth;
-    const h = stage.clientHeight - 2;
-    // Not enough room for a readable laptop-width page: show the phone view instead (and say why on the Laptop button).
-    const fits = w - 2 >= LAPTOP * MIN_SCALE;
-    const laptopBtn = $b('[data-device="laptop"]');
-    laptopBtn.disabled = !fits;
-    laptopBtn.title = fits ? '' : 'There isn’t room for the laptop view at this width. Close the list or use a wider window.';
-    if (!fits && S.device === 'laptop') { S.device = 'phone'; S.autoPhone = true; }
-    else if (fits && S.autoPhone) { S.device = 'laptop'; S.autoPhone = false; }
-    $$('[data-device]', el).forEach((x) => { const on = x.dataset.device === S.device; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
-    if (S.device === 'phone') {
-      const ph = Math.min(844, h);
-      S.scale = 1;
-      wrap.classList.add('phone');
-      wrap.style.cssText = `width:${PHONE + 2}px;height:${ph}px`;
-      frame.style.cssText = `width:${PHONE}px;height:${ph - 2}px;transform:none`;
-    } else {
-      // A laptop-width page, scaled down to fit but never below a readable size (then the canvas scrolls sideways).
-      const scale = Math.min(1, (w - 2) / LAPTOP);
-      S.scale = scale;
-      wrap.classList.remove('phone');
-      wrap.style.cssText = `width:${Math.round(LAPTOP * scale) + 2}px;height:${Math.round(h)}px`;
-      frame.style.cssText = `width:${LAPTOP}px;height:${Math.round((h - 2) / scale)}px;transform:scale(${scale});transform-origin:0 0`;
-    }
-    send({ type: 'scale', scale: S.scale });
+    const L = layoutFor(S.want, { w: stage.clientWidth, h: stage.clientHeight });
+    const changed = L.device !== S.device || L.canDesktop !== S.canDesktop;
+    S.device = L.device;
+    S.canDesktop = L.canDesktop;
+    wrap.classList.toggle('framed', L.framed);
+    wrap.dataset.device = L.device;
+    wrap.style.width = `${L.width}px`;
+    wrap.style.height = `${L.height}px`;
+    if (changed) { drawRail(); if (S.screenOpen) openScreen(); }
   }
   new ResizeObserver(layoutStage).observe($b('[data-stage]'));
-  layoutStage();
 
-  // ---------------------------------------------------------------- drawing the rest
+  // ---------------------------------------------------------------- the rail, drawers and pop-ups
   const announce = (msg) => { if (msg) $b('[data-live]').textContent = msg; };
-  function drawOutline() { mount($b('[data-outline]'), outline(S.doc, S.selected)); }
+  function drawRail() {
+    const had = document.activeElement?.closest?.('[data-rail]')?.dataset.rail;
+    mount($b('[data-rail-host]'), railHtml(S.tab, S));
+    // One stop in the Tab order; the arrow keys move along the rail.
+    const btns = $$('.se-rb', el);
+    btns.forEach((b, i) => b.setAttribute('tabindex', (had ? b.dataset.rail === had : i === 0) ? '0' : '-1'));
+    if (had) $b(`[data-rail="${had}"]`)?.focus();
+  }
+  const railBtn = (key) => $b(`[data-rail="${key}"]`);
+  function setTab(tab) {
+    if (tab === S.tab) return;
+    S.tab = tab;
+    $$('[data-tab]', $b('.se-tabs')).forEach((b) => { const on = b.dataset.tab === tab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    closePop();
+    if (tab === 'theme') setDrawer('theme', { focus: false });
+    else if (S.drawer === 'theme') setDrawer(null);
+    drawRail();
+  }
+
+  // The left drawer: Pages (and, from R4, Blocks) or the Theme stub. It slides over the page; it never resizes it.
+  function setDrawer(name, { focus = true, back = false } = {}) {
+    const d = $b('[data-drawer]');
+    const was = S.drawer;
+    S.drawer = name;
+    if (name && name !== was) {
+      mount(d, name === 'pages' ? pagesDrawer(S.pagesTab) : themeDrawer());
+      d.setAttribute('aria-label', name === 'pages' ? 'Pages and what is on this one' : 'Theme');
+      if (name === 'pages') { drawPageList(); drawOutline(); }
+    }
+    d.classList.toggle('open', !!name);
+    if (name) d.removeAttribute('inert'); else d.setAttribute('inert', '');
+    drawRail();
+    if (name && focus) $b('[data-drawer] [data-heading]')?.focus();
+    else if (!name && back && was) (railBtn(was === 'pages' ? 'pages' : 'sections') || $b('.se-pagebtn'))?.focus();
+  }
+  function drawPageList() { const l = $b('[data-pagelist]'); if (l) mount(l, pageRows(pages, page.id, S.pageQuery)); }
+  function drawOutline() {
+    const o = $b('[data-outline]');
+    if (!o) return;
+    const key = document.activeElement?.dataset?.rk;
+    mount(o, pageOutline(S.doc, S.selected));
+    if (key) {
+      // Keep focus on the same button; if it is now disabled (it moved to the end), on that row's select button.
+      const again = o.querySelector(`[data-rk="${key}"]`);
+      (again && !again.disabled ? again : o.querySelector(`[data-rk="s:${key.slice(2)}"]`))?.focus();
+    }
+  }
+
+  // The right panel: today's editing panel, carried across. It opens by itself when something is picked.
   function drawPanel() {
     const panel = $b('[data-panel]');
     const kind = S.selected ? ops.locate(S.doc, S.selected)?.kind : null;
     if (S.selected && !kind) S.selected = null;
+    if (S.selected && S.selected !== S.panelDismissed && !S.panel) { S.panel = true; S.panelAuto = true; }
+    else if (!S.selected && S.panelAuto) { S.panel = false; S.panelAuto = false; }
+    if (!S.selected) S.panelDismissed = null;
     const wasFocus = document.activeElement?.dataset?.f;
     mount(panel, !S.selected ? pagePanel(page, S.doc) : kind === 'section' ? sectionPanel(S.doc, S.selected) : blockPanel(S.doc, S.selected, pages));
+    panel.querySelector('h2')?.setAttribute('tabindex', '-1');
+    const wrap = $b('[data-panelwrap]');
+    wrap.classList.toggle('open', S.panel);
+    if (S.panel) wrap.removeAttribute('inert'); else wrap.setAttribute('inert', '');
     if (wasFocus) panel.querySelector(`[data-f="${wasFocus}"]`)?.focus();
+    if (railBtn('edit')) { railBtn('edit').classList.toggle('on', S.panel); railBtn('edit').setAttribute('aria-expanded', String(S.panel)); }
   }
+  function openPanel({ focus = false } = {}) {
+    S.panel = true; S.panelAuto = false; S.panelDismissed = null;
+    drawPanel();
+    if (focus) { const f = $b('[data-panel] [data-f]') || $b('[data-panel] h2'); f?.focus(); }
+  }
+  function closePanel({ back = false } = {}) {
+    S.panel = false; S.panelAuto = false; S.panelDismissed = S.selected;
+    drawPanel();
+    if (back) railBtn('edit')?.focus();
+  }
+
+  // Pop-ups (the page list from the bar, the Screen choices from the rail). Always kept on screen.
+  function closePop({ back = false } = {}) {
+    const p = S.pop;
+    if (!p) return;
+    S.pop = null; S.screenOpen = false;
+    p.el.remove();
+    p.anchor.setAttribute('aria-expanded', 'false');
+    p.anchor.classList.remove('on');
+    if (p.kind === 'screen') drawRail();
+    if (back) (p.kind === 'screen' ? railBtn('screen') : p.anchor)?.focus();
+  }
+  function openPop(kind, anchor, content, side) {
+    closePop();
+    const pop = document.createElement('div');
+    pop.className = 'se-pop';
+    pop.dataset.pop = kind;
+    mount(pop, content);
+    $b('[data-ed]').append(pop);
+    S.pop = { kind, anchor, el: pop, side };
+    anchor.setAttribute('aria-expanded', 'true');
+    placePop(pop, anchor, side);
+    return pop;
+  }
+  function openScreen() {
+    closePop();
+    const anchor = railBtn('screen');
+    S.screenOpen = true;
+    const pop = openPop('screen', anchor, screenPop(S.device, S.canDesktop), 'right');
+    S.screenOpen = true;
+    anchor.classList.add('on');
+    (pop.querySelector('.se-opt.on') || pop.querySelector('.se-opt:not(:disabled)'))?.focus();
+  }
+  function openPageMenu() {
+    closePop();
+    const anchor = $b('.se-pagebtn');
+    const pop = openPop('pages', anchor, html`<div class="se-pop-in se-pop-pages">${html`<label class="se-search"><span class="sr-only">Search pages</span>${icon('search')}<input type="search" data-pop-search placeholder="Search pages" autocomplete="off" spellcheck="false"></label>`}<div data-pop-list>${pageRows(pages, page.id)}</div></div>`, 'below');
+    pop.querySelector('[data-pop-search]').focus();
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!alive() || !S.pop) return;
+    if (!S.pop.el.contains(e.target) && !S.pop.anchor.contains(e.target)) closePop();
+  }, { signal: off.signal, capture: true });
+  window.addEventListener('resize', () => { if (alive() && S.pop) placePop(S.pop.el, S.pop.anchor, S.pop.side); }, { signal: off.signal });
+
+  // ---------------------------------------------------------------- drawing the rest
   function drawUndo() {
     $b('[data-act="undo"]').disabled = !hist.canUndo;
     $b('[data-act="redo"]').disabled = !hist.canRedo;
   }
   const drawAll = () => { drawFrame(); drawOutline(); drawPanel(); drawUndo(); };
+  drawRail();
   drawAll();
+  layoutStage();
 
   function select(id, { say = true } = {}) {
     S.selected = id && ops.locate(S.doc, id) ? id : null;
@@ -231,18 +327,21 @@ export default async function editor(el, pageId) {
     if (back.length) S.selected = back.find((id) => ops.locate(S.doc, id).kind === 'section') ?? back[0];
     saver.change(S.doc);
     drawAll();
+    send({ type: 'select', id: S.selected });
     announce(redo ? 'Change redone.' : 'Change undone.');
   }
 
   const at = () => (S.selected ? ops.locate(S.doc, S.selected) : null);
   const word = (a) => (a.kind === 'section' ? 'section' : 'block');
-  function move(delta) {
-    const a = at();
+  function moveId(id, delta, { quiet = false } = {}) {
+    const a = ops.locate(S.doc, id);
     if (!a) return;
-    const name = a.kind === 'section' ? 'Section' : ops.describe(S.doc, S.selected);
-    const r = apply((d) => (a.kind === 'section' ? ops.moveSection(d, S.selected, delta) : ops.moveBlock(d, S.selected, delta)));
-    if (r) { const b = at(); announce(`${name} moved to position ${b.index + 1} of ${b.list.length}${a.kind === 'block' ? ` in section ${b.si + 1}` : ''}.`); } else announce(`It is already ${delta < 0 ? 'first' : 'last'}.`);
+    const name = ops.describe(S.doc, id);
+    const r = apply((d) => (a.kind === 'section' ? ops.moveSection(d, id, delta) : ops.moveBlock(d, id, delta)));
+    if (r) { const b = ops.locate(S.doc, id); announce(`${name} moved to position ${b.index + 1} of ${b.list.length}${a.kind === 'block' ? ` in section ${b.si + 1}` : ''}.`); } else if (!quiet) announce(`It is already ${delta < 0 ? 'first' : 'last'}.`);
+    return r;
   }
+  const move = (delta) => { if (S.selected) moveId(S.selected, delta); };
   function duplicate() {
     const a = at();
     if (!a) return;
@@ -256,6 +355,7 @@ export default async function editor(el, pageId) {
     const r = apply((d) => (a.kind === 'section' ? ops.removeSection(d, S.selected) : ops.removeBlock(d, S.selected)), { then: (res) => (a.kind === 'block' ? res.parent : null) });
     if (r) {
       announce(`${name} removed.`);
+      send({ type: 'select', id: S.selected });
       S.undoToast?.remove();
       S.undoToast = toastAction(`${a.kind === 'section' ? 'Section' : 'Block'} removed.`, 'Undo', () => { if (S.doc !== before && hist.canUndo) undo(); });
     }
@@ -266,8 +366,9 @@ export default async function editor(el, pageId) {
     if (!list.length) return;
     const i = S.selected ? list.indexOf(S.selected) : -1;
     const to = back ? i - 1 : i + 1;
-    if (to < 0 && back) { select(null); $b('[data-outline] button')?.focus(); return; }
-    if (to >= list.length) { $b('[data-panel]').focus(); return; }
+    // Past the ends, focus leaves the page for the next part of the editor.
+    if (to < 0 && back) { select(null); $b('.se-pagebtn').focus(); return; }
+    if (to >= list.length) { (S.panel ? $b('[data-panel] h2') || $b('[data-panel]') : railBtn('pages') || $b('.se-pagebtn'))?.focus(); return; }
     select(list[Math.max(0, to)]);
   }
   async function addSectionDialog(index) {
@@ -277,18 +378,43 @@ export default async function editor(el, pageId) {
     });
     if (typeof id !== 'string') return;
     apply((d) => ops.addSection(d, index, id), { then: (r) => r.id, say: 'Section added.' });
+    send({ type: 'select', id: S.selected });
   }
   const afterSelected = () => { const a = at(); return a ? a.section ? ops.locate(S.doc, a.section.id).si + 1 : S.doc.sections.length : S.doc.sections.length; };
+  const showShortcuts = () => dialog({ title: 'Keyboard shortcuts', submit: '', cancel: 'Close', body: shortcutsBody() });
 
+  // F6 and Shift+F6 go round the parts of the editor: bar, tools, drawer, page, panel.
+  function cycleRegions(back) {
+    const regions = [
+      () => $b('.se-pagebtn'),
+      () => railBtn('pages') && ($b('.se-rb[tabindex="0"]') || railBtn('pages')),
+      () => (S.drawer ? $b('[data-drawer] [data-heading]') : null),
+      () => frame,
+      () => (S.panel ? $b('[data-panel] h2') || $b('[data-panel]') : null),
+    ];
+    const here = regions.findIndex((r) => { const n = r(); return n && (n === document.activeElement || (n.closest('[data-region]') && n.closest('[data-region]').contains(document.activeElement))); });
+    for (let step = 1; step <= regions.length; step++) {
+      const n = regions[(((here < 0 ? 0 : here) + (back ? -step : step)) % regions.length + regions.length) % regions.length]();
+      if (n) { n.focus(); return; }
+    }
+  }
   function handleKey(k, fromFrame) {
     if (!alive()) return;
     const name = k.key;
     const typing = !fromFrame && isEditing(document.activeElement);
+    if (name === 'Escape') {
+      // The innermost thing closes first: a pop-up, then the left drawer, then selection moves up a level.
+      if (S.pop) { closePop({ back: true }); return true; }
+      if (S.drawer && (fromFrame || !typing || $b('[data-drawer]').contains(document.activeElement))) { const inside = $b('[data-drawer]').contains(document.activeElement); setDrawer(null, { back: inside }); return true; }
+    }
+    if (k.mod && name === '/') { showShortcuts(); return true; }
+    if (name === 'F6') { cycleRegions(k.shift); return true; }
     if (k.mod && (name === 'z' || name === 'Z' || name === 'y' || name === 'Y')) { if (typing) return false; undo(k.shift || name === 'y' || name === 'Y'); return true; }
     if (typing) return false;
     if (k.alt && (name === 'ArrowUp' || name === 'ArrowDown')) { move(name === 'ArrowUp' ? -1 : 1); return true; }
     if (k.mod && (name === 'd' || name === 'D')) { duplicate(); return true; }
     if (name === 'Delete' || (name === 'Backspace' && fromFrame)) { remove(); return true; }
+    if (name === 'Enter' && S.selected && (fromFrame || document.activeElement === document.body)) { openPanel({ focus: true }); return true; }
     if (name === 'Escape') { parent(); return true; }
     if (name === 'Tab' && fromFrame) { tab(k.shift); return true; }
     return false;
@@ -296,7 +422,10 @@ export default async function editor(el, pageId) {
   document.addEventListener('keydown', (e) => {
     if (!alive() || !KEY_NAMES.has(e.key)) return;
     const mod = e.ctrlKey || e.metaKey;
-    if (e.key === 'Tab' || (e.key === 'Backspace')) return;
+    if (e.key === 'Tab' || e.key === 'Backspace') return;
+    if (e.key === 'Enter' && document.activeElement !== document.body) return;
+    if (e.key === '/' && !mod) return;
+    if (e.key === 'Escape' && document.querySelector('dialog[open]')) return; // a dialog's own Escape
     if (handleKey({ key: e.key, alt: e.altKey, mod, shift: e.shiftKey }, false)) e.preventDefault();
   }, { signal: off.signal });
 
@@ -306,7 +435,12 @@ export default async function editor(el, pageId) {
     const m = e.data;
     if (!m || typeof m !== 'object' || typeof m.type !== 'string') return;
     if (m.type === 'ready') { S.frameReady = true; drawFrame(); }
-    else if (m.type === 'select') select(typeof m.id === 'string' && ops.locate(S.doc, m.id) ? m.id : null);
+    else if (m.type === 'select') {
+      // A click on the page puts the left drawer and any pop-up away. (R4 adds the selected item's rectangle here, for the floating toolbars.)
+      closePop();
+      if (S.drawer === 'pages') setDrawer(null);
+      select(typeof m.id === 'string' && ops.locate(S.doc, m.id) ? m.id : null);
+    }
     else if (m.type === 'key' && typeof m.key === 'string' && KEY_NAMES.has(m.key)) handleKey({ key: m.key, alt: m.alt === true, mod: m.mod === true, shift: m.shift === true }, true);
   }, { signal: off.signal });
 
@@ -346,8 +480,30 @@ export default async function editor(el, pageId) {
     onField(e.target, true);
   });
 
+  async function switchPage(id) {
+    closePop();
+    if (id === page.id) { if (S.drawer === 'pages') setDrawer(null, { back: true }); return; }
+    try { await saver.flush(); } catch { /* kept in this browser */ }
+    go(`/website/edit/${id}`);
+  }
+  // Close the editor: save first; if saving isn't working, say what is kept here and ask.
+  async function close() {
+    try { if (saver.unsaved) await saver.flush(); } catch { /* handled below */ }
+    if (['conflict', 'rejected', 'retrying'].includes(saver.state) || saver.unsaved) {
+      const leave = await dialog({
+        title: 'This page isn’t saved yet', submit: 'Close the editor', cancel: 'Keep editing',
+        body: html`<p>Your latest changes couldn’t be saved just now. They are kept on this computer, and the editor will offer them back the next time you open this page.</p>`,
+      });
+      if (leave !== true) return;
+    }
+    forgetOrigin();
+    go(closeTo);
+  }
+
   const actions = {
     select: (b) => select(b.dataset.id),
+    'row-up': (b) => moveId(b.dataset.id, -1, { quiet: true }),
+    'row-down': (b) => moveId(b.dataset.id, 1, { quiet: true }),
     up: () => move(-1), down: () => move(1), dup: duplicate, del: remove,
     undo: () => undo(false), redo: () => undo(true),
     'add-section': () => addSectionDialog(afterSelected()),
@@ -356,14 +512,18 @@ export default async function editor(el, pageId) {
       const type = b.closest('.se-addrow').querySelector('[data-add-type]').value;
       const col = b.dataset.col != null ? Number(b.dataset.col) : null;
       apply((d) => ops.addBlock(d, b.dataset.container, type, { col }), { then: (r) => r.id, say: 'Block added.' });
+      send({ type: 'select', id: S.selected });
     },
-    'toggle-list': (b) => {
-      const main = $b('.se-main');
-      const shown = main.classList.toggle('no-rail') === false;
-      b.setAttribute('aria-expanded', String(shown));
-      try { storage?.setItem('mb-site-list', shown ? '1' : '0'); } catch { /* fine */ }
-      layoutStage();
-    },
+    drawer: (b) => { const name = b.dataset.drawerBtn; closePop(); if (S.drawer === name) setDrawer(null, { back: true }); else setDrawer(name); },
+    'edit-panel': () => { closePop(); if (S.panel) closePanel({ back: true }); else openPanel({ focus: true }); },
+    'close-drawer': () => setDrawer(null, { back: true }),
+    'close-panel': () => closePanel({ back: true }),
+    screen: () => { if (S.pop?.kind === 'screen') closePop({ back: true }); else openScreen(); },
+    'page-menu': () => { if (S.pop?.kind === 'pages') closePop({ back: true }); else openPageMenu(); },
+    goto: (b) => switchPage(Number(b.dataset.id)),
+    skip: () => { frame.focus(); },
+    shortcuts: showShortcuts,
+    close,
     reload: () => location.reload(),
     retry: () => saver.retry(),
     restore: () => {
@@ -375,9 +535,10 @@ export default async function editor(el, pageId) {
       saver.change(S.doc);
       mount($b('[data-banner]'), '');
       drawAll();
+      layoutStage();
       announce('Your earlier changes are back.');
     },
-    discard: () => { saver.discardPending(); mount($b('[data-banner]'), ''); },
+    discard: () => { saver.discardPending(); mount($b('[data-banner]'), ''); layoutStage(); },
     preview: async () => {
       const w = window.open('', '_blank');
       try { await saver.flush(); } catch { /* the page is shown as last saved */ }
@@ -385,19 +546,57 @@ export default async function editor(el, pageId) {
     },
   };
   el.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-act], [data-device]');
-    if (!b) return;
-    if (b.dataset.device) {
-      S.device = b.dataset.device;
-      S.autoPhone = false;
-      $$('[data-device]', el).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+    const t = e.target.closest('[data-act], [data-screen], [data-tab], [data-ptab]');
+    if (!t) return;
+    if (t.tagName === 'A' && t.dataset.act) e.preventDefault(); // the skip link moves focus; it must not change the address
+    if (t.dataset.screen) {
+      S.want = t.dataset.screen;
+      try { session?.setItem('mb-site-screen', S.want); } catch { /* fine */ }
       layoutStage();
-      drawFrame(); // the same page and selection, drawn again at the new size
+      closePop({ back: true });
+      announce(`Showing the ${SCREENS[S.device].label.toLowerCase()} layout.`);
       return;
     }
-    if (Object.hasOwn(actions, b.dataset.act)) actions[b.dataset.act](b);
+    if (t.dataset.tab) { setTab(t.dataset.tab); return; }
+    if (t.dataset.ptab) {
+      S.pagesTab = t.dataset.ptab;
+      $$('[data-ptab]', el).forEach((b) => { const on = b.dataset.ptab === S.pagesTab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+      $$('[data-pane]', el).forEach((p) => { p.hidden = p.dataset.pane !== S.pagesTab; });
+      return;
+    }
+    if (Object.hasOwn(actions, t.dataset.act)) {
+      // A pop-up item or a drawer row that goes somewhere closes the pop-up it was in.
+      if (t.dataset.act === 'goto') { actions.goto(t); return; }
+      actions[t.dataset.act](t);
+    }
   });
-  $b('[data-page]').addEventListener('change', async (e) => { try { await saver.flush(); } catch { /* kept in this browser */ } go(`/website/edit/${e.target.value}`); });
+  el.addEventListener('input', (e) => {
+    if (e.target.matches('[data-page-search]')) { S.pageQuery = e.target.value; drawPageList(); }
+    else if (e.target.matches('[data-pop-search]')) mount($b('[data-pop-list]'), pageRows(pages, page.id, e.target.value));
+  });
+  // Arrow keys move along the rail (Tab keeps one stop for it), and Home and End jump to its ends.
+  el.addEventListener('keydown', (e) => {
+    if (!e.target.closest?.('.se-rail-in') || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+    const btns = $$('.se-rb', el);
+    const i = btns.indexOf(e.target.closest('.se-rb'));
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length;
+    btns.forEach((b, n) => b.setAttribute('tabindex', n === to ? '0' : '-1'));
+    btns[to].focus();
+    e.preventDefault();
+  });
+  // Pop-up lists: arrow keys step through the choices.
+  el.addEventListener('keydown', (e) => {
+    const pop = e.target.closest?.('.se-pop');
+    if (!pop || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    const items = $$('button:not(:disabled), input[type=search]', pop);
+    const i = items.indexOf(document.activeElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+    e.preventDefault();
+  });
+  el.addEventListener('focusout', () => {
+    // Tabbing out of a pop-up closes it.
+    setTimeout(() => { if (alive() && S.pop && !S.pop.el.contains(document.activeElement) && document.activeElement !== S.pop.anchor && !S.pop.anchor.contains(document.activeElement) && document.activeElement !== document.body) closePop(); }, 0);
+  });
   drawUndo();
   drawSave('saved');
 }

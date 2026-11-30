@@ -143,7 +143,7 @@ export default async function pagesScreen(el) {
     const p = byId(picked);
     if (!p) return;
     const head = html`<div class="pg-prev-head"><div class="pg-prev-name"><h2 style="margin:0">${p.title}</h2><p class="muted small" style="margin:2px 0 0">${sub(p)}${p.draft_at ? ` · saved ${fmtUtcDate(p.draft_at)}` : ''}</p></div>
-      <a class="btn primary se-edit-link" href="#/website/edit/${p.id}">${icon('edit')} Edit this page<span class="sr-only">: ${p.title}</span></a></div>`;
+      <a class="btn primary se-edit-link" href="#/website/edit/${p.id}">${icon('edit')} <span class="se-only-wide">Edit this page</span><span class="se-only-narrow">Edit text</span><span class="sr-only">: ${p.title}</span></a></div>`;
     const shot = prev.querySelector('[data-shot]');
     if (!shot) {
       // Tall enough to use the screen: the frame's height follows the window, between 0.6 and 1.3 times its width.
@@ -190,7 +190,7 @@ export default async function pagesScreen(el) {
     const inM = M.inMenu(items, p.id);
     const f = folderOfPage(p.id);
     const list = [];
-    if (!phone()) list.push({ key: 'edit', label: 'Edit', icon: 'edit', href: `#/website/edit/${p.id}` });
+    list.push({ key: 'edit', label: phone() ? 'Edit text' : 'Edit', icon: 'edit', href: `#/website/edit/${p.id}` });
     list.push({ key: 'preview', label: 'Preview', icon: 'globe', href: previewUrl(p), blank: true });
     list.push({ key: 'settings', label: 'Page settings', icon: 'settings' });
     list.push({ key: 'dup', label: 'Duplicate', icon: 'copy', disabled: isHome, why: 'The home page can’t be copied.' });

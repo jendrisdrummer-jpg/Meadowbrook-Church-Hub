@@ -1,7 +1,7 @@
 // Runs inside the editor's canvas frame (/site-preview/<address>?edit=1) and nowhere else. The frame is
 // sandboxed (scripts, but no same-origin), so this is a plain script: the editor sends it the page's HTML
 // (already escaped by the shared renderer) and it outlines what is selected, and reports clicks and key presses
-// back. It accepts messages only from the editor window and only the two types below; the editor, in turn,
+// back. It accepts messages only from the editor window and only the types below; the editor, in turn,
 // treats everything from here as untrusted (the server's cleanDoc is the only gate on what is stored).
 (function () {
   var main = document.getElementById('main');
@@ -36,10 +36,6 @@
       if (by) window.scrollBy({ top: by, left: 0, behavior: reduced ? 'auto' : 'smooth' });
     }
   }
-  // How much the editor has shrunk this frame, so outlines and labels stay the same size on screen.
-  function setScale(s) {
-    if (typeof s === 'number' && s >= 0.1 && s <= 4) document.documentElement.style.setProperty('--se-scale', String(s));
-  }
   function paint(markup) {
     var y = window.scrollY;
     main.innerHTML = markup;
@@ -53,10 +49,7 @@
     if (!m || typeof m !== 'object') return;
     if (m.type === 'html' && typeof m.html === 'string' && m.html.length < 3000000) {
       selected = typeof m.selected === 'string' ? m.selected : null;
-      setScale(m.scale);
       paint(m.html);
-    } else if (m.type === 'scale') {
-      setScale(m.scale);
     } else if (m.type === 'select') {
       selected = typeof m.id === 'string' ? m.id : null;
       mark(true);
@@ -75,8 +68,8 @@
 
   window.addEventListener('keydown', function (e) {
     var mod = e.ctrlKey || e.metaKey;
-    var ok = e.key === 'Tab' || e.key === 'Escape' || e.key === 'Delete' || e.key === 'Backspace'
-      || ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey) || (mod && 'dDzZyY'.indexOf(e.key) >= 0);
+    var ok = e.key === 'Tab' || e.key === 'Escape' || e.key === 'Delete' || e.key === 'Backspace' || e.key === 'Enter' || e.key === 'F6'
+      || ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey) || (mod && ('dDzZyY/'.indexOf(e.key) >= 0 && e.key.length === 1));
     if (!ok) return;
     e.preventDefault();
     post({ type: 'key', key: e.key, alt: e.altKey, mod: mod, shift: e.shiftKey });

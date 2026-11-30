@@ -12,7 +12,7 @@ const meta = (type, name) => (has(FIELDS, type) && has(FIELDS[type], name) ? FIE
 const choices = (values) => Object.entries(values).map(([value, label]) => ({ value, label }));
 
 // A section's line in the list: its first heading (calm, no kind), or "Section N".
-const sectionHeading = (s, n) => {
+export const sectionHeading = (s, n) => {
   const id = firstHeadingId(s);
   const find = (bl) => { for (const b of bl) { if (b.id === id) return b; if (b.type === 'columns') for (const c of b.props.cols) { const h = find(c); if (h) return h; } } return null; };
   const h = id ? find(s.blocks) : null;
@@ -24,20 +24,6 @@ const sectionHeading = (s, n) => {
 export function blockTitle(b, hideWords = false) {
   const words = b.type === 'heading' ? b.props.text : b.type === 'button' ? b.props.label : '';
   return words && !hideWords ? `${BLOCKS[b.type].label}: ${String(words).slice(0, 36)}` : BLOCKS[b.type].label;
-}
-
-// ---------------------------------------------------------------- the list on the left
-
-export function outline(doc, selected) {
-  if (!doc.sections.length) return html`<p class="muted small se-note">This page is empty. Add a section to begin.</p>`;
-  const blockRows = (blocks, depth, firstHead) => blocks.map((b) => html`<li>
-      <button type="button" class="se-row" data-act="select" data-id="${b.id}" style="--depth:${depth}" ${b.id === selected ? raw('aria-current="true"') : ''}>${blockTitle(b, b.id === firstHead)}</button>
-      ${b.type === 'columns' ? html`<ul class="se-tree">${b.props.cols.map((c, i) => html`<li><span class="se-col" style="--depth:${depth + 1}">Column ${i + 1}</span><ul class="se-tree">${blockRows(c, depth + 2, firstHead)}</ul></li>`)}</ul>` : ''}
-    </li>`);
-  return html`<ul class="se-tree">${doc.sections.map((s, n) => html`<li>
-      <button type="button" class="se-row se-sec" data-act="select" data-id="${s.id}" style="--depth:0" ${s.id === selected ? raw('aria-current="true"') : ''}>${n + 1}. ${sectionHeading(s, n)}</button>
-      <ul class="se-tree">${blockRows(s.blocks, 1, firstHeadingId(s))}</ul>
-    </li>`)}</ul>`;
 }
 
 // ---------------------------------------------------------------- fields
@@ -77,10 +63,10 @@ function addBlockRow(containerId, col, canAdd) {
 export function pagePanel(page, doc) {
   return html`<div class="stack">
     <h2 class="se-h">This page</h2>
-    <p class="muted small" style="margin:0">${page.title} · ${page.slug === '' ? 'Front page' : `/${page.slug}`}</p>
-    <p style="margin:0">Click a section or a block on the page, or pick one from the list, to change it. Everything saves by itself.</p>
+    <p class="muted small" style="margin:0">${page.title} · ${page.slug === '' ? 'Front page' : `/${page.slug}`} · ${doc.sections.length} ${doc.sections.length === 1 ? 'section' : 'sections'}</p>
+    <p style="margin:0">Click a section or a block on the page to change it. Everything saves by itself.</p>
     <div><button type="button" class="btn primary" data-act="add-section">${icon('plus')} Add a section</button></div>
-    <p class="muted small" style="margin:0">${doc.sections.length} ${doc.sections.length === 1 ? 'section' : 'sections'}. Shortcuts: Alt+↑ and Alt+↓ move the selection, Ctrl+D duplicates it, Delete removes it, Esc selects what it sits in, Ctrl+Z undoes.</p>
+    <div><button type="button" class="btn ghost small" data-act="shortcuts">Keyboard shortcuts</button></div>
   </div>`;
 }
 

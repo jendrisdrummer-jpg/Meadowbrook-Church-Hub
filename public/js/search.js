@@ -8,6 +8,7 @@ let open = null;
 // pages(): the hub pages this person can open, as [{ path, label, also (older name), icon, external }].
 export function initSearch(pages, go) {
   document.addEventListener('keydown', (e) => {
+    if (document.body.classList.contains('site-editing')) return; // the full-screen page editor has no Hub chrome (and uses Ctrl+/ itself)
     const typing = /^(input|textarea|select)$/i.test(e.target.tagName) || e.target.isContentEditable;
     if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openSearch(pages, go); }
     else if (e.key === '/' && !typing && !open && !document.querySelector('dialog[open]')) { e.preventDefault(); openSearch(pages, go); }

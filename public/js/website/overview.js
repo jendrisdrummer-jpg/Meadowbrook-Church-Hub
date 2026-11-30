@@ -73,7 +73,7 @@ export default async function overview(el) {
       <label class="field sched-pick"><span>Page</span><span class="pick"><select data-page>
         ${o.pages.map((p) => html`<option value="${p.id}" ${p.id === page.id ? 'selected' : ''}>${p.title}</option>`)}
       </select>${icon('down')}</span></label>
-      <a class="btn primary se-edit-link" href="#/website/edit/${page.id}" data-edit>${icon('edit')} Edit this page<span class="sr-only">: ${page.title}</span></a>
+      <a class="btn primary se-edit-link" href="#/website/edit/${page.id}" data-edit>${icon('edit')} <span class="se-only-wide">Edit this page</span><span class="se-only-narrow">Edit text</span><span class="sr-only">: ${page.title}</span></a>
     </div>
     <div class="site-ov-grid">
       <div class="site-ov-main">

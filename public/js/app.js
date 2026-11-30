@@ -113,7 +113,7 @@ const ROUTES = [
   [/^\/help$/, 'help'],
 ];
 
-export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '', managesClasses: false };
+export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '', prevPath: '', managesClasses: false };
 
 // The church's own logo (the app icon from Settings → Church) in the sidebar corner; the first letter
 // of the church name on the brand colour when no icon has been uploaded.
@@ -480,9 +480,13 @@ const PAGE_RULES = { studies: (me) => me.studies || can('staff'), 'take-attendan
 
 let renderSeq = 0;
 async function route() {
-  document.body.classList.remove('site-editing'); // the page editor sets this to give the page room
   const path = (location.hash.slice(1) || '/').split('?')[0];
-  if (path !== '/feedback') state.lastPath = path; // so feedback says which page it was about
+  // The page editor takes the whole screen (it sets this class); moving between two pages inside it keeps the class, so the Hub doesn't flash.
+  if (!path.startsWith('/website/edit/')) document.body.classList.remove('site-editing');
+  if (path !== '/feedback') {
+    if (path !== state.lastPath) state.prevPath = state.lastPath; // where the editor's Close goes back to
+    state.lastPath = path; // so feedback says which page it was about
+  }
   const seq = ++renderSeq;
   const hit = ROUTES.map(([re, page]) => [path.match(re), page]).find(([m]) => m);
   const content = $('[data-content]');
