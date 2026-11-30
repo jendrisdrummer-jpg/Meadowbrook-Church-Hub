@@ -255,3 +255,13 @@ room), with a verb for adding (“Add a person”, no “+ ”). Never show a bi
 sentence, and draw a sparkline only with two or more non-zero points. Donut colours are accent, sage
 (`--good-fill`), `--text-2` and `--line-2` (four at most); amber means “needs attention” and is never a category colour.
 A number and its chart must count the same thing, or the chart says what it counts in a caption. The grid is a wrapping flex row (`flex: 1 1 290px` per card) so a short last row stretches to fill the width.
+
+## Home cards (`.home-card`, `.home-cards`)
+
+Home's sections stack in one column (`.home-sec`). The small cards of a section sit in `.home-cards`, a grid whose columns follow the
+column's own width (container queries: 3 across from 800px when there are three cards, 2 from 560px, otherwise 1; an odd last card
+spans the row) and whose cards stretch to one height, so there are no gaps. A card has a serif title that is a link stretched over the
+whole card (`.home-card-link::after`), one big fact (`.home-big`: a number or headline), a line or two of detail, and a quiet
+“See … ›” line pinned to the bottom (`.home-go`, hidden from screen readers; the title link is the one real link). Buttons and rows
+inside a card (`.home-act`, `.home-line`) sit above the stretched link with their own targets, at least 44px tall. Don't put a
+second card pattern on Home: new cards use this one. The glance cards (`.g-*`) are unchanged and run the full width.
