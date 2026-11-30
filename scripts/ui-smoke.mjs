@@ -40,7 +40,7 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
@@ -251,10 +251,60 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/ (sidebar menu)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
-        // The website builder's pages (W2): make the starter pages, see the list, open a draft as a real web page.
+        // The Website space (R1): the menu replaces the sidebar, Overview draws the page twice and offers one edit button.
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website`);
+          await page.waitForSelector('.site-ov, [data-starter]');
+          if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('.site-ov-head'); }
+          await page.waitForSelector('.site-shot.mobile');
+          if (size === 'desktop') {
+            const menu = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.textContent.trim().replace(/\s+/g, ' ')));
+            const want = ['Back to the Hub', 'Overview', 'Pages', 'Theme', 'Images', 'Settings', 'Forms (opens another part of the Hub)', 'Help'];
+            if (menu.join('|') !== want.join('|')) problems.push(`the Website menu shows [${menu.join(', ')}], want [${want.join(', ')}]`);
+            if ((await page.locator('[data-nav] [data-area]').count()) !== 0) problems.push('the Hub sidebar is still showing beside the Website menu');
+            if ((await page.locator('[data-nav] a[aria-current="page"]').textContent()).trim() !== 'Overview') problems.push('Overview is not marked as the current screen');
+            await page.waitForFunction(() => document.querySelector('[data-shot]').getBoundingClientRect().height > 100);
+            const sizes = await page.$$eval('[data-shot]', (bs) => bs.map((b) => Math.round(b.getBoundingClientRect().width)));
+            if (sizes.length !== 2 || sizes.some((w) => w < 120)) problems.push(`the previews are the wrong size: ${sizes.join(', ')}`);
+            if (await page.locator('[data-site-pick]').isVisible()) problems.push('the phone dropdown shows beside the Website menu on a laptop');
+          } else {
+            if (!(await page.locator('[data-site-pick]').isVisible())) problems.push('the phone has no Website dropdown');
+            if (await page.locator('.site-shot-fig.laptop').isVisible()) problems.push('the laptop preview is showing on a phone');
+          }
+          const frame = page.frameLocator('.site-shot-frame').last();
+          await frame.locator('h1').first().waitFor();
+          if (await frame.locator('.preview-ribbon').count()) problems.push('the preview picture shows the "Preview, not public" ribbon');
+          const o = await page.evaluate((vw) => ({ overflow: document.documentElement.scrollWidth - vw }), viewport.width);
+          if (o.overflow > 2) problems.push(`Overview scrolls sideways by ${o.overflow}px`);
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-overview.png`) });
+          const href = await page.getAttribute('[data-edit]', 'href');
+          if (!/^#\/website\/edit\/\d+$/.test(href || '')) problems.push(`Edit this page goes to ${href}`);
+          // An old bookmark, #/website/<id>, still reaches the editor.
+          await page.goto(`${base}/#/website/${href.split('/').pop()}`);
+          await page.waitForFunction(() => location.hash.startsWith('#/website/edit/'));
+          await page.waitForSelector('.site-ed, :text("Please use a laptop or tablet to edit")');
+          // The dropdown (phone) or a menu link (laptop) moves between screens; Back returns to the Hub.
+          await page.goto(`${base}/#/website`);
+          await page.waitForSelector('.site-ov');
+          if (size === 'phone') {
+            await page.selectOption('[data-site-pick]', '/website/theme');
+          } else {
+            await page.click('[data-nav] a[href="#/website/theme"]');
+          }
+          await page.waitForSelector('.site-soon');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-soon.png`) });
+          if (size === 'desktop') {
+            await page.click('[data-nav] a.nav-back');
+            await page.waitForSelector('[data-nav] [data-area]');
+          }
+          results.push({ area: 'hub', page: '/website (space and overview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-overview.png` });
+        }
+        // The website builder's pages (W2): make the starter pages, see the list, open a draft as a real web page.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/website/pages`);
           await page.waitForSelector('[data-starter], table.list');
           if (await page.locator('[data-starter]').count()) { await page.click('[data-starter]'); await page.waitForSelector('table.list tbody tr'); }
           const rows = await page.locator('table.list tbody tr').count();
@@ -279,9 +329,9 @@ async function main() {
         // The page editor (W3): pick, change, add, undo, move by keyboard, switch to phone, and check it saved.
         if (who === 'admin' && only !== 'app') {
           problems = [];
-          await page.goto(`${base}/#/website`);
+          await page.goto(`${base}/#/website/pages`);
           await page.waitForSelector('table.list tbody tr');
-          const homeEdit = await page.getAttribute('table.list tbody tr:first-child a[href^="#/website/"]', 'href');
+          const homeEdit = await page.getAttribute('table.list tbody tr:first-child a[href^="#/website/edit/"]', 'href');
           await page.goto(`${base}/${homeEdit}`);
           if (size === 'phone') {
             await page.waitForSelector('text=Please use a laptop or tablet to edit');

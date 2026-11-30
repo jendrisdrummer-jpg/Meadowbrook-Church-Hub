@@ -23,7 +23,7 @@ const isEditing = (el) => el && (el.matches?.('input, textarea, select, [content
 const KEY_NAMES = new Set(['Tab', 'Escape', 'Delete', 'Backspace', 'ArrowUp', 'ArrowDown', 'd', 'D', 'z', 'Z', 'y', 'Y']);
 
 export default async function editor(el, pageId) {
-  setTitle('Website', html`<a class="btn" href="#/website">${icon('back')} All pages</a>`);
+  setTitle('Website', html`<a class="btn" href="#/website/pages">${icon('back')} All pages</a>`);
   if (window.matchMedia('(max-width: 699px)').matches) {
     mount(el, html`<div class="card stack" style="max-width:560px;margin:24px auto;text-align:center">
       <h2 style="margin:0">Please use a laptop or tablet to edit</h2>
@@ -36,6 +36,8 @@ export default async function editor(el, pageId) {
   try {
     [page, pages] = await Promise.all([get(`/site/pages/${pageId}`), get('/site/pages')]);
   } catch (e) { fail(e); return; }
+  // Moved on while the page was loading (the Website menu, a link): don't take the screen over afterwards.
+  if (!location.hash.startsWith('#/website/edit/')) return;
   if (page.deleted) { mount(el, html`<div class="alert bad">That page was deleted. Restore it from the pages list to edit it.</div>`); return; }
 
   const off = new AbortController();
@@ -107,7 +109,7 @@ export default async function editor(el, pageId) {
     } else if (!banner.querySelector('[data-restore]')) mount(banner, '');
   }
   window.addEventListener('beforeunload', (e) => { if (alive() && (saver.unsaved || saver.state === 'saving')) { e.preventDefault(); e.returnValue = ''; } }, { signal: off.signal });
-  window.addEventListener('hashchange', () => { if (alive() && !location.hash.startsWith(`#/website/${page.id}`)) saver.flush(); }, { signal: off.signal });
+  window.addEventListener('hashchange', () => { if (alive() && !location.hash.startsWith(`#/website/edit/${page.id}`)) saver.flush(); }, { signal: off.signal });
 
   // What an earlier visit left behind (a closed tab, a lost connection).
   const left = saver.pending();
@@ -395,7 +397,7 @@ export default async function editor(el, pageId) {
     }
     if (Object.hasOwn(actions, b.dataset.act)) actions[b.dataset.act](b);
   });
-  $b('[data-page]').addEventListener('change', async (e) => { try { await saver.flush(); } catch { /* kept in this browser */ } go(`/website/${e.target.value}`); });
+  $b('[data-page]').addEventListener('change', async (e) => { try { await saver.flush(); } catch { /* kept in this browser */ } go(`/website/edit/${e.target.value}`); });
   drawUndo();
   drawSave('saved');
 }

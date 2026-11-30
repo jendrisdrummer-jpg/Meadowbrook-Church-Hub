@@ -1,5 +1,6 @@
 // App shell: sign-in check, navigation, campus switcher and a small hash router.
 import { clearSiteDrafts } from './website/saver.js';
+import { inSiteSpace, siteNav, siteSearchItems } from './website/space.js';
 import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
 import { setCourseLabels, courses } from './labels.js';
@@ -106,7 +107,7 @@ const ROUTES = [
   [/^\/media(?:\/(published|skipped|hidden|setup|podcast))?$/, 'media'],
   [/^\/media\/(\d+)$/, 'media-item'],
   [/^\/app-builder$/, 'appbuilder'],
-  [/^\/website(?:\/(\d+))?$/, 'website'],
+  [/^\/website(?:\/(\w+)(?:\/(\w+))?)?$/, 'website'],
   [/^\/settings(?:\/(\w+))?$/, 'settings'],
   [/^\/feedback$/, 'feedback'],
   [/^\/help$/, 'help'],
@@ -269,7 +270,7 @@ document.addEventListener('click', (e) => {
 
 // The pages this account can open. Finance pages are for accounts with the Finance permission,
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
-const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...HELP_LINKS.filter((n) => can(n.min))];
+const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...(state.me.siteEditor ? siteSearchItems() : []), ...HELP_LINKS.filter((n) => can(n.min))];
 const courseNav = (n) => (n.classes ? { ...n, label: courses() } : n);
 const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff')) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n)) })).filter((g) => g.items.length);
 
@@ -287,6 +288,12 @@ function paintDots() {
   document.querySelectorAll('[data-dot]').forEach((d) => d.classList.toggle('hidden', !d.dataset.dot.split(' ').some((k) => badgeCounts[k] > 0)));
 }
 function drawNav(focus) {
+  // Under #/website/... the Website menu takes the sidebar's place (a short menu with a way back to the Hub).
+  if (state.me?.siteEditor && inSiteSpace(hereOf())) {
+    mount($('[data-nav]'), siteNav(hereOf(), state.settings.church_name));
+    if (focus === 'title') $('[data-nav-title]')?.focus({ preventScroll: true });
+    return;
+  }
   const groups = visibleNav();
   const open = groups.slice(1).find((g) => g.key === sideArea && g.items.length > 1);
   if (!open) sideArea = null;
@@ -479,10 +486,12 @@ async function route() {
   // The sidebar follows the route: into the area that owns it, or back to the top level. (Only when the route
   // changes, so choosing "Back" on the same page isn't undone by a campus change.)
   if (path !== sidePath) {
+    const wasSite = inSiteSpace(sidePath);
     sidePath = path;
     const a = areaOfPath(path);
     const next = a && a.items.length > 1 ? a.key : null;
-    if (next !== sideArea) { sideArea = next; drawNav(); }
+    // The Website menu is redrawn on every move inside it (to mark where you are) and when you leave it.
+    if (next !== sideArea || wasSite || inSiteSpace(path)) { sideArea = next; drawNav(); }
   }
   markActive(path);
   // On a page that lives under More, light up More so people know where they are.

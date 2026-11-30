@@ -15,12 +15,19 @@ const CSP = `default-src 'none'; ${BASE}; sandbox allow-popups allow-popups-to-e
 // allows scripts but not same-origin: it can only talk to the editor through postMessage.
 const CSP_EDIT = `default-src 'none'; script-src 'self'; ${BASE}; sandbox allow-scripts`;
 
-function document(title, body, ribbon, edit = false) {
+function document(title, body, ribbon, edit = false, embed = false) {
   if (edit) {
     return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${title}</title><link rel="stylesheet" href="/site/site.css"><link rel="stylesheet" href="/site/edit.css"></head>
 <body class="editing"><main id="main">${raw(body)}</main><script src="/js/site/edit.js"></script></body></html>`.toString();
+  }
+  // ?embed=1: the Website Overview's small pictures of the page. Same page, no ribbon or skip link, never clickable there.
+  if (embed) {
+    return html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>${title}</title><link rel="stylesheet" href="/site/site.css"></head>
+<body><main id="main">${raw(body)}</main></body></html>`.toString();
   }
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -50,7 +57,7 @@ export default function previewRoutes(db) {
     // ?edit=1 is the editor's canvas: the same page with handles, drawn again by the editor as it changes.
     const edit = req.query.edit === '1';
     const { html: body } = renderPage(doc, { name: church }, {}, { base: '/site-preview', edit });
-    send(res, 200, document(`${row.title} · ${church}`, body, `Draft of “${row.title}”`, edit), edit);
+    send(res, 200, document(`${row.title} · ${church}`, body, `Draft of “${row.title}”`, edit, !edit && req.query.embed === '1'), edit);
   });
   return r;
 }
