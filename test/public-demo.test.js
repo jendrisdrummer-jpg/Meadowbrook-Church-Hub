@@ -50,6 +50,8 @@ test('without MB_PUBLIC_DEMO the demo routes and pages do not exist', async () =
     const page = await (await fetch(`${base}/login`)).text();
     assert.ok(!page.includes('demo-banner'), 'no banner script on the sign-in page');
     assert.ok(!(await (await fetch(`${base}/`)).text()).includes('demo-banner'));
+    for (const url of ['/', '/login', '/app/']) assert.ok(!(await (await fetch(base + url)).text()).includes('Switch role'), `no switch-role marker on ${url}`);
+    assert.equal((await fetch(`${base}/js/demo-banner.js`)).status, 200, 'static file exists but no page loads it');
     // Real routes are not shut: an upload route answers with its own guard (401), not the demo's 403.
     const r = await fetch(`${base}/api/chats/1/files`, { method: 'POST', headers: { 'x-mb': '1', 'content-type': 'text/plain' }, body: 'x' });
     assert.equal(r.status, 401);
@@ -95,6 +97,29 @@ test('demo sign-in signs into the four fixed accounts and nothing else', async (
   });
 });
 
+test('switching role signs the first session out and the second is the new role', async () => {
+  await withEnv({ MB_PUBLIC_DEMO: '1', MB_DEMO_DIR: path.join(tmp, 'switch') }, async () => {
+    const demo = createDemo({ createApp, dir: path.join(tmp, 'switch') });
+    const base = await listen(demo.handler);
+    const me = (cookie) => fetch(`${base}/api/me`, { headers: { cookie } });
+    const first = await json(base, '/auth/demo', { who: 'staff' });
+    const staff = first.headers.get('set-cookie').split(';')[0];
+    assert.equal((await (await me(staff)).json()).role, 'staff');
+    // What the Switch role button does: the existing sign-out, then the existing one-click sign-in.
+    const out = await json(base, '/auth/logout', {}, { cookie: staff });
+    assert.equal(out.status, 200);
+    assert.equal((await me(staff)).status, 401, 'the first session has ended');
+    const second = await json(base, '/auth/demo', { who: 'volunteer' });
+    const volunteer = second.headers.get('set-cookie').split(';')[0];
+    const now = await (await me(volunteer)).json();
+    assert.equal(now.role, 'volunteer'); assert.equal(now.demo, true);
+    // The menu's labels come from the sign-in options: Admin, not Pastor (admin).
+    const options = await (await fetch(`${base}/auth/options`)).json();
+    assert.deepEqual(options.demo.map((a) => a.label), ['Admin', 'Staff', 'Team leader', 'Volunteer']);
+    assert.ok(options.demo.every((a) => !a.note));
+  });
+});
+
 test('demo sign-in is rate limited', async () => {
   await withEnv({ MB_PUBLIC_DEMO: '1' }, async () => {
     const base = await listen(createApp({ db: openDb(':memory:'), uploadDir: tmp }));
@@ -133,6 +158,7 @@ test('the pages carry the banner in demo mode', async () => {
   });
   const script = fs.readFileSync(path.join(repoRoot, 'public/js/demo-banner.js'), 'utf8');
   assert.ok(script.includes('All names and data are made up. Changes reset every night.'));
+  assert.ok(script.includes('Switch role') && script.includes('/auth/logout') && script.includes('/auth/demo'));
 });
 
 test('which routes are shut is a closed list', () => {
