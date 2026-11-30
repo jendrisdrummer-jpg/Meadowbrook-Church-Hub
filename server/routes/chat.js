@@ -461,6 +461,27 @@ export default function chatRoutes(db, { uploadDir }) {
     notifyMembers(c, quiet, members(c));
     return true;
   };
+  // Bible studies "Share a summary": a message from the person with the summary sheet attached, stored like any
+  // other chat file (so only the chat's members can open it). In the public demo (no files) the message goes alone.
+  hooks.chatPostFile = (req, chatId, body, file) => {
+    const c = chatId && getChat(chatId);
+    if (!c || !['team', 'group'].includes(c.kind) || c.team_archived || c.group_archived || !access(req, c)) return { posted: false, file: false };
+    const attach = Boolean(file) && !publicDemoOn();
+    const stored = attach ? `${crypto.randomBytes(16).toString('hex')}.csv` : null;
+    if (stored) { fs.mkdirSync(fileDir, { recursive: true }); fs.writeFileSync(path.join(fileDir, stored), file.data); }
+    const id = tx(db, () => {
+      const mid = Number(db.prepare('INSERT INTO messages (chat_id, user_id, body) VALUES (?, ?, ?)').run(c.id, req.user.id, body).lastInsertRowid);
+      if (stored) db.prepare('INSERT INTO message_files (chat_id, user_id, message_id, name, mime, size, file) VALUES (?, ?, ?, ?, ?, ?, ?)').run(c.id, req.user.id, mid, file.name, file.mime, file.data.length, stored);
+      db.prepare("UPDATE chats SET last_message_at = datetime('now') WHERE id = ?").run(c.id);
+      markRead(c.id, req.user.id, mid);
+      return mid;
+    });
+    const msg = message(id);
+    announce(c, msg);
+    // Lock screens get no sheet or names: the push is the usual message preview, without files.
+    notifyMembers(c, { ...msg, files: [] }, members(c));
+    return { posted: true, file: attach };
+  };
   // A call started, ended or changed: its cards update everywhere.
   hooks.callChanged = (callId) => {
     for (const { id } of db.prepare('SELECT id FROM messages WHERE call_id = ?').all(callId)) {

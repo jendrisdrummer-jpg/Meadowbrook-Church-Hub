@@ -567,6 +567,80 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
     res.json(settingShape(req, true));
   });
 
+  // ---------------------------------------------------------------- share a summary
+  // A sheet of the sessions in a period (names included, by the owner's decision) that the person who may
+  // change the chat setting can download or post in a chat, e.g. one for all team leads. Same campus scope as
+  // the sessions list; never wider. Notes and contact details are never in it.
+  const SHEET_MAX_DAYS = 365;
+  const SHEET_ROWS = 5000;
+  const SUMMARY_POSTS_PER_HOUR = 10;
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function sheetPeriod(q) {
+    const t = today();
+    const period = q.period ?? 'last_week';
+    if (!['last_week', 'last_month', 'custom'].includes(period)) throw bad('Choose last week, last month or your own dates.');
+    let from; let to;
+    if (period === 'last_week') { from = addDays(sundayOf(t), -7); to = addDays(from, 6); } // the latest complete Sunday-to-Saturday week, as the headline number
+    else if (period === 'last_month') {
+      const [y, m] = t.split('-').map(Number);
+      const py = m === 1 ? y - 1 : y; const pm = m === 1 ? 12 : m - 1;
+      from = `${py}-${String(pm).padStart(2, '0')}-01`;
+      to = addDays(`${y}-${String(m).padStart(2, '0')}-01`, -1);
+    } else {
+      if (!isDate(q.from) || !isDate(q.to)) throw bad('Choose a start and an end date.');
+      from = q.from; to = q.to;
+      if (to < from) throw bad('The end date can’t be before the start date.');
+      if (to > t) throw bad('The end date can’t be in the future.');
+      if ((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 864e5 + 1 > SHEET_MAX_DAYS) throw bad('Choose a period of a year or less.');
+    }
+    return { period, from, to, label: rangeLabel(from, to) };
+  }
+  function rangeLabel(from, to) {
+    const [fy, fm, fd] = from.split('-').map(Number);
+    const [ty, tm, td] = to.split('-').map(Number);
+    if (from === to) return `${MONTHS[fm - 1]} ${fd}, ${fy}`;
+    if (fy !== ty) return `${MONTHS[fm - 1]} ${fd}, ${fy}–${MONTHS[tm - 1]} ${td}, ${ty}`;
+    return fm === tm ? `${MONTHS[fm - 1]} ${fd}–${td}` : `${MONTHS[fm - 1]} ${fd}–${MONTHS[tm - 1]} ${td}`;
+  }
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  function sheet(req, q) {
+    if (!canChangeChat(req.user)) throw new HttpError(403, 'Only your Bible studies coordinator or an admin who covers every campus can share a summary.');
+    const p = sheetPeriod(q);
+    const { where, args } = scope(req);
+    const rows = db.prepare(`${SESSION_SELECT} WHERE ${[...where, 'x.held_on >= ?', 'x.held_on <= ?'].join(' AND ')} ORDER BY x.held_on, x.id LIMIT ?`).all(...args, p.from, p.to, SHEET_ROWS + 1);
+    const truncated = rows.length > SHEET_ROWS;
+    const list = rows.slice(0, SHEET_ROWS).map((x) => sessionShape(req, x));
+    const people = new Set(list.flatMap((x) => x.students.map((s) => s.id)));
+    const active = db.prepare(`SELECT COUNT(*) n FROM studies s WHERE s.status = 'active' AND ${where.join(' AND ')}`).get(...args).n;
+    const totals = { sessions: list.length, people: people.size, studies: new Set(list.map((x) => x.study_id)).size, active_studies: active };
+    const message = `Bible studies, ${p.label}: ${plural(totals.sessions, 'session', 'sessions')}, ${plural(totals.people, 'person', 'people')}, ${plural(totals.studies, 'study', 'studies')}.`;
+    // The note is left out on purpose: the sheet goes to people who never see it.
+    return { ...p, totals, message, truncated, sessions: list.map((x) => ({ id: x.id, held_on: x.held_on, teacher: x.teacher?.name || '', students: x.students.map((s) => s.name), material: x.material_title || '', lesson: x.lesson || '' })) };
+  }
+  const sheetCsv = (d) => `\ufeff${toCsv([['Date', 'Teacher', 'Students', 'Material', 'Lesson'], ...d.sessions.map((x) => [x.held_on, x.teacher, x.students.join('; '), x.material, x.lesson])])}\r\n`;
+  const sheetName = (d) => `bible-study-summary-${d.from}_to_${d.to}.csv`;
+
+  r.get('/studies/sessions/sheet', requireStudies, (req, res) => { res.json(sheet(req, req.query)); });
+  r.get('/studies/sessions/sheet.csv', requireStudies, (req, res) => {
+    const d = sheet(req, req.query);
+    audit(db, req, 'study.summary.download', { period: d.period, from: d.from, to: d.to, sessions: d.totals.sessions });
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('text/csv; charset=utf-8').attachment(sheetName(d)).send(sheetCsv(d));
+  });
+  r.post('/studies/sessions/share', requireStudies, (req, res) => {
+    const b = req.body || {};
+    const d = sheet(req, b);
+    const chatId = int(b.chat_id, 'Chat');
+    if (chatId == null || !(hooks.studyChats?.(req) ?? []).some((c) => c.id === chatId)) throw bad('Choose one of your team or group chats.');
+    if (!d.totals.sessions) throw bad('There are no sessions in that period to share.');
+    const recent = db.prepare("SELECT COUNT(*) n FROM audit_log WHERE user_id = ? AND action = 'study.summary.post' AND at > datetime('now', '-1 hour')").get(req.user.id).n;
+    if (recent >= SUMMARY_POSTS_PER_HOUR) throw new HttpError(429, 'You’ve shared a lot of summaries. Please wait a little before sharing another.');
+    const out = hooks.chatPostFile?.(req, chatId, d.message, { name: sheetName(d), mime: 'text/csv', data: Buffer.from(sheetCsv(d), 'utf8') });
+    if (!out?.posted) throw bad('That chat can’t be posted in right now.');
+    audit(db, req, 'study.summary.post', { period: d.period, from: d.from, to: d.to, chat_id: chatId, sessions: d.totals.sessions, file: out.file });
+    res.json({ ok: true, file: out.file, message: d.message });
+  });
+
   // "Sarah met with John: Foundations, Lesson 3, Who is God". Names, the material and the lesson only:
   // never a note, a phone number or an email. The page escapes it when it draws the chat.
   function chatLine(teacher, students, material, lesson) {
