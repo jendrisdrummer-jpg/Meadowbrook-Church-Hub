@@ -83,7 +83,7 @@ export function dropTarget(doc, dragId, items, pt) {
   const home = secs.reduce((best, x) => (dist(x.r) < dist(best.r) ? x : best), secs[0]);
   let col = null;
   for (const b of home.s.blocks) {
-    if (b.type !== 'columns') continue;
+    if (b.type !== 'columns' || b.id === dragId) continue; // a columns block is never dropped “into” its own columns
     b.props.cols.forEach((_, c) => {
       const r = R.get(`${b.id}#${c}`);
       if (r && inside(r, pt) && (!col || r.w * r.h < col.r.w * col.r.h)) col = { b, c, r };
@@ -108,7 +108,7 @@ export function dropTarget(doc, dragId, items, pt) {
     ok: true, kind: 'block', container: col ? col.b.id : home.s.id, col: col ? col.c : null, index: gap,
     same: same && (gap === at.index || gap === at.index + 1), line,
   };
-  if (!same && list.length >= LIMITS.blocksPerSection) return { ...out, ok: false, same: false, why: `${col ? 'A column' : 'A section'} can hold ${LIMITS.blocksPerSection} blocks.` };
+  if (!same && list.length >= LIMITS.blocksPerSection) return { ...out, ok: false, same: false, why: `This ${col ? 'column' : 'section'} is full (${LIMITS.blocksPerSection} blocks).` };
   return out;
 }
 

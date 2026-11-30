@@ -3,7 +3,7 @@
 // can be typed in, and carries plain lines with mark ranges. Never HTML. The result goes on through the same cleaners the
 // server runs on save (cleanText, cleanRich, cleanLink), so a typed javascript: link, a script tag or a huge string can't
 // get through. Pure: no page, no browser; tests give it hostile input.
-import { LIMITS, cleanText, cleanRich, cleanLink, has, isId, BLOCKS } from '../site/registry.js';
+import { LIMITS, cleanText, cleanRich, cleanLink, cutText, has, isId, BLOCKS } from '../site/registry.js';
 
 // The only fields that can be typed in on the page: a heading's words, a text block's body and a button's label.
 export const IN_PLACE = { heading: { text: 'plain' }, text: { body: 'rich' }, button: { label: 'plain' } };
@@ -60,8 +60,26 @@ export function runsFrom(s, marks, bad = { links: 0 }) {
     const last = out[out.length - 1];
     if (last && !!last.b === !!run.b && !!last.i === !!run.i && last.href === run.href) last.t += run.t; else out.push(run);
   }
-  return out;
+  return out.flatMap(splitRun);
 }
+
+// A run is cleaned to LIMITS.runText characters; a longer paragraph typed in place becomes several runs of that size (never
+// cut inside a character) so nothing is lost on the next redraw. cleanRich shows them joined, as one paragraph.
+function splitRun(run) {
+  if (run.t.length <= LIMITS.runText) return [run];
+  const parts = [];
+  for (let p = 0; p < run.t.length;) {
+    let e = Math.min(p + LIMITS.runText, run.t.length);
+    const c = run.t.charCodeAt(e - 1);
+    if (e < run.t.length && c >= 0xd800 && c <= 0xdbff) e--; // keep a surrogate pair together
+    parts.push({ ...run, t: run.t.slice(p, e) });
+    p = e;
+  }
+  return parts;
+}
+
+// Does this text message belong to the field the frame said it is typing in? (`typingIn` is { id, field } or null.)
+export const isTypingIn = (typingIn, c) => Boolean(typingIn && c && c.id === typingIn.id && c.field === typingIn.field);
 
 // message → { id, field, value, links } or null. value is a string (heading, button) or rich nodes (text), already cleaned.
 // `links` counts links that were refused, so the editor can say so once.
@@ -74,7 +92,7 @@ export function cleanTextMessage(m, lookup) {
     if (!l || typeof l !== 'object' || typeof l.s !== 'string' || !KINDS.includes(l.k)) continue;
     total += l.s.length;
     if (total > MAX_ALL) return null;
-    lines.push({ k: l.k, s: l.s.slice(0, MAX_LINE), m: l.m });
+    lines.push({ k: l.k, s: cutText(l.s, MAX_LINE), m: l.m });
   }
   if (!t.rich) {
     const max = BLOCKS[t.type].props[t.field].max;

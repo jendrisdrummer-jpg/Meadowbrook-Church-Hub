@@ -34,3 +34,9 @@ body.editing [data-typing] a { pointer-events: none; }
 body.editing .btn [data-typing] { white-space: nowrap; }
 /* The item being dragged fades; the editor draws the one accent line where it would land. */
 body.editing .is-dragging { opacity: 0.4; }
+/* The name pill of the item being dragged would sit over the drop line: leave it out while it is carried. */
+body.editing .is-dragging::before { display: none; }
+/* Selected words in the field being typed in show on any section colour: a tint of the words' own colour. */
+body.editing [data-typing]::selection, body.editing [data-typing] *::selection { background: color-mix(in srgb, currentColor 30%, transparent); }
+/* A block that was given the keyboard after typing (tabindex -1) shows its one selected ring, not the browser's focus outline. */
+body.editing [tabindex="-1"]:focus { outline: none; }

@@ -66,14 +66,21 @@ export function placeBar(rect, size, bounds, kind) {
     }
   } else {
     // The formatting bar for typing in place goes in the empty space beside the words when there is room (so it covers nothing),
-    // and above them (or below, at the top of the page) when there isn't.
+    // and below them (or above, near the bottom of the page) when there isn't.
     const beside = rect.x + rect.w + 8;
     if (kind === 'format' && beside + size.w <= bounds.r - EDGE) {
       return { left: Math.round(beside), top: Math.round(clamp(rect.y, minTop, maxTop)), side: 'beside' };
     }
     const above = rect.y - size.h - 6;
     const below = rect.y + rect.h + 6;
-    if (above >= minTop) { top = above; side = 'above'; } else if (below <= maxTop) { top = below; side = 'below'; } else {
+    // A block's own bar prefers above; the formatting bar prefers below (the words being typed are what the person is looking at,
+    // and a bar above them is what the eye crosses first). Neither ever covers the words unless there is no room at all.
+    const first = kind === 'format' ? 'below' : 'above';
+    const fits = { above: above >= minTop, below: below <= maxTop };
+    if (fits[first]) { top = first === 'above' ? above : below; side = first; } else if (fits[first === 'above' ? 'below' : 'above']) {
+      top = first === 'above' ? below : above;
+      side = first === 'above' ? 'below' : 'above';
+    } else {
       top = clamp(rect.y + 6, minTop, maxTop);
       side = 'inside';
     }

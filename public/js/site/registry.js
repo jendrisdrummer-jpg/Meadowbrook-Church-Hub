@@ -94,7 +94,13 @@ const CONTROL_KEEP_NL = /[\x00-\x09\x0b-\x1f\x7f-\x9f\u{200b}-\u{200f}\u{202a}-\
 export const has = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key);
 // Bytes as stored (a 3-byte character counts 3), the same in Node and the browser.
 export const byteLength = (s) => new TextEncoder().encode(s).length;
-export const cleanText = (s, max) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(CONTROL, '').trim().slice(0, max);
+// A length cut that never leaves half a character: a high surrogate left at the end of the cut (its pair was cut off) is dropped.
+export const cutText = (s, n) => {
+  const t = s.slice(0, Math.max(0, n));
+  const c = t.charCodeAt(t.length - 1);
+  return t.length && c >= 0xd800 && c <= 0xdbff ? t.slice(0, -1) : t;
+};
+export const cleanText = (s, max) => cutText(String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(CONTROL, '').trim(), max);
 
 // A link is kept only when it is one of: https:, mailto:, tel:, a path on this site, or an #anchor.
 // Anything else (javascript:, data:, http:, //host, backslashes, spaces, control characters) becomes ''.
@@ -150,7 +156,7 @@ export function cleanRich(v, note = () => {}) {
     const out = [];
     for (const r of Array.isArray(list) ? list.slice(0, LIMITS.richRuns) : []) {
       if (!r || typeof r !== 'object') continue;
-      const t = String(r.t ?? '').replace(/\r\n?/g, '\n').replace(CONTROL_KEEP_NL, '').slice(0, Math.min(LIMITS.runText, Math.max(0, budget)));
+      const t = cutText(String(r.t ?? '').replace(/\r\n?/g, '\n').replace(CONTROL_KEEP_NL, ''), Math.min(LIMITS.runText, Math.max(0, budget)));
       if (!t) continue;
       budget -= t.length;
       const run = { t };

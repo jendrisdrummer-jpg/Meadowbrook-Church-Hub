@@ -6,11 +6,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as ops from '../public/js/site/ops.js';
-import { cleanDoc, cleanRich, LIMITS } from '../public/js/site/registry.js';
+import { cleanDoc, cleanRich, cleanText, LIMITS } from '../public/js/site/registry.js';
 import { createHistory } from '../public/js/website/history.js';
 import { cleanRects, MAX_ALL, placeBar } from '../public/js/website/rects.js';
 import { dropTarget, autoScroll, plusPoints, nearestPlus, movedWords, placeWords, nameOf } from '../public/js/website/drag.js';
-import { cleanTextMessage, cleanEditMessage, cleanPointer, runsFrom, inPlaceFields, IN_PLACE } from '../public/js/website/text-msg.js';
+import { cleanTextMessage, cleanEditMessage, cleanPointer, runsFrom, inPlaceFields, IN_PLACE, isTypingIn } from '../public/js/website/text-msg.js';
+import { blockBar, linkBar, shortcutsBody } from '../public/js/website/shell.js';
+import { LINK_ERR } from '../public/js/website/panel.js';
 
 const read = (p) => fs.readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8');
 const H = (id, text) => ({ id, type: 'heading', props: { text, eyebrow: '' }, style: {} });
@@ -140,16 +142,27 @@ test('dropTarget for a block: the list it would join, the gap in it, and a refus
   assert.equal(dropTarget(d, 'hhhhh1', items, { x: 300, y: 75 }).same, true, 'just below itself is the same place');
   assert.equal(dropTarget(d, 'hhhhh1', items, { x: 300, y: 150 }).same, false);
   // Columns into a column is refused, with the words to show; the same block over the section is fine.
-  const refused = dropTarget(d, 'cols01', items, { x: 700, y: 300 });
+  const d2 = doc();
+  d2.sections[2].blocks.push(COLS('cols02', [], []));
+  const refused = dropTarget(d2, 'cols02', items, { x: 700, y: 300 });
   assert.equal(refused.ok, false);
   assert.equal(refused.why, 'Columns can’t go inside columns.');
   assert.equal(dropTarget(d, 'cols01', items, { x: 300, y: 70 }).ok, true);
+  // A columns block held over its own columns is just being moved in its section: it doesn't refuse itself.
+  for (const x of [300, 700]) {
+    const own = dropTarget(d, 'cols01', items, { x, y: 300 });
+    assert.equal(own.ok, true, `over its own column at x ${x}`);
+    assert.equal(own.container, 'bbbbbb');
+    assert.equal(own.col, null);
+    assert.equal(own.same, true, 'between nothing and the button, where it already is');
+  }
+  assert.equal(dropTarget(d, 'cols01', items, { x: 700, y: 440 }).ok, true);
   // A full section refuses a block from elsewhere, but not one already in it.
   const full = { v: 1, sections: [S('aaaaaa', H('hhhhh1', 'x')), S('bbbbbb', ...Array.from({ length: LIMITS.blocksPerSection }, (_, i) => SP(`sp${String(i).padStart(4, '0')}`)))] };
   const fullItems = [{ id: 'aaaaaa', x: 0, y: 0, w: 100, h: 100 }, { id: 'hhhhh1', x: 0, y: 10, w: 100, h: 20 }, { id: 'bbbbbb', x: 0, y: 100, w: 100, h: 100 }];
   const no = dropTarget(full, 'hhhhh1', fullItems, { x: 50, y: 150 });
   assert.equal(no.ok, false);
-  assert.match(no.why, /A section can hold 30 blocks/);
+  assert.equal(no.why, 'This section is full (30 blocks).');
   assert.equal(dropTarget(full, 'hhhhh1', fullItems, { x: 50, y: 50 }).ok, true);
 });
 
@@ -158,6 +171,7 @@ test('auto-scroll: nothing in the middle, faster the nearer the edge, and never 
   assert.ok(autoScroll(10, 800) < 0 && autoScroll(790, 800) > 0);
   assert.ok(Math.abs(autoScroll(5, 800)) > Math.abs(autoScroll(60, 800)), 'faster at the very edge');
   assert.ok(Math.abs(autoScroll(-50, 800)) <= 24 && Math.abs(autoScroll(900, 800)) <= 24, 'capped');
+  assert.ok(Math.abs(autoScroll(0, 800, 72, 8)) <= 8 && Math.abs(autoScroll(800, 800, 72, 8)) <= 8, 'a slower cap for people who asked for less motion');
   assert.equal(autoScroll(10, 100), 0, 'a frame this small would scroll on every touch');
   assert.equal(autoScroll(NaN, 800), 0, 'a bad number is not a crash');
 });
@@ -220,7 +234,7 @@ test('rectangles for every item: columns carry a number, duplicates and stranger
   assert.ok(cleanRects({ view: m.view, items: [{ id: 'aaaaaa', x: Infinity, y: 0, w: 1, h: 1 }] }, () => true, MAX_ALL).items.length === 0);
 });
 
-test('the formatting bar covers no words: beside them when there is room, else above (left-aligned) or below', () => {
+test('the formatting bar covers no words: beside them when there is room, else below (left-aligned), else above', () => {
   const bounds = { l: 0, t: 0, r: 1000, b: 800 };
   const size = { w: 220, h: 44 };
   const narrow = { x: 300, y: 200, w: 400, h: 100 };
@@ -228,10 +242,11 @@ test('the formatting bar covers no words: beside them when there is room, else a
   assert.deepEqual([p.side, p.left, p.top], ['beside', 708, 200], 'in the empty space to the right, level with the first line');
   const wide = { x: 100, y: 200, w: 800, h: 100 };
   const a = placeBar(wide, size, bounds, 'format');
-  assert.equal(a.side, 'above');
+  assert.equal(a.side, 'below', 'below is preferred: above is where the eye crosses first');
   assert.equal(a.left, 100, 'lines up with the words');
-  assert.ok(a.top + 44 <= wide.y, 'wholly above the block');
-  assert.equal(placeBar({ x: 100, y: 10, w: 800, h: 100 }, size, bounds, 'format').side, 'below', 'no room above: below, not over the first line');
+  assert.ok(a.top >= wide.y + wide.h, 'wholly below the block');
+  assert.equal(placeBar({ x: 100, y: 700, w: 800, h: 60 }, size, bounds, 'format').side, 'above', 'no room below: above, never over the words');
+  assert.equal(placeBar({ x: 100, y: 10, w: 800, h: 100 }, size, bounds, 'format').side, 'below');
   assert.equal(placeBar({ x: 100, y: 2000, w: 800, h: 100 }, size, bounds, 'format'), null, 'a block that is off screen gets none');
   assert.equal(placeBar(narrow, size, bounds, 'block').side, 'above', 'a block’s own toolbar is unchanged');
   const inside = placeBar({ ...narrow, y: 700, h: 90 }, size, bounds, 'format');
@@ -429,4 +444,133 @@ test('the canvas’s own security headers are unchanged: the sandbox, the script
   assert.match(src, /const CSP_EDIT = `default-src 'none'; script-src 'self'; \$\{BASE\}; sandbox allow-scripts`;/);
   assert.match(src, /const BASE = "style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";/);
   assert.match(read('js/website/editor.js'), /sandbox="allow-scripts"/);
+});
+
+// ---------------------------------------------------------------- review fixes: what the editor takes, and nothing split in two
+
+const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+const allText = (value) => value.flatMap((n) => (n.runs ? n.runs : n.items.flat())).map((r) => r.t).join('');
+
+test('words are taken only for the field the frame said it is typing in (S-L1)', () => {
+  const ed = read('js/website/editor.js');
+  const on = { id: 'tttttt', field: 'body' };
+  assert.equal(isTypingIn(on, { id: 'tttttt', field: 'body' }), true);
+  for (const c of [{ id: 'hhhhh1', field: 'text' }, { id: 'tttttt', field: 'other' }, { id: 'tttt02', field: 'body' }, null, undefined]) assert.equal(isTypingIn(on, c), false, JSON.stringify(c));
+  assert.equal(isTypingIn(null, { id: 'tttttt', field: 'body' }), false, 'nobody is typing: no words are taken');
+  // Wiring: set when the frame says it started (or moved), cleared only when it says it stopped, checked first in onFrameText.
+  const start = ed.slice(ed.indexOf('function onFrameEdit'), ed.indexOf('function onFrameText'));
+  assert.match(start, /if \(!c\.on\) \{\n      S\.typingIn = null;/, 'cleared when the frame says it stopped');
+  assert.match(start, /S\.typingIn = \{ id: c\.id, field: c\.field \};/, 'set from what the frame reports it is typing in');
+  assert.ok(start.indexOf('S.typingIn = null') < start.indexOf('if (!S.editing) return;'), 'cleared even when the editor had already stopped (Done sends the last words, then this)');
+  const text = ed.slice(ed.indexOf('function onFrameText'), ed.indexOf('// The formatting bar mirrors'));
+  assert.match(text, /^function onFrameText\(c\) \{\n    if \(!isTypingIn\(S\.typingIn, c\)\) return;/, 'the very first thing it does');
+  const end = ed.slice(ed.indexOf('function endEditing'), ed.indexOf('const finishedWords'));
+  assert.ok(!/typingIn/.test(end), 'finishing does not clear it: the frame’s last words still arrive after Done');
+});
+
+test('a length cut never leaves half a character (S-L2)', () => {
+  const d = doc();
+  const ok = (s, field = 'body', id = 'tttttt') => cleanTextMessage({ ...msg(), id, field, lines: [{ k: 'p', s, m: [] }] }, lookup(d));
+  // 20,000 is the most one line can carry: an emoji across that boundary is left out whole, not cut into a lone half.
+  const edge = ok(`${'x'.repeat(19999)}😀`);
+  assert.ok(!lone.test(allText(edge.value)), 'no lone surrogate at the line limit');
+  assert.equal(allText(edge.value), 'x'.repeat(19999));
+  const fits = ok(`${'x'.repeat(19998)}😀`);
+  assert.equal(allText(fits.value), `${'x'.repeat(19998)}😀`, 'an emoji that fits stays');
+  // The run limit, in the shared cleaner (the server runs it too).
+  const run = cleanRich([{ k: 'p', runs: [{ t: `${'y'.repeat(LIMITS.runText - 1)}😀` }] }]);
+  assert.ok(!lone.test(run[0].runs[0].t));
+  assert.equal(run[0].runs[0].t.length, LIMITS.runText - 1);
+  assert.equal(cleanText(`${'h'.repeat(119)}😀`, 120), 'h'.repeat(119), 'a heading cut at its limit');
+  assert.equal(cleanText(`${'h'.repeat(118)}😀`, 120), `${'h'.repeat(118)}😀`);
+  const head = ok(`${'h'.repeat(119)}😀`, 'text', 'hhhhh1');
+  assert.ok(!lone.test(head.value));
+});
+
+test('a long paragraph typed in place is several runs, so nothing is cut on the next redraw (S-I1)', () => {
+  const d = doc();
+  const words = Array.from({ length: 700 }, (_, i) => `word${i}`).join(' '); // about 4,700 characters
+  const r = cleanTextMessage({ ...msg(), lines: [{ k: 'p', s: words, m: [] }] }, lookup(d));
+  const runs = r.value[0].runs;
+  assert.ok(runs.length >= 3 && runs.every((x) => x.t.length <= LIMITS.runText), 'split at the run limit');
+  assert.equal(allText(r.value), words, 'every character is still there');
+  // Through the same path a real edit takes, and a save's own cleaning: still every character.
+  const set = ops.setProp(d, 'tttttt', 'body', r.value).doc;
+  assert.equal(allText(cleanDoc(set).doc.sections[0].blocks[1].props.body), words);
+  // Marks still land on the right characters across a split, and an emoji on the boundary stays whole.
+  const marked = runsFrom(`${'a'.repeat(1999)}😀${'b'.repeat(10)}`, [[0, 5, 1]]);
+  assert.equal(marked.map((x) => x.t).join(''), `${'a'.repeat(1999)}😀${'b'.repeat(10)}`);
+  assert.ok(marked.every((x) => x.t.length <= LIMITS.runText && !lone.test(x.t)));
+  assert.deepEqual([marked[0].b, marked[0].t.length], [true, 5]);
+  assert.equal(marked.some((x, i) => i > 0 && x.b), false);
+  assert.equal(runsFrom('short', []).length, 1, 'a short paragraph is one run');
+});
+
+test('the review fixes in the markup and styles: toolbar routes, the link box, the refused line, the plus pill (M1 to M4, L1, L2, art 4 to 9)', () => {
+  const css = read('css/app.css');
+  const shell = read('js/website/shell.js');
+  const ed = read('js/website/editor.js');
+  // M1: a block's toolbar has Move up and Move down, and the hint names them.
+  const bar = blockBar(false).toString();
+  assert.match(bar, /data-act="up"[^>]*aria-label="Move this block up"/);
+  assert.match(bar, /data-act="down"[^>]*aria-label="Move this block down"/);
+  assert.match(bar, /use the Move up and Move down buttons, or press Alt/);
+  assert.match(ed, /use the Move up and Move down buttons, or press Alt and the up or down arrow/);
+  // M3: a visible label, an error that names the fix, aria-invalid set and cleared.
+  const link = linkBar('').toString();
+  assert.match(link, /<span class="se-linkl">Web address<\/span>/);
+  assert.ok(!/sr-only">Web address/.test(link));
+  assert.match(link, /That link won’t work\. Use a page on this site, like \/kids, or a full web address starting with https:\/\/\. Email and phone links work too\./);
+  assert.match(LINK_ERR, /^That link won’t work\. Use a page on this site, like \/kids/);
+  assert.match(ed, /input\?\.setAttribute\('aria-invalid', 'true'\)/);
+  assert.match(ed, /e\.target\.removeAttribute\('aria-invalid'\)/);
+  assert.match(css, /\.se-linkf input\[aria-invalid="true"\] \{ border-color: var\(--bad\); \}/);
+  // M4: F6 is announced and listed.
+  assert.match(ed, /F6 reaches the formatting buttons\. Escape finishes\./);
+  assert.match(shortcutsBody().toString(), /F6 \(while typing\)/);
+  // M2, art 3: a refused line keeps a fixed strong red and the white halo; art 4: end caps, none on a refused line.
+  assert.match(css, /\.se-dropline\.no \{ background: repeating-linear-gradient\(90deg, #b3342a 0 8px, transparent 8px 14px\); box-shadow: 0 0 0 2px color-mix\(in srgb, #fff 75%, transparent\); \}/);
+  assert.match(css, /\.se-dropline::before, \.se-dropline::after \{[^}]*top: -3\.5px;[^}]*width: 10px;[^}]*height: 10px;[^}]*background: inherit; box-shadow: inherit;/);
+  assert.match(css, /\.se-dropline\.no::before, \.se-dropline\.no::after \{ display: none; \}/);
+  // L1, L2.
+  assert.match(css, /@media \(pointer: coarse\), \(max-width: 1099px\) \{\n  \.se-plusw\[data-kind="block"\] \.se-plus \{ width: 44px;/);
+  assert.match(css, /\.se-fb\[aria-pressed="true"\] \{[^}]*box-shadow: inset 0 0 0 2px var\(--accent-text\);/);
+  // Art 5: Done keeps its word on a bar stood on end. Art 9: the section "+" is a pill with words, the block's is not.
+  assert.ok(!/\.se-fbar\.vert \.se-fb:not\(\.sq\) span \{ position: absolute/.test(css), 'the Done word is no longer hidden');
+  assert.match(css, /\.se-fbar\.vert \.se-fb:not\(\.sq\) \{ flex-direction: column;[^}]*font-size: 0\.6875rem;/);
+  assert.match(ed, /<span class="se-plus-w">Add section<\/span>/);
+  assert.match(css, /\.se-plusw\[data-kind="section"\] \.se-plus-w \{ display: inline; \}/);
+  assert.match(css, /\.se-plus-w \{ display: none;/);
+  // L3: nothing says a thing twice (a toast is a live region too).
+  assert.ok(!/toast\('Select the words/.test(ed) && !/toast\(t\.why/.test(ed) && !/toast\('A link that isn’t allowed/.test(ed));
+  // L5 and L6, art 11 and 8.
+  assert.match(ed, /autoScroll\(py, fr\.height, 72, reducedMotion\(\) \? 8 : 24\)/);
+  assert.match(ed, /sy - ghost\.offsetHeight - 14, b\.b - ghost\.offsetHeight - 8/);
+  assert.match(ed, /This \$\{c\.kind === 'section' \? 'section' : 'column'\} is full \(\$\{LIMITS\.blocksPerSection\} blocks\)\./);
+  // The frame's own style: no name pill on what is being carried, and a selection tint that follows the words' colour.
+  const fcss = read('site/edit.css');
+  assert.match(fcss, /body\.editing \.is-dragging::before \{ display: none; \}/);
+  assert.match(fcss, /\[data-typing\]::selection[^{]*\{ background: color-mix\(in srgb, currentColor 30%, transparent\); \}/);
+  assert.ok(shell.includes("'F6 (while typing)'"));
+});
+
+test('the canvas script: the toolbar leaves the keyboard on the bar, the words are a text box while typing, the keyboard comes back to the block (H1 to H3, S-I2)', () => {
+  const edit = read('js/site/edit.js');
+  // H1: only Done, Esc, a closed link box and the keys inside the words take the keyboard back.
+  assert.match(edit, /function restore\(focus\) \{\n    if \(!editing\) return;\n    if \(focus\) editing\.el\.focus/);
+  assert.match(edit, /restore\(viaKey === true \|\| cmd === 'focus' \|\| cmd === 'link' \|\| cmd === 'unlink'\);/);
+  assert.ok(!/restore\(\);/.test(edit), 'no formatting button refocuses the page');
+  // H2: role, name and multiline while typing; gone after.
+  const start = edit.slice(edit.indexOf('function startEdit'), edit.indexOf('function endEdit'));
+  assert.match(start, /setAttribute\('role', 'textbox'\)/);
+  for (const name of ['Text, press Escape to finish', 'Button label', 'Heading text']) assert.ok(start.includes(`'${name}'`), name);
+  assert.match(start, /if \(isRich\) el\.setAttribute\('aria-multiline', 'true'\)/);
+  const end = edit.slice(edit.indexOf('function endEdit'), edit.indexOf('// Only plain typing'));
+  for (const a of ['role', 'aria-label', 'aria-multiline']) assert.ok(end.includes(`removeAttribute('${a}')`), a);
+  // H3: a redraw after typing puts the keyboard on the selected block (and the focus guard lets it stay).
+  const paint = edit.slice(edit.indexOf('function paint'), edit.indexOf('// ---------------------------------------------------------------- typing in place'));
+  assert.match(paint, /if \(editing\) endEdit\(false\);/, 'S-I2: a redraw in the middle of typing sends the words and “stopped typing” first');
+  assert.ok(!/endEdit\(true\)/.test(edit));
+  assert.match(paint, /el\.setAttribute\('tabindex', '-1'\);[\s\S]*el\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(edit, /if \(e\.target === keep\) return;/);
 });

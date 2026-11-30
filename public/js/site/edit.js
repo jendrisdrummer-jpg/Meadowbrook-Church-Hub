@@ -12,6 +12,8 @@
   var editor = window.parent;
   var rich = window.MBEditRich;
   var selected = null;
+  var refocus = false; // typing just finished with the keyboard in the page: put it on the selected block when it is drawn again
+  var keep = null; // the block that was given the keyboard on purpose (the focus guard below lets it be)
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // A sandboxed frame has no origin of its own to compare with (location.origin is "null"), so the editor's origin is
@@ -73,11 +75,22 @@
     }
   }
   function paint(markup) {
-    if (editing) endEdit(true);
+    keep = null;
+    if (editing) endEdit(false); // the last words and "stopped typing" go to the editor first, so it isn't left thinking someone is typing
     var y = window.scrollY;
     main.innerHTML = markup;
     mark(false);
     window.scrollTo(0, y);
+    // After finishing typing, the keyboard goes back to the block that was typed in (not to the page body, where Delete would remove it).
+    if (refocus) {
+      refocus = false;
+      var el = selected ? find(selected) : null;
+      if (el && document.hasFocus()) {
+        el.setAttribute('tabindex', '-1');
+        keep = el;
+        el.focus({ preventScroll: true });
+      }
+    }
     queue();
   }
 
@@ -149,9 +162,11 @@
     var s = window.getSelection();
     if (s && s.rangeCount && inside(s.anchorNode)) lastRange = s.getRangeAt(0).cloneRange();
   }
-  function restore() {
+  // `focus`: take the keyboard back into the words. A formatting-bar button leaves it where it is (on the bar), so a keyboard
+  // user can press Bold, then Italic; only Done, Esc and a closed link box go back to the text.
+  function restore(focus) {
     if (!editing) return;
-    editing.el.focus({ preventScroll: true });
+    if (focus) editing.el.focus({ preventScroll: true });
     var s = window.getSelection();
     if (lastRange && editing.el.contains(lastRange.commonAncestorContainer)) { s.removeAllRanges(); s.addRange(lastRange); }
   }
@@ -161,10 +176,16 @@
     var el = fieldOf(id, field);
     if (!el || !rich) return;
     if (editing) endEdit(false);
+    refocus = false;
+    keep = null;
     var isRich = field === 'body';
     el.setAttribute('contenteditable', isRich ? 'true' : 'plaintext-only');
     if (!isRich && el.contentEditable !== 'plaintext-only') el.contentEditable = 'true'; // an older browser
     el.setAttribute('data-typing', '');
+    // While typing, the words are a text box to a screen reader (a heading or a link keeps its own role the rest of the time).
+    el.setAttribute('role', 'textbox');
+    el.setAttribute('aria-label', field === 'body' ? 'Text, press Escape to finish' : field === 'label' ? 'Button label' : 'Heading text');
+    if (isRich) el.setAttribute('aria-multiline', 'true');
     editing = { el: el, id: id, field: field, rich: isRich };
     lastSent = JSON.stringify(lines());
     lastFmt = '';
@@ -188,9 +209,14 @@
     window.clearTimeout(timer);
     timer = 0;
     var e = editing;
+    var hadFocus = !silent && document.hasFocus() && e.el.contains(document.activeElement); // read before the field stops being editable
     editing = null;
     e.el.removeAttribute('contenteditable');
     e.el.removeAttribute('data-typing');
+    e.el.removeAttribute('role');
+    e.el.removeAttribute('aria-label');
+    e.el.removeAttribute('aria-multiline');
+    if (hadFocus) refocus = true;
     var s = window.getSelection();
     if (s) s.removeAllRanges();
     if (!silent) post({ type: 'edit', on: false, id: e.id, field: e.field });
@@ -225,7 +251,7 @@
   // A command from the editor's formatting bar (or Ctrl+B / Ctrl+I here). The editor has already checked a link's address.
   function format(cmd, href, viaKey) {
     if (!editing) return;
-    restore();
+    restore(viaKey === true || cmd === 'focus' || cmd === 'link' || cmd === 'unlink');
     try { document.execCommand('styleWithCSS', false, false); } catch (err) { /* fine */ }
     if (cmd === 'focus') { queueFmt(); return; }
     if (!editing.rich) return;
@@ -305,7 +331,7 @@
   }, { passive: true });
   document.documentElement.addEventListener('pointerleave', function () { document.body.classList.remove('ptr'); ptrAt = null; post({ type: 'ptr', x: null, y: null }); });
   // Nothing inside the page takes the keyboard but the field being typed in: Tab belongs to the editor.
-  main.addEventListener('focusin', function (e) { if (editing && editing.el.contains(e.target)) return; if (e.target.blur) e.target.blur(); });
+  main.addEventListener('focusin', function (e) { if (editing && editing.el.contains(e.target)) return; if (e.target === keep) return; if (e.target.blur) e.target.blur(); });
 
   window.addEventListener('keydown', function (e) {
     var mod = e.ctrlKey || e.metaKey;

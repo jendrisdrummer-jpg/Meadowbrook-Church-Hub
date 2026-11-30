@@ -703,9 +703,13 @@ async function main() {
               await page.mouse.move(col1.x + col1.width / 2, col1.y + col1.height / 2, { steps: 8 });
               await page.waitForTimeout(300);
               if (!/Columns can’t go inside columns/.test((await page.textContent('[data-ghost]')) || '')) problems.push(`R5: a refused drop does not say why (“${(await page.textContent('[data-ghost]')) || ''}”)`);
+              // The refused line keeps its white halo and a strong dashed red (it must show on any section colour, in either theme).
+              const refusedLine = await page.locator('[data-dropline]').evaluate((el) => { const c = getComputedStyle(el); return { halo: c.boxShadow, bg: c.backgroundImage }; });
+              if (refusedLine.halo === 'none' || !/179, 52, 42/.test(refusedLine.bg)) problems.push(`R5: the refused drop line lost its halo or its red (${refusedLine.halo} / ${refusedLine.bg.slice(0, 60)})`);
               await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-refused-drop.png') });
               await page.mouse.up();
               await page.waitForTimeout(500);
+              if (await page.locator('.toast', { hasText: 'Columns can’t go' }).count()) problems.push('R5: a refused drop also put up a pop-up message (it is said once, aloud)');
               if (!/Columns can’t go inside columns/.test(await live())) problems.push(`R5: the refused drop was announced as “${await live()}”`);
               if ((await draftJson()) !== colBeforeDrop) problems.push('R5: a refused drop changed the page');
               // 4. "+" between blocks opens the Blocks drawer aimed at that gap; "+" between sections opens the gallery there.
@@ -768,6 +772,30 @@ async function main() {
               if ((await page.getAttribute('[data-act=fmt-bold]', 'aria-pressed')) !== 'true') problems.push('R5: Bold does not show as on over a bold word');
               if (!/Bold on/.test(await live())) problems.push(`R5: making a word bold said “${await live()}”`);
               await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-typing.png') });
+              // While typing, the words are a text box with a name; a screen reader is told how to finish.
+              const tAttr = await fr.locator('[data-typing]').evaluate((el) => [el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-multiline')]);
+              if (tAttr.join('|') !== 'textbox|Text, press Escape to finish|true') problems.push(`R5: the words being typed are not a named text box (${tAttr.join('|')})`);
+              // The keyboard can use the formatting bar and keep it: F6 reaches it, Bold then Italic leave the keyboard there, Esc goes back to the words.
+              const onBar = () => page.evaluate(() => Boolean(document.activeElement?.closest?.('[data-fbar=format]')));
+              await page.keyboard.press('Home');
+              for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+              await page.keyboard.press('F6');
+              await page.waitForTimeout(250);
+              if (!(await onBar())) problems.push('R5: F6 while typing did not reach the formatting bar');
+              const boldWas = await page.getAttribute('[data-act=fmt-bold]', 'aria-pressed');
+              await page.keyboard.press('Enter');
+              await page.waitForTimeout(350);
+              if (!(await onBar())) problems.push('R5: pressing Bold with the keyboard took the keyboard off the formatting bar');
+              if ((await page.getAttribute('[data-act=fmt-bold]', 'aria-pressed')) === boldWas) problems.push('R5: Bold from the keyboard did not change the words');
+              await page.keyboard.press('Tab');
+              await page.keyboard.press('Enter');
+              await page.waitForTimeout(350);
+              if (!(await onBar())) problems.push('R5: pressing Italic with the keyboard took the keyboard off the formatting bar');
+              if ((await page.getAttribute('[data-act=fmt-italic]', 'aria-pressed')) !== 'true') problems.push('R5: Italic from the keyboard did not apply');
+              await page.keyboard.press('Escape');
+              await page.waitForTimeout(250);
+              if (!(await page.evaluate(() => document.activeElement === document.querySelector('[data-frame]')))) problems.push('R5: Esc on the formatting bar did not go back to the words');
+              if (!(await fr.locator('[data-typing]').count())) problems.push('R5: Esc on the formatting bar finished typing');
               // Pasting HTML gives plain words.
               await page.keyboard.press('End');
               await fr.locator('[data-typing]').evaluate((el) => {
@@ -797,7 +825,11 @@ async function main() {
               await page.keyboard.press('Escape');
               await page.waitForTimeout(500);
               if (await fr.locator('[data-typing]').count()) problems.push('R5: Esc did not finish typing');
-              if (!/Finished typing/.test(await live())) problems.push(`R5: finishing typing said “${await live()}”`);
+              if (!/Finished typing\. .+ is selected\./.test(await live())) problems.push(`R5: finishing typing said “${await live()}”`);
+              // After Esc the keyboard is on the block that was typed in, not on the page body; the text-box role is gone.
+              const afterEsc = await fr.locator('body').evaluate(() => { const a = document.activeElement; return { tag: a ? a.tagName : '', sel: Boolean(a && a.classList.contains('is-selected')), role: Boolean(document.querySelector('[role=textbox]')) }; });
+              if (afterEsc.tag === 'BODY' || !afterEsc.sel) problems.push(`R5: after Esc the keyboard is on ${afterEsc.tag}, not the selected block`);
+              if (afterEsc.role) problems.push('R5: the text-box role stayed after typing finished');
               await saved();
               const st = await page.evaluate(async (id) => (await (await fetch(`/api/site/pages/${id}`)).json()).draft.sections[0].blocks.find((b) => b.type === 'text').props.body, pageId);
               const runs = st[0].runs;
@@ -814,6 +846,8 @@ async function main() {
               await page.keyboard.press('F2');
               await page.waitForTimeout(300);
               if (!(await fr.locator('[data-typing]').count())) problems.push('R5: F2 did not start typing in place');
+              const hAttr = await fr.locator('[data-typing]').evaluate((el) => [el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-multiline')]);
+              if (hAttr.join('|') !== 'textbox|Heading text|null') problems.push(`R5: a heading being typed in is not a named text box (${hAttr.join('|')})`);
               const blocksBefore = await fr.locator('.b').count();
               await page.keyboard.press('End');
               await page.keyboard.press('Backspace');
