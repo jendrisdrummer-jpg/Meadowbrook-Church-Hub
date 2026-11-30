@@ -29,9 +29,28 @@
     for (var i = 0; i < all.length; i++) if (all[i].dataset.sid === id || all[i].dataset.bid === id) return all[i];
     return null;
   }
+  // Where the selected item is, in this frame's own pixels, for the editor's floating toolbars. Numbers only (no text,
+  // no markup), sent at most once a frame, on a scroll, a resize, a repaint or a change of selection.
+  var queued = false;
+  function report() {
+    queued = false;
+    var el = selected ? find(selected) : null;
+    var items = [];
+    if (el) {
+      var r = el.getBoundingClientRect();
+      items.push({ id: selected, x: r.left, y: r.top, w: r.width, h: r.height });
+    }
+    post({ type: 'rects', view: { w: window.innerWidth, h: window.innerHeight }, items: items });
+  }
+  function queue() { if (!queued) { queued = true; window.requestAnimationFrame(report); } }
+  window.addEventListener('scroll', queue, { passive: true });
+  window.addEventListener('resize', queue);
+  if (window.ResizeObserver) new ResizeObserver(queue).observe(main);
+
   function mark(reveal) {
     var old = main.querySelectorAll('.is-selected');
     for (var i = 0; i < old.length; i++) old[i].classList.remove('is-selected');
+    queue();
     if (!selected) return;
     var el = find(selected);
     if (!el) return;
@@ -39,7 +58,7 @@
     if (reveal) {
       var r = el.getBoundingClientRect();
       // Scroll this frame only (scrollIntoView would also scroll the editor's own boxes around the frame).
-      var by = r.top < 0 ? r.top - 24 : r.bottom > window.innerHeight ? Math.min(r.bottom - window.innerHeight + 24, r.top - 24) : 0;
+      var by = r.top < 0 ? r.top - 64 : r.bottom > window.innerHeight ? Math.min(r.bottom - window.innerHeight + 24, r.top - 64) : 0;
       if (by) window.scrollBy({ top: by, left: 0, behavior: reduced ? 'auto' : 'smooth' });
     }
   }
@@ -48,6 +67,7 @@
     main.innerHTML = markup;
     mark(false);
     window.scrollTo(0, y);
+    queue();
   }
 
   window.addEventListener('message', function (e) {
@@ -70,6 +90,9 @@
     var section = e.target.closest('[data-sid]');
     post({ type: 'select', id: block ? block.dataset.bid : section ? section.dataset.sid : null });
   });
+  // Hover outlines show only while the pointer is in the frame.
+  document.addEventListener('pointerover', function () { document.body.classList.add('ptr'); });
+  document.documentElement.addEventListener('pointerleave', function () { document.body.classList.remove('ptr'); });
   // Nothing inside the page takes the keyboard: Tab belongs to the editor.
   main.addEventListener('focusin', function (e) { if (e.target.blur) e.target.blur(); });
 

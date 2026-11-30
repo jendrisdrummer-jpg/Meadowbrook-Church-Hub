@@ -3,6 +3,7 @@
 // Pure: a document in, HTML out, every string escaped by the shared `html` tag. Only values that passed the
 // validator in registry.js are expected, but links and enums are checked again here (belt and braces).
 import { html, raw, esc } from '../escape.js';
+import { iconSvg } from './icons.js';
 import { SCHEMES, SECTION_VARIANTS, SPACES, WIDTHS, COLUMN_RATIOS, BLOCKS, sectionName, cleanLink, isExternal } from './registry.js';
 
 const pick = (v, list, fallback) => (list.includes(v) ? v : fallback);
@@ -82,6 +83,16 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
       }
       case 'divider': {
         return html`<div class="${cls(`look-${pick(st.look, ['line', 'space'], 'line')}`, `sz-${pick(st.size, ['s', 'm', 'l'], 'm')}`)}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}${raw(st.look === 'space' ? ' aria-hidden="true"' : '')}>${st.look === 'space' ? '' : raw('<hr>')}</div>`;
+      }
+      case 'spacer': {
+        // Empty on purpose: only space. Hidden from screen readers (there is nothing to read).
+        return html`<div class="${cls(`sz-${pick(st.size, ['s', 'm', 'l'], 'm')}`)}" aria-hidden="true"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}></div>`;
+      }
+      case 'icon': {
+        // The symbol comes from the fixed list in icons.js (never from the document); an unknown name draws nothing.
+        const svg = iconSvg(p.name);
+        if (!svg) return '';
+        return html`<div class="${cls(`sz-${pick(st.size, ['s', 'm', 'l'], 'm')}`)}"${attrs(b.id, 'bid', BLOCKS[b.type]?.label)}>${raw(svg)}${p.caption ? html`<p class="icon-cap"${field('caption')}>${p.caption}</p>` : ''}</div>`;
       }
       case 'columns': {
         const ratio = pick(p.ratio, Object.keys(COLUMN_RATIOS), '1-1');

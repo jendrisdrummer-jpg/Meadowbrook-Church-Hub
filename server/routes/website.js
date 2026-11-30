@@ -267,6 +267,16 @@ export default function websiteRoutes(db) {
     const p = pageId(req);
     const b = req.body || {};
     const next = { title: p.title, slug: p.slug, campus_id: p.campus_id, nav: parse(p.nav, {}), seo: parse(p.seo, {}) };
+    // The Page settings drawer says what it started from. If someone changed those three since, nothing is overwritten
+    // (409 with the current values). Callers that send no `from` (the Pages screen) behave as before.
+    const from = b.from;
+    if (from !== undefined) {
+      if (!from || typeof from !== 'object' || Array.isArray(from) || ['title', 'slug', 'nav_label'].some((k) => typeof from[k] !== 'string')) throw bad('Please send the title, address and menu name the page started with.');
+      const curr = { title: p.title, slug: p.slug, nav_label: String(next.nav.label || '') };
+      if (from.title !== curr.title || from.slug !== curr.slug || from.nav_label !== curr.nav_label) {
+        return res.status(409).json({ error: 'Someone else changed this page’s settings just now. We’ve loaded their version; please check it and save again.', current: curr });
+      }
+    }
     if (b.title !== undefined) {
       next.title = cleanText(b.title, LIMITS.title);
       if (!next.title) throw bad('A page needs a title.');
@@ -280,8 +290,15 @@ export default function websiteRoutes(db) {
     if (b.campus_id !== undefined) next.campus_id = campusOrNull(b.campus_id)?.id ?? null;
     if (b.nav !== undefined) next.nav = cleanNav(b.nav, next.nav);
     if (b.seo !== undefined) next.seo = cleanSeo(b.seo, next.seo);
-    db.prepare('UPDATE site_pages SET title = ?, slug = ?, campus_id = ?, nav = ?, seo = ? WHERE id = ?')
-      .run(next.title, next.slug, next.campus_id, JSON.stringify(next.nav), JSON.stringify(next.seo), p.id);
+    // One conditional UPDATE: with `from`, it only happens if the row still holds what the person started from.
+    const done = from === undefined
+      ? db.prepare('UPDATE site_pages SET title = ?, slug = ?, campus_id = ?, nav = ?, seo = ? WHERE id = ?').run(next.title, next.slug, next.campus_id, JSON.stringify(next.nav), JSON.stringify(next.seo), p.id)
+      : db.prepare("UPDATE site_pages SET title = ?, slug = ?, campus_id = ?, nav = ?, seo = ? WHERE id = ? AND title = ? AND slug = ? AND COALESCE(json_extract(nav, '$.label'), '') = ?")
+        .run(next.title, next.slug, next.campus_id, JSON.stringify(next.nav), JSON.stringify(next.seo), p.id, from.title, from.slug, from.nav_label);
+    if (!done.changes) {
+      const now = db.prepare('SELECT title, slug, nav FROM site_pages WHERE id = ?').get(p.id);
+      return res.status(409).json({ error: 'Someone else changed this page’s settings just now. We’ve loaded their version; please check it and save again.', current: { title: now.title, slug: now.slug, nav_label: String(parse(now.nav, {}).label || '') } });
+    }
     // One line for the whole change: what each changed field was and became.
     const was = { title: p.title, slug: p.slug, campus_id: p.campus_id, nav: parse(p.nav, {}), seo: parse(p.seo, {}) };
     const changed = {};

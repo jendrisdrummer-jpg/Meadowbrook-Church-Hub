@@ -2,7 +2,8 @@
 // it holds) and FIELDS (what to call it), so a new block type needs no new panel code. Pure drawing: these
 // return html`` and never touch the page; editor.js wires the clicks and typing.
 import { html, icon, options, raw } from '../lib.js';
-import { BLOCKS, FIELDS, SECTION_FIELDS, SECTION_VARIANTS, SECTION_TEMPLATES, SECTION_CATEGORIES, LIMITS, has, sectionName, firstHeadingId } from '../site/registry.js';
+import { iconSvg, ICON_CHOICES } from '../site/icons.js';
+import { BLOCKS, FIELDS, SECTION_FIELDS, SECTION_VARIANTS, LIMITS, has, sectionName, firstHeadingId } from '../site/registry.js';
 import { richToText } from '../site/richtext.js';
 import { locate, describe } from '../site/ops.js';
 
@@ -66,6 +67,24 @@ function addBlockRow(containerId, col, canAdd) {
     <button type="button" class="btn small" data-act="add-block" data-container="${containerId}" ${col != null ? raw(`data-col="${col}"`) : ''} ${canAdd ? '' : 'disabled'}>${icon('plus')} Add</button></div></div>`;
 }
 
+// ---------------------------------------------------------------- the small Style pop-up (from the floating toolbar)
+// Only the look: a section's layout, colours, spacing and jump-to name (its width is in the gutter), or a block's own
+// style choices. Words and links stay in the panel. The same fields and names as the panel, so there is one vocabulary.
+export function stylePop(doc, id) {
+  const at = locate(doc, id);
+  if (!at) return html``;
+  if (at.kind === 'section') {
+    const s = at.section;
+    return html`<div class="se-pop-in se-style" role="group" aria-label="Style this section"><p class="se-h">Style this section</p>
+      ${['variant', 'scheme', 'space'].map((k) => field({ kind: { k: 'enum', values: Object.keys(SECTION_FIELDS[k].values) }, label: SECTION_FIELDS[k].label, values: SECTION_FIELDS[k].values, value: s[k], f: `sec:${k}` }))}
+      ${field({ kind: { k: 'text', max: 40 }, label: SECTION_FIELDS.anchor.label, hint: SECTION_FIELDS.anchor.hint, value: s.anchor, f: 'sec:anchor' })}</div>`;
+  }
+  const b = at.block;
+  const styles = Object.entries(BLOCKS[b.type].styles);
+  return html`<div class="se-pop-in se-style" role="group" aria-label="Style this block"><p class="se-h">Style this ${BLOCKS[b.type].label.toLowerCase()}</p>
+    ${styles.map(([name, kind]) => field({ kind: { k: 'enum', values: kind.values }, label: meta(b.type, name).label, values: meta(b.type, name).values, value: b.style[name] ?? kind.values[0], f: `style:${name}` }))}</div>`;
+}
+
 // ---------------------------------------------------------------- the panel on the right
 
 export function pagePanel(page, doc) {
@@ -78,6 +97,10 @@ export function pagePanel(page, doc) {
   </div>`;
 }
 
+// The Icon block's symbols: a grid of 44 px buttons (not a list of words), the chosen one pressed.
+export const iconPicker = (current) => html`<fieldset class="field se-iconpick"><legend>${meta('icon', 'name').label}</legend>
+  <div class="se-icons">${Object.entries(ICON_CHOICES).map(([n, label]) => html`<button type="button" class="se-ico" data-act="pick-icon" data-value="${n}" data-f="pick:${n}" aria-pressed="${String(current === n)}" aria-label="${label}" title="${label}">${raw(iconSvg(n))}</button>`)}</div></fieldset>`;
+
 export function sectionPanel(doc, id) {
   const at = locate(doc, id);
   const s = at.section;
@@ -86,12 +109,7 @@ export function sectionPanel(doc, id) {
   return html`<div class="stack">
     <h2 class="se-h">${sectionName(s, n)}</h2>
     <p class="muted small" style="margin:0">Section ${n + 1} of ${doc.sections.length}</p>
-    ${actionBar('section', { up: n > 0, down: n < doc.sections.length - 1, section: true })}
-    <fieldset class="se-group"><legend>Look</legend>
-      ${['variant', 'scheme', 'space', 'width'].map((k) => field({ kind: { k: 'enum', values: Object.keys(SECTION_FIELDS[k].values) }, label: SECTION_FIELDS[k].label, values: SECTION_FIELDS[k].values, value: s[k], f: `sec:${k}` }))}
-      ${field({ kind: { k: 'text', max: 40 }, label: SECTION_FIELDS.anchor.label, hint: SECTION_FIELDS.anchor.hint, value: s.anchor, f: 'sec:anchor' })}
-      <p class="muted small" style="margin:0">${SECTION_VARIANTS[s.variant]?.hint || ''}</p>
-    </fieldset>
+    <p class="muted small" style="margin:0">Layout, colours and spacing are on the section’s toolbar (Style), and its width and order on the right edge. Add, move or remove it from the toolbar too.</p>
     <fieldset class="se-group"><legend>In this section</legend>
       ${s.blocks.length ? html`<ul class="se-tree">${blocks(s.blocks)}</ul>` : html`<p class="muted small" style="margin:0">This section is empty. Add a block, or remove the section.</p>`}
       ${addBlockRow(s.id, null, s.blocks.length < LIMITS.blocksPerSection)}
@@ -113,7 +131,7 @@ export function blockPanel(doc, id, pages) {
     <p class="muted small" style="margin:0">${where}. ${def.hint}</p>
     ${actionBar('block', { up: at.index > 0, down: at.index < at.list.length - 1, section: false })}
     <div class="se-group">
-      ${props.map(([name, kind]) => field({ kind, label: meta(b.type, name).label, hint: meta(b.type, name).hint, values: meta(b.type, name).values, value: b.props[name], f: `prop:${name}`, pages }))}
+      ${props.map(([name, kind]) => (b.type === 'icon' && name === 'name' ? iconPicker(b.props.name) : field({ kind, label: meta(b.type, name).label, hint: meta(b.type, name).hint, values: meta(b.type, name).values, value: b.props[name], f: `prop:${name}`, pages })))}
       ${b.type === 'image' ? html`<p class="muted small" style="margin:0">Choosing a picture comes in a later step. For now this shows a box where it will go.</p>` : ''}
       ${styles.map(([name, kind]) => field({ kind: { k: 'enum', values: kind.values }, label: meta(b.type, name).label, values: meta(b.type, name).values, value: b.style[name] ?? kind.values[0], f: `style:${name}` }))}
     </div>
@@ -125,24 +143,3 @@ export function blockPanel(doc, id, pages) {
     <p class="sr-only" data-name>${describe(doc, id)}</p>
   </div>`;
 }
-
-// Small grey sketches of each layout (lines and boxes), so the picker shows shapes, not just words.
-const S = (inner) => raw(`<svg class="se-sketch" viewBox="0 0 120 72" width="120" height="72" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">${inner}</svg>`);
-const line = (x1, x2, y, w = 2.5) => `<path d="M${x1} ${y}H${x2}" stroke-width="${w}"/>`;
-const SKETCH = {
-  welcome: S(`<rect x="3" y="3" width="114" height="66" rx="5" fill="currentColor" fill-opacity=".14" stroke-width="1.5"/>${line(14, 78, 22, 5)}${line(14, 62, 34)}${line(14, 54, 41)}<rect x="14" y="51" width="28" height="10" rx="5" stroke-width="2"/>`),
-  'heading-text': S(`${line(12, 58, 16, 5)}${line(12, 108, 31)}${line(12, 100, 40)}${line(12, 104, 49)}${line(12, 76, 58)}`),
-  'text-picture': S(`${line(10, 50, 18, 5)}${line(10, 54, 31)}${line(10, 48, 39)}${line(10, 52, 47)}<rect x="66" y="10" width="46" height="52" rx="4" stroke-width="2"/><path d="m70 54 14-16 10 10 6-6 8 12" stroke-width="2"/>`),
-  'three-columns': S([8, 47, 86].map((x) => `${line(x, x + 24, 18, 4)}${line(x, x + 26, 32)}${line(x, x + 22, 40)}${line(x, x + 24, 48)}`).join('')),
-  invitation: S(`<rect x="3" y="8" width="114" height="56" rx="5" fill="currentColor" fill-opacity=".14" stroke-width="1.5"/>${line(32, 88, 24, 5)}${line(24, 96, 35)}<rect x="46" y="44" width="28" height="10" rx="5" stroke-width="2"/>`),
-  // A dark band with light lines, so it looks different from the Invitation band beside it.
-  'next-step': S(`<rect x="3" y="8" width="114" height="56" rx="5" fill="currentColor" fill-opacity=".85" stroke-width="1.5"/><g style="stroke:var(--panel)">${line(36, 84, 26, 5)}${line(28, 92, 37)}<rect x="46" y="45" width="28" height="9" rx="4.5" stroke-width="2"/></g>`),
-  blank: S('<rect x="6" y="8" width="108" height="56" rx="5" stroke-width="2" stroke-dasharray="5 5"/>'),
-};
-
-// The picker for "Add a section": grouped, each with a sketch, a name and a sentence.
-export const sectionChoices = () => html`<div class="se-tplgroups">${SECTION_CATEGORIES.map((cat) => {
-  const items = Object.entries(SECTION_TEMPLATES).filter(([, t]) => t.category === cat);
-  return items.length ? html`<section aria-labelledby="se-cat-${cat.replace(/\W/g, '')}"><h3 class="se-cat" id="se-cat-${cat.replace(/\W/g, '')}">${cat}</h3>
-    <div class="se-tpls">${items.map(([id, t]) => html`<button type="button" class="se-tpl" data-tpl="${id}">${SKETCH[id] || ''}<span class="se-tpl-t"><b>${t.label}</b><span class="muted small">${t.hint}</span></span></button>`)}</div></section>` : '';
-})}</div>`;

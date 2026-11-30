@@ -81,11 +81,13 @@ const limitsCheck = (doc, extraBlocks = 0, extraSections = 0) => {
 // ---------------------------------------------------------------- sections
 
 // A new section from a ready-made one, at `index` (0 to the number of sections).
-export function addSection(doc, index, templateId) {
+// opts.sample: the gallery's picture (the template's own sample words, with {church} filled in), never what is added to a page.
+export function addSection(doc, index, templateId, opts = {}) {
   if (!has(SECTION_TEMPLATES, templateId)) throw new OpError('Please choose one of the sections.');
   const t = SECTION_TEMPLATES[templateId];
   const next = clone(doc);
-  const section = clone(t.section);
+  const fill = (v) => (typeof v === 'string' ? v.replace(/\{church\}/g, () => opts.church || 'our church') : Array.isArray(v) ? v.map(fill) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v);
+  const section = opts.sample && t.sample ? fill(clone(t.sample)) : clone(t.section);
   section.blocks = section.blocks.map((b) => hydrate(b));
   limitsCheck(next, countBlocks(section.blocks), 1);
   Object.assign(section, { space: section.space || 'm', width: section.width || 'normal', anchor: section.anchor || '' });

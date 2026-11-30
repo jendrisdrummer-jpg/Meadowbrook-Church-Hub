@@ -6,13 +6,16 @@
 import { get, put, html, mount, icon, dialog, toast, toastAction, fail, $, $$ } from '../lib.js';
 import { setTitle, go, state } from '../app.js';
 import { renderPage } from '../site/render.js';
-import { cleanDoc, cleanLink } from '../site/registry.js';
+import { cleanDoc, cleanLink, BLOCKS, LIMITS, has } from '../site/registry.js';
 import { textToRich } from '../site/richtext.js';
 import * as ops from '../site/ops.js';
 import { createHistory } from './history.js';
 import { createSaver } from './saver.js';
-import { pagePanel, sectionPanel, blockPanel, pageOptions, sectionChoices } from './panel.js';
-import { SCREENS, layoutFor, closeTarget, forgetOrigin, barHtml, railHtml, screenPop, pagesDrawer, themeDrawer, pageRows, pageOutline, shortcutsBody, placePop } from './shell.js';
+import { pagePanel, sectionPanel, blockPanel, pageOptions, stylePop } from './panel.js';
+import { cleanRects, placeBar, placeGutter } from './rects.js';
+import { openGallery } from './gallery.js';
+import { openSettings } from './settings.js';
+import { SCREENS, layoutFor, closeTarget, forgetOrigin, barHtml, railHtml, screenPop, pagesDrawer, themeDrawer, blocksDrawer, blockTiles, sectionBar, blockBar, gutterBar, widthPop, pageRows, pageOutline, shortcutsBody, placePop } from './shell.js';
 
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 const session = (() => { try { return window.sessionStorage; } catch { return null; } })();
@@ -46,8 +49,9 @@ export default async function editor(el, pageId) {
   try { const w = session?.getItem('mb-site-screen'); if (w && Object.hasOwn(SCREENS, w)) want = w; } catch { /* fine */ }
   const S = {
     undoToast: null, doc: tidy(page.draft), selected: null, frameReady: false, announcedProblems: new Set(),
-    want, device: want, canDesktop: true, tab: 'page', drawer: null, pagesTab: 'pages', pageQuery: '',
-    panel: false, panelAuto: false, panelDismissed: null, screenOpen: false, pop: null,
+    want, device: want, canDesktop: true, tab: 'page', drawer: null, pagesTab: 'pages', pageQuery: '', blockQuery: '',
+    panel: false, screenOpen: false, pop: null,
+    rect: null, view: null, barKind: null, // where the selected item is on the canvas (reported by the frame), and which toolbars are drawn
   };
   const hist = createHistory();
   const previewPath = (p) => `/site-preview${p.slug === '' ? '/' : `/${p.slug}`}`;
@@ -61,7 +65,7 @@ export default async function editor(el, pageId) {
       <div class="se-work">
         <section class="se-stage" id="se-canvas" data-stage data-region="canvas" aria-label="${page.title} page, editing">
           <div class="se-frame-wrap" data-wrap><iframe class="se-frame" data-frame title="${page.title} page, editing" sandbox="allow-scripts"></iframe></div>
-          <div class="se-overlay" data-overlay></div>
+          <div class="se-overlay" data-overlay data-tools></div>
         </section>
         <aside class="se-drawer left" data-drawer data-region="drawer" aria-label="Pages and what is on this one" inert></aside>
         <aside class="se-drawer right" data-panelwrap data-region="panel" aria-label="Change the selection" inert>
@@ -156,6 +160,7 @@ export default async function editor(el, pageId) {
     wrap.style.width = `${L.width}px`;
     wrap.style.height = `${L.height}px`;
     if (changed) { drawRail(); if (S.screenOpen) openScreen(); }
+    placeBars();
   }
   new ResizeObserver(layoutStage).observe($b('[data-stage]'));
 
@@ -191,17 +196,19 @@ export default async function editor(el, pageId) {
     const d = $b('[data-drawer]');
     const was = S.drawer;
     S.drawer = name;
-    if (name && S.panel) { S.panel = false; S.panelAuto = false; S.panelDismissed = S.selected; drawPanel(); } // one drawer at a time
+    if (name && S.panel) { S.panel = false; drawPanel(); } // one drawer at a time
     if (name && name !== was) {
-      mount(d, name === 'pages' ? pagesDrawer(S.pagesTab) : themeDrawer());
-      d.setAttribute('aria-label', name === 'pages' ? 'Pages and what is on this one' : 'Theme');
+      mount(d, name === 'pages' ? pagesDrawer(S.pagesTab) : name === 'blocks' ? blocksDrawer() : themeDrawer());
+      d.setAttribute('aria-label', name === 'pages' ? 'Pages and what is on this one' : name === 'blocks' ? 'Blocks you can add' : 'Theme');
       if (name === 'pages') { drawPageList(); drawOutline(); }
+      if (name === 'blocks') { const q = $b('[data-block-search]'); if (q) q.value = S.blockQuery; drawBlocks(); }
     }
     d.classList.toggle('open', !!name);
     if (name) d.removeAttribute('inert'); else d.setAttribute('inert', '');
     drawRail();
+    placeBars();
     if (name && focus) $b('[data-drawer] [data-heading]')?.focus();
-    else if (!name && back && was) (railBtn(was === 'pages' ? 'pages' : 'sections') || $b('.se-pagebtn'))?.focus();
+    else if (!name && back && was) (railBtn(was === 'pages' ? 'pages' : was === 'blocks' ? 'blocks' : 'sections') || $b('.se-pagebtn'))?.focus();
   }
   function drawPageList() { const l = $b('[data-pagelist]'); if (l) mount(l, pageRows(pages, page.id, S.pageQuery)); }
   function drawOutline() {
@@ -221,9 +228,6 @@ export default async function editor(el, pageId) {
     const panel = $b('[data-panel]');
     const kind = S.selected ? ops.locate(S.doc, S.selected)?.kind : null;
     if (S.selected && !kind) S.selected = null;
-    if (S.selected && S.selected !== S.panelDismissed && !S.panel && !S.drawer) { S.panel = true; S.panelAuto = true; }
-    else if (!S.selected && S.panelAuto) { S.panel = false; S.panelAuto = false; }
-    if (!S.selected) S.panelDismissed = null;
     const wasFocus = document.activeElement?.dataset?.f;
     mount(panel, !S.selected ? pagePanel(page, S.doc) : kind === 'section' ? sectionPanel(S.doc, S.selected) : blockPanel(S.doc, S.selected, pages));
     panel.querySelector('h2')?.setAttribute('tabindex', '-1');
@@ -232,17 +236,115 @@ export default async function editor(el, pageId) {
     if (S.panel) wrap.removeAttribute('inert'); else wrap.setAttribute('inert', '');
     if (wasFocus) panel.querySelector(`[data-f="${wasFocus}"]`)?.focus();
     if (railBtn('edit')) { railBtn('edit').classList.toggle('on', S.panel); railBtn('edit').setAttribute('aria-expanded', String(S.panel)); }
+    placeBars();
   }
   function openPanel({ focus = false } = {}) {
     if (S.drawer) setDrawer(null); // one drawer at a time
-    S.panel = true; S.panelAuto = false; S.panelDismissed = null;
+    S.panel = true;
     drawPanel();
     if (focus) { const f = $b('[data-panel] [data-f]') || $b('[data-panel] h2'); f?.focus(); }
   }
   function closePanel({ back = false } = {}) {
-    S.panel = false; S.panelAuto = false; S.panelDismissed = S.selected;
+    S.panel = false;
     drawPanel();
     if (back) railBtn('edit')?.focus();
+  }
+
+  // ---------------------------------------------------------------- the floating toolbars and the gutter
+  // They are drawn here, in the editor (real buttons, in the keyboard order), over the frame. The frame reports the selected
+  // item's rectangle (rects.js checks it); placeBar/placeGutter turn it into a position that is always inside the visible
+  // canvas, less any open drawer. The buttons are drawn once per kind of selection and only moved after that, so focus and
+  // an open pop-up stay where they are while the page scrolls.
+  const overlay = $b('[data-overlay]');
+  function canvasBounds() {
+    const stage = $b('[data-stage]');
+    const wrap = $b('[data-wrap]');
+    let l = wrap.offsetLeft;
+    let r = wrap.offsetLeft + wrap.clientWidth;
+    const t = wrap.offsetTop;
+    const b = Math.min(wrap.offsetTop + wrap.clientHeight, stage.clientHeight);
+    const left = $b('[data-drawer]');
+    const right = $b('[data-panelwrap]');
+    if (S.drawer && left.classList.contains('open')) l = Math.max(l, left.offsetWidth);
+    if (S.panel) r = Math.min(r, stage.clientWidth - right.offsetWidth);
+    return { l, t, r, b };
+  }
+  function drawBars() {
+    const a = S.selected ? ops.locate(S.doc, S.selected) : null;
+    const kind = a ? a.kind : null;
+    if (kind !== S.barKind) {
+      S.barKind = kind;
+      if (S.pop && (S.pop.kind === 'style' || S.pop.kind === 'width')) closePop();
+      // Drawing new buttons would drop the keyboard onto the page body, where a Delete key acts on the selection. If
+      // focus was in a toolbar, it goes to the first button of the new one (or to the page when there is none).
+      const hadFocus = overlay.contains(document.activeElement);
+      mount(overlay, kind === 'section' ? html`${sectionBar()}${gutterBar()}` : kind === 'block' ? blockBar() : '');
+      if (hadFocus) {
+        overlay.querySelector('.se-fb:not(:disabled)')?.focus(); // (a toolbar not yet placed is hidden and can't take it)
+        // Never the page body or the page itself: a Delete there would remove what was just selected or restored.
+        if (!overlay.contains(document.activeElement)) railBtn('edit')?.focus();
+      }
+    }
+    if (a && a.kind === 'section') {
+      const up = overlay.querySelector('[data-act="up"]');
+      const down = overlay.querySelector('[data-act="down"]');
+      const stay = overlay.querySelector('[data-act="tb-width"]');
+      const nextUp = a.index === 0;
+      const nextDown = a.index === a.list.length - 1;
+      // A button that is about to be switched off must not be holding the keyboard.
+      if ((nextUp && document.activeElement === up) || (nextDown && document.activeElement === down)) stay.focus();
+      up.disabled = nextUp;
+      down.disabled = nextDown;
+      stay.setAttribute('aria-label', `Width of the section’s content: ${a.section.width}`);
+    }
+    placeBars();
+  }
+  function placeBars() {
+    const bars = $$('[data-fbar]', overlay);
+    if (!bars.length) return;
+    const rect = S.rect && S.rect.id === S.selected ? S.rect : null;
+    const show = (node, pos) => {
+      node.style.visibility = pos ? 'visible' : 'hidden';
+      if (pos) { node.style.left = `${pos.left}px`; node.style.top = `${pos.top}px`; node.dataset.side = pos.side || ''; }
+    };
+    if (!rect || !S.view) { bars.forEach((n) => show(n, null)); return; }
+    const wrap = $b('[data-wrap]');
+    const R = { x: wrap.offsetLeft + rect.x, y: wrap.offsetTop + rect.y, w: rect.w, h: rect.h };
+    const bounds = canvasBounds();
+    for (const n of bars) {
+      const size = { w: n.offsetWidth, h: n.offsetHeight };
+      show(n, n.dataset.fbar === 'gutter' ? placeGutter(R, size, bounds, $b('[data-stage]').clientWidth) : placeBar(R, size, bounds, n.dataset.fbar));
+    }
+  }
+
+  // The Blocks drawer: where a new block would go, and which tiles are dimmed and why.
+  function blockTarget(type) {
+    const a = at();
+    if (!S.doc.sections.length) return null;
+    if (!a) return { id: S.doc.sections.at(-1).id, col: null, index: null, words: 'at the end of the last section' };
+    if (a.kind === 'section') return { id: a.section.id, col: null, index: null, words: `at the end of section ${a.si + 1}` };
+    if (a.parent && type === 'columns') return { id: a.section.id, col: null, index: ops.locate(S.doc, a.parent.id).index + 1, words: `after the columns, in section ${a.si + 1}` };
+    if (a.parent) return { id: a.parent.id, col: a.col, index: a.index + 1, words: `after ${ops.describe(S.doc, S.selected)}` };
+    return { id: a.section.id, col: null, index: a.index + 1, words: `after ${ops.describe(S.doc, S.selected)}` };
+  }
+  function blockWhy(type) {
+    const t = blockTarget(type);
+    if (!t) return 'Add a section first, then put blocks in it.';
+    if (ops.order(S.doc).length - S.doc.sections.length >= LIMITS.blocksPerPage) return `A page can hold ${LIMITS.blocksPerPage} blocks.`;
+    const c = ops.locate(S.doc, t.id);
+    const list = c.kind === 'section' ? c.section.blocks : c.block.props.cols[t.col ?? 0];
+    if (list.length >= LIMITS.blocksPerSection) return `A ${c.kind === 'section' ? 'section' : 'column'} can hold ${LIMITS.blocksPerSection} blocks.`;
+    return '';
+  }
+  function drawBlocks() {
+    const list = $b('[data-blocklist]');
+    if (!list) return;
+    const had = document.activeElement?.dataset?.type;
+    const inside = list.contains(document.activeElement);
+    mount(list, blockTiles(S.blockQuery, blockWhy));
+    const t = blockTarget('heading');
+    mount($b('[data-block-where]'), html`${t ? `New blocks go ${t.words}.` : 'Add a section first, then put blocks in it.'}`);
+    if (had && inside) list.querySelector(`[data-type="${had}"]`)?.focus();
   }
 
   // Pop-ups (the page list from the bar, the Screen choices from the rail). Always kept on screen.
@@ -283,6 +385,19 @@ export default async function editor(el, pageId) {
     const pop = openPop('pages', anchor, html`<div class="se-pop-in se-pop-pages">${html`<label class="se-search"><span class="sr-only">Search pages</span>${icon('search')}<input type="search" data-pop-search placeholder="Search pages" autocomplete="off" spellcheck="false"></label>`}<div data-pop-list>${pageRows(pages, page.id)}</div></div>`, 'below');
     pop.querySelector('[data-pop-search]').focus();
   }
+  function openStyle(anchor) {
+    closePop();
+    if (!S.selected) return;
+    const pop = openPop('style', anchor, stylePop(S.doc, S.selected), 'below');
+    pop.querySelector('select, input')?.focus();
+  }
+  function openWidth(anchor) {
+    const a = at();
+    if (!a || a.kind !== 'section') return;
+    closePop();
+    const pop = openPop('width', anchor, widthPop(a.section.width), 'left');
+    (pop.querySelector('.se-opt.on') || pop.querySelector('.se-opt'))?.focus();
+  }
   document.addEventListener('pointerdown', (e) => {
     if (!alive() || !S.pop) return;
     if (!S.pop.el.contains(e.target) && !S.pop.anchor.contains(e.target)) closePop();
@@ -294,17 +409,21 @@ export default async function editor(el, pageId) {
     $b('[data-act="undo"]').disabled = !hist.canUndo;
     $b('[data-act="redo"]').disabled = !hist.canRedo;
   }
-  const drawAll = () => { drawFrame(); drawOutline(); drawPanel(); drawUndo(); };
+  const drawAll = () => { drawFrame(); drawOutline(); drawPanel(); drawUndo(); drawBars(); drawBlocks(); };
   drawRail();
   drawAll();
   layoutStage();
 
   function select(id, { say = true } = {}) {
+    const was = S.selected;
     S.selected = id && ops.locate(S.doc, id) ? id : null;
+    if (S.selected !== was) S.rect = null; // the frame sends the new item's place in a moment
     hist.breakRun();
     send({ type: 'select', id: S.selected });
     drawOutline();
     drawPanel();
+    drawBars();
+    drawBlocks();
     if (say && S.selected) announce(`${ops.describe(S.doc, S.selected)} selected.`);
   }
 
@@ -316,12 +435,14 @@ export default async function editor(el, pageId) {
     if (!r) return null;
     hist.record(S.doc, key);
     S.doc = r.doc;
-    if (then) S.selected = then(r);
+    if (then) { const was = S.selected; S.selected = then(r); if (S.selected !== was) S.rect = null; }
     saver.change(S.doc);
     drawFrame();
     drawOutline();
     drawUndo();
     if (redraw) drawPanel();
+    drawBars();
+    drawBlocks();
     announce(say);
     return r;
   }
@@ -383,14 +504,19 @@ export default async function editor(el, pageId) {
     if (to >= list.length) { (S.panel ? $b('[data-panel] h2') || $b('[data-panel]') : railBtn('pages') || $b('.se-pagebtn'))?.focus(); return; }
     select(list[Math.max(0, to)]);
   }
-  async function addSectionDialog(index) {
-    const id = await dialog({
-      title: 'Add a section', submit: '', cancel: 'Cancel', wide: true, body: sectionChoices(),
-      onOpen: (d, close) => d.addEventListener('click', (e) => { const b = e.target.closest('[data-tpl]'); if (b) close(b.dataset.tpl); }),
+  // The Sections gallery (gallery.js). Each choice goes in below the selected section (or at the end), is selected, and
+  // the page scrolls to it; with "keep this open" ticked the next one goes in after that.
+  async function addSectionGallery() {
+    closePop();
+    if (S.drawer) setDrawer(null);
+    if (S.panel) closePanel();
+    await openGallery({
+      church: String(state.settings?.church_name || ''),
+      add: (id) => {
+        apply((d) => ops.addSection(d, afterSelected(), id), { then: (r) => r.id, say: 'Section added.' });
+        send({ type: 'select', id: S.selected });
+      },
     });
-    if (typeof id !== 'string') return;
-    apply((d) => ops.addSection(d, index, id), { then: (r) => r.id, say: 'Section added.' });
-    send({ type: 'select', id: S.selected });
     frame.focus(); // keys now act on the new section (Delete needs focus on the page, not on the rail button)
   }
   const afterSelected = () => { const a = at(); return a ? a.section ? ops.locate(S.doc, a.section.id).si + 1 : S.doc.sections.length : S.doc.sections.length; };
@@ -403,9 +529,12 @@ export default async function editor(el, pageId) {
       () => railBtn('pages') && ($b('.se-rb[tabindex="0"]') || railBtn('pages')),
       () => (S.drawer ? $b('[data-drawer] [data-heading]') : null),
       () => frame,
+      () => overlay.querySelector('[data-fbar] .se-fb:not(:disabled)'),
       () => (S.panel ? $b('[data-panel] h2') || $b('[data-panel]') : null),
     ];
-    const here = regions.findIndex((r) => { const n = r(); return n && (n === document.activeElement || (n.closest('[data-region]') && n.closest('[data-region]').contains(document.activeElement))); });
+    const active = document.activeElement;
+    // The floating toolbars sit inside the canvas's box, so they are told apart first.
+    const here = overlay.contains(active) ? 4 : regions.findIndex((r, i) => { const n = r(); return n && i !== 4 && (n === active || (n.closest('[data-region]') && n.closest('[data-region]').contains(active))); });
     for (let step = 1; step <= regions.length; step++) {
       const n = regions[(((here < 0 ? 0 : here) + (back ? -step : step)) % regions.length + regions.length) % regions.length]();
       if (n) { n.focus(); return; }
@@ -418,6 +547,7 @@ export default async function editor(el, pageId) {
     if (name === 'Escape') {
       // Inside the panel, Esc closes the panel (even from a field); elsewhere the innermost thing closes first: a pop-up, then the left drawer, then selection moves up a level.
       if (S.pop) { closePop({ back: true }); return true; }
+      if (document.activeElement?.closest?.('[data-overlay]')) { frame.focus(); return true; }
       if (S.panel && $b('[data-panelwrap]').contains(document.activeElement)) { closePanel({ back: true }); return true; }
       if (S.drawer && (fromFrame || !typing || $b('[data-drawer]').contains(document.activeElement))) { const inside = $b('[data-drawer]').contains(document.activeElement); setDrawer(null, { back: inside }); return true; }
     }
@@ -457,10 +587,15 @@ export default async function editor(el, pageId) {
     if (m.t !== token) return;
     if (m.type === 'ready') { S.frameReady = true; drawFrame(); }
     else if (m.type === 'select') {
-      // A click on the page puts the left drawer and any pop-up away. (R4 adds the selected item's rectangle here, for the floating toolbars.)
+      // A click on the page puts the Pages drawer and any pop-up away; the Blocks drawer stays, so several blocks can be added.
       closePop();
       if (S.drawer === 'pages') setDrawer(null);
       select(typeof m.id === 'string' && ops.locate(S.doc, m.id) ? m.id : null);
+    }
+    else if (m.type === 'rects') {
+      // Numbers only, for ids that are on this page (rects.js); anything else is dropped.
+      const r = cleanRects(m, (id) => Boolean(ops.locate(S.doc, id)));
+      if (r) { S.view = r.view; S.rect = r.items.find((i) => i.id === S.selected) || null; placeBars(); }
     }
     else if (m.type === 'key' && typeof m.key === 'string' && KEY_NAMES.has(m.key)) handleKey({ key: m.key, alt: m.alt === true, mod: m.mod === true, shift: m.shift === true }, true);
   }, { signal: off.signal });
@@ -521,14 +656,55 @@ export default async function editor(el, pageId) {
     go(closeTo);
   }
 
+  // The Page settings drawer saved: keep the page's own record, the list of pages and the words on the bar in step.
+  function savedSettings(saved) {
+    for (const key of ['title', 'slug', 'nav', 'seo', 'campus_id']) if (has(saved, key)) { page[key] = saved[key]; const row = pages.find((p) => p.id === page.id); if (row) row[key] = saved[key]; }
+    $b('[data-pagename]').textContent = page.title;
+    $b('.se-pagebtn').title = page.title;
+    $b('[data-stage]').setAttribute('aria-label', `${page.title} page, editing`);
+    frame.title = `${page.title} page, editing`;
+    setTitle(`Editing: ${page.title}`);
+    announce('Page settings saved.');
+  }
+
   const actions = {
     select: (b) => select(b.dataset.id),
     'row-up': (b) => moveId(b.dataset.id, -1, { quiet: true }),
     'row-down': (b) => moveId(b.dataset.id, 1, { quiet: true }),
-    up: () => move(-1), down: () => move(1), dup: duplicate, del: remove,
+    up: () => move(-1), down: () => move(1), dup: duplicate,
+    del: (b) => { remove(); if (b?.closest?.('[data-overlay]')) frame.focus(); },
     undo: () => undo(false), redo: () => undo(true),
-    'add-section': () => addSectionDialog(afterSelected()),
-    'add-section-end': () => addSectionDialog(S.doc.sections.length),
+    'add-section': addSectionGallery,
+    'add-section-end': addSectionGallery,
+    'pick-icon': (b) => { if (S.selected) apply((d) => ops.setProp(d, S.selected, 'name', b.dataset.value), { say: 'Symbol changed.' }); },
+    'tb-edit': () => { closePop(); openPanel({ focus: true }); },
+    'tb-style': (b) => { if (S.pop?.kind === 'style') closePop({ back: true }); else openStyle(b); },
+    'tb-width': (b) => { if (S.pop?.kind === 'width') closePop({ back: true }); else openWidth(b); },
+    'set-width': (b) => {
+      const a = at();
+      if (!a || a.kind !== 'section') return;
+      const w = b.dataset.value;
+      apply((d) => ops.setSection(d, S.selected, 'width', w), { say: `Width set to ${w}.` });
+      closePop({ back: true });
+    },
+    // A tile in the Blocks drawer: adds that block after the selected one (or at the end of the selected section) and selects it.
+    'add-block-tile': (b) => {
+      const type = b.dataset.type;
+      if (!has(BLOCKS, type)) return;
+      const why = blockWhy(type);
+      if (why) { announce(why); toast(why); return; }
+      const t = blockTarget(type);
+      apply((d) => ops.addBlock(d, t.id, type, { col: t.col, index: t.index }), { then: (r) => r.id, say: `${BLOCKS[type].label} added.` });
+      send({ type: 'select', id: S.selected });
+    },
+    settings: async () => {
+      closePop();
+      if (S.drawer) setDrawer(null);
+      if (S.panel) closePanel();
+      const saved = await openSettings({ page, pages });
+      if (saved) savedSettings(saved);
+      (railBtn('settings') || $b('.se-pagebtn'))?.focus();
+    },
     'add-block': (b) => {
       const type = b.closest('.se-addrow').querySelector('[data-add-type]').value;
       const col = b.dataset.col != null ? Number(b.dataset.col) : null;
@@ -594,7 +770,10 @@ export default async function editor(el, pageId) {
   el.addEventListener('input', (e) => {
     if (e.target.matches('[data-page-search]')) { S.pageQuery = e.target.value; drawPageList(); }
     else if (e.target.matches('[data-pop-search]')) mount($b('[data-pop-list]'), pageRows(pages, page.id, e.target.value));
+    else if (e.target.matches('[data-block-search]')) { S.blockQuery = e.target.value; drawBlocks(); }
+    else if (e.target.closest('[data-pop="style"]')) onField(e.target, false);
   });
+  el.addEventListener('change', (e) => { if (e.target.closest('[data-pop="style"]')) onField(e.target, true); });
   // Arrow keys move along the rail (Tab keeps one stop for it), and Home and End jump to its ends.
   el.addEventListener('keydown', (e) => {
     if (!e.target.closest?.('.se-rail-in') || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;

@@ -489,8 +489,34 @@ async function main() {
             if (!(await page.evaluate(() => document.activeElement?.matches('[data-rail=pages]')))) problems.push('closing the drawer did not return focus to the Pages button');
             // Select, read the panel, change words on the page, undo and redo.
             await fr.locator('[data-sid]').nth(1).click({ position: { x: 4, y: 4 } });
+            // R4: selecting shows ONE toolbar (and the gutter), both inside the window; the panel waits until Edit is pressed.
+            const shownBars = () => page.$$eval('[data-fbar]', (bs) => bs.filter((b) => getComputedStyle(b).visibility === 'visible' && getComputedStyle(b).display !== 'none').map((b) => { const r = b.getBoundingClientRect(); return { kind: b.dataset.fbar, l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight }; }));
+            await page.waitForFunction(() => [...document.querySelectorAll('[data-fbar]')].some((b) => getComputedStyle(b).visibility === 'visible'), null, { timeout: 4000 }).catch(() => problems.push('selecting a section showed no toolbar'));
+            const bars1 = await shownBars();
+            if (bars1.filter((b) => b.kind === 'section').length !== 1 || bars1.filter((b) => b.kind === 'block').length !== 0) problems.push(`selecting a section shows toolbars [${bars1.map((b) => b.kind).join(', ')}], want one section toolbar`);
+            if (bars1.some((b) => b.l < 0 || b.t < 0 || b.r > b.w || b.b > b.h)) problems.push('a toolbar runs outside the window');
+            if (await page.locator('.se-drawer.right.open').count()) problems.push('selecting a section opened the panel by itself over the toolbars');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section-toolbar.png') });
+            await page.click('.se-fbar [data-act=tb-style]');
+            await page.waitForSelector('.se-pop[data-pop=style] select');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section-style.png') });
+            await page.keyboard.press('Escape');
+            await page.click('.se-gutter [data-act=tb-width]');
+            await page.waitForSelector('.se-pop [data-act=set-width]');
+            await page.click('.se-pop [data-value=wide]');
+            await page.waitForTimeout(300);
+            if (!/Width of the section’s content: wide/.test((await page.getAttribute('.se-gutter [data-act=tb-width]', 'aria-label')) || '')) problems.push('the gutter’s Width did not change the section’s width');
+            await page.keyboard.press('Control+z');
+            // F6 from the page reaches the toolbar, and every button in it can be used from the keyboard.
+            await page.evaluate(() => document.querySelector('[data-frame]').focus());
+            await page.keyboard.press('F6');
+            if (!(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-fbar]'))))) problems.push('F6 from the page did not reach the toolbar');
+            await page.keyboard.press('Escape');
+            if (!(await page.evaluate(() => document.activeElement?.matches('[data-frame]')))) problems.push('Escape in the toolbar did not return to the page');
+            await page.click('.se-fbar [data-act=tb-edit]');
             await page.waitForSelector('.se-drawer.right.open [data-panel] p:has-text("Section 2 of")');
             if ((await wrapW()) !== deskW) problems.push('opening the panel changed the width of the page');
+            if ((await shownBars()).some((b) => b.kind === 'gutter')) problems.push('the gutter still shows beside the open Edit panel');
             await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-section.png') });
             await fr.locator('.b-heading').first().click();
             await page.waitForSelector('[data-panel] input[data-f="prop:text"]');
@@ -499,14 +525,39 @@ async function main() {
             await page.waitForTimeout(300);
             if ((await h1.textContent()).trim() !== 'A warm welcome') problems.push('typing in the panel did not change the page');
             await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-heading.png') });
+            // A block is selected: its own small toolbar, and no gutter.
+            const bars2 = await shownBars();
+            if (bars2.filter((b) => b.kind === 'block').length !== 1 || bars2.length !== 1) problems.push(`selecting a block shows toolbars [${bars2.map((b) => b.kind).join(', ')}], want just the block toolbar`);
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-block-toolbar.png') });
             await page.click('[data-act="undo"]');
             await page.waitForTimeout(200);
             if ((await h1.textContent()).trim() !== first) problems.push('undo did not bring the heading back');
             await page.click('[data-act="redo"]');
+            // R4: the Blocks drawer adds a Spacer and an Icon (one drawer open at a time); both are saved.
+            await page.click('[data-rail=blocks]');
+            await page.waitForSelector('.se-drawer.left.open .se-tile');
+            if ((await page.locator('.se-drawer.left .se-tile').count()) < 8) problems.push('the Blocks drawer shows fewer than 8 tiles');
+            if (await page.locator('.se-drawer.right.open').count()) problems.push('the panel and the Blocks drawer are open together');
+            if ((await wrapW()) !== deskW) problems.push('opening the Blocks drawer changed the width of the page');
+            const sp0 = await fr.locator('.b-spacer').count();
+            const ic0 = await fr.locator('.b-icon').count();
+            await page.click('[data-act=add-block-tile][data-type=spacer]');
+            await page.click('[data-act=add-block-tile][data-type=icon]');
+            await page.waitForTimeout(500);
+            if ((await fr.locator('.b-spacer').count()) !== sp0 + 1) problems.push('the Spacer tile did not add a spacer');
+            if ((await fr.locator('.b-icon svg').count()) !== ic0 + 1) problems.push('the Icon tile did not add an icon');
+            const bars3 = await shownBars();
+            if (bars3.length !== 1 || bars3[0].kind !== 'block') problems.push('the new block is not the one selected, with its toolbar');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-blocks-drawer.png') });
+            await page.click('[data-act=close-drawer]');
+            await page.waitForTimeout(250);
             // Add a section from the rail, then remove it with the keyboard and bring it back with undo.
             const before = await fr.locator('[data-sid]').count();
             await page.click('[data-rail=sections]');
-            await page.waitForSelector('dialog[open] [data-tpl="invitation"]');
+            await page.waitForSelector('dialog.se-gallery[open] [data-tpl="invitation"]');
+            await page.waitForTimeout(1200); // the small pictures load
+            if ((await page.locator('dialog.se-gallery .se-card').count()) < 7) problems.push('the Sections gallery shows fewer than 7 sections');
+            if ((await page.locator('dialog.se-gallery iframe[sandbox=""]').count()) < 7) problems.push('the gallery’s pictures are not sandboxed frames');
             await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-add-section.png') });
             await page.click('dialog[open] [data-tpl="invitation"]');
             await page.waitForTimeout(400);
@@ -519,9 +570,19 @@ async function main() {
             await page.keyboard.press('Delete'); // a second, quick Delete must not take the next thing with it
             await page.waitForTimeout(300);
             if ((await fr.locator('[data-sid]').count()) !== before) problems.push('Delete did not remove just the selected section (a quick second Delete changed the count)');
+            // Focus in a toolbar, then Ctrl+Z brings the section back (the toolbar is redrawn for it): focus must not fall onto the
+            // page, or the next Delete would remove what was just restored.
+            await fr.locator('.b-heading').first().click();
+            await page.waitForFunction(() => [...document.querySelectorAll('[data-fbar=block]')].some((b) => getComputedStyle(b).visibility === 'visible'), null, { timeout: 4000 }).catch(() => problems.push('no block toolbar to focus'));
+            await page.evaluate(() => document.querySelector('[data-frame]').focus());
+            await page.keyboard.press('F6');
+            if (!(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-fbar]'))))) problems.push('F6 did not focus the block toolbar');
             await page.keyboard.press('Control+z');
-            await page.waitForTimeout(300);
+            await page.waitForTimeout(400);
             if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('Ctrl+Z did not bring the section back');
+            await page.keyboard.press('Delete');
+            await page.waitForTimeout(400);
+            if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('a Delete after Ctrl+Z (focus was in a toolbar) removed the restored section');
             // The rail's words fit their buttons even with the text doubled.
             await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
             await page.waitForTimeout(200);
@@ -546,6 +607,18 @@ async function main() {
             await page.waitForSelector('.site-ed .se-bar');
             await fr.locator('h1').first().waitFor();
             if ((await fr.locator('h1').first().textContent()).trim() !== 'A warm welcome') problems.push('the change was not saved to the draft');
+            if ((await fr.locator('.b-spacer').count()) < 1 || (await fr.locator('.b-icon svg').count()) < 1) problems.push('the Spacer and Icon were not saved with the page');
+            // R4: Page settings, General tab: change the title, save, and it shows on the bar and survives a reload.
+            await page.click('[data-rail=settings]');
+            await page.waitForSelector('dialog.se-settings[open] input[name=title]');
+            await page.fill('dialog.se-settings input[name=title]', 'Home, edited');
+            await page.screenshot({ path: path.join(out, 'hub-admin-desktop-website-editor-page-settings.png') });
+            await page.click('dialog.se-settings button[type=submit]');
+            await page.waitForSelector('dialog.se-settings', { state: 'detached', timeout: 5000 }).catch(() => problems.push('Page settings did not close after Save'));
+            if (((await page.textContent('[data-pagename]')) || '').trim() !== 'Home, edited') problems.push('the new title is not on the top bar');
+            const titleNow = () => page.evaluate(async (id) => (await (await fetch(`/api/site/pages/${id}`)).json()).title, pageId);
+            if ((await titleNow()) !== 'Home, edited') problems.push('Page settings did not save the title');
+            await page.evaluate(async (id) => { await fetch(`/api/site/pages/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify({ title: 'Home' }) }); }, pageId);
             if ((await fr.locator('[data-sid]').count()) !== before + 1) problems.push('the added section was not saved');
             // A window the width of a tablet: the rail narrows, Desktop is offered no more, the page shows as Tablet.
             await page.setViewportSize({ width: 900, height: 800 });
