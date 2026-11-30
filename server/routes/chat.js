@@ -441,7 +441,7 @@ export default function chatRoutes(db, { uploadDir }) {
   hooks.studyChats = (req) => {
     ensureTeamChats();
     return db.prepare(`${CHAT_SELECT} WHERE (c.kind = 'group' OR (c.kind = 'team' AND t.archived = 0))`).all()
-      .filter((c) => access(req, c)).map((c) => ({ id: c.id, name: chatName(c), kind: c.kind }))
+      .map((c) => ({ c, a: access(req, c) })).filter((x) => x.a).map(({ c, a }) => ({ id: c.id, name: chatName(c), kind: c.kind, member: Boolean(a.member) }))
       .sort((x, y) => x.name.localeCompare(y.name));
   };
   hooks.studyChatName = (chatId) => { const c = chatId && getChat(chatId); return c && ['team', 'group'].includes(c.kind) ? chatName(c) : ''; };
@@ -465,17 +465,20 @@ export default function chatRoutes(db, { uploadDir }) {
   // other chat file (so only the chat's members can open it). In the public demo (no files) the message goes alone.
   hooks.chatPostFile = (req, chatId, body, file) => {
     const c = chatId && getChat(chatId);
-    if (!c || !['team', 'group'].includes(c.kind) || c.team_archived || c.group_archived || !access(req, c)) return { posted: false, file: false };
+    if (!c || !['team', 'group'].includes(c.kind) || c.team_archived || c.group_archived || !access(req, c)?.member) return { posted: false, file: false };
     const attach = Boolean(file) && !publicDemoOn();
     const stored = attach ? `${crypto.randomBytes(16).toString('hex')}.csv` : null;
     if (stored) { fs.mkdirSync(fileDir, { recursive: true }); fs.writeFileSync(path.join(fileDir, stored), file.data); }
-    const id = tx(db, () => {
-      const mid = Number(db.prepare('INSERT INTO messages (chat_id, user_id, body) VALUES (?, ?, ?)').run(c.id, req.user.id, body).lastInsertRowid);
-      if (stored) db.prepare('INSERT INTO message_files (chat_id, user_id, message_id, name, mime, size, file) VALUES (?, ?, ?, ?, ?, ?, ?)').run(c.id, req.user.id, mid, file.name, file.mime, file.data.length, stored);
-      db.prepare("UPDATE chats SET last_message_at = datetime('now') WHERE id = ?").run(c.id);
-      markRead(c.id, req.user.id, mid);
-      return mid;
-    });
+    let id;
+    try {
+      id = tx(db, () => {
+        const mid = Number(db.prepare('INSERT INTO messages (chat_id, user_id, body) VALUES (?, ?, ?)').run(c.id, req.user.id, body).lastInsertRowid);
+        if (stored) db.prepare('INSERT INTO message_files (chat_id, user_id, message_id, name, mime, size, file) VALUES (?, ?, ?, ?, ?, ?, ?)').run(c.id, req.user.id, mid, file.name, file.mime, file.data.length, stored);
+        db.prepare("UPDATE chats SET last_message_at = datetime('now') WHERE id = ?").run(c.id);
+        markRead(c.id, req.user.id, mid);
+        return mid;
+      });
+    } catch (e) { if (stored) fs.rmSync(path.join(fileDir, stored), { force: true }); throw e; } // no orphan file
     const msg = message(id);
     announce(c, msg);
     // Lock screens get no sheet or names: the push is the usual message preview, without files.

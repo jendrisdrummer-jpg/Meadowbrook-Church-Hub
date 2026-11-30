@@ -14,6 +14,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 export async function shareSummary() {
   const settings = await get('/studies/settings');
+  const chats = settings.chats.filter((c) => c.member); // only chats you belong to
   const t = churchToday();
   const q = { period: 'last_week', from: back(t, 6), to: t };
   let sheet = null;
@@ -63,7 +64,7 @@ export async function shareSummary() {
     cancel: 'Close',
     wide: true,
     body: html`<div class="form">
-      <p class="wide muted small" style="margin:0">A sheet of who met, with students’ names, the material and the lesson. Notes and contact details are never in it. Anyone in a chat you post it in can open it.</p>
+      <p class="wide muted small" style="margin:0">A sheet of who met, with students’ names, the material and the lesson. Notes and contact details are never in it. Everyone in the chat you choose can open it, including people who join later, until you delete the message. Only post it where those people should see these names.</p>
       <label class="field">Period<select name="period">${options(PERIODS.map(([value, label]) => ({ value, label })), q.period)}</select></label>
       <div class="wide" data-custom hidden style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
         <label class="field">From<input type="date" name="from" value="${q.from}" max="${t}"></label>
@@ -71,8 +72,8 @@ export async function shareSummary() {
         <small class="muted" style="grid-column:1/-1">Up to a year at a time.</small></div>
       <div class="wide" data-sheet aria-live="polite"><div class="muted">Loading…</div></div>
       <div class="wide"><a class="btn" data-download href="#" download>${icon('download')} Download CSV</a></div>
-      <label class="field wide">Post it in<select name="chat_id">${options(settings.chats.map((c) => ({ value: c.id, label: c.name })), '', { blank: 'Choose a chat…' })}</select>
-        ${settings.chats.length ? '' : html`<small class="muted">You don’t belong to any team or group chats yet. Download the sheet instead, or ask to be added to one.</small>`}</label>
+      <label class="field wide">Post it in<select name="chat_id">${options(chats.map((c) => ({ value: c.id, label: c.name })), '', { blank: 'Choose a chat…' })}</select>
+        ${chats.length ? '' : html`<small class="muted">You don’t belong to any team or group chats yet. Download the sheet instead, or ask to be added to one.</small>`}</label>
     </div>`,
     onOpen: (d) => {
       const custom = $('[data-custom]', d);

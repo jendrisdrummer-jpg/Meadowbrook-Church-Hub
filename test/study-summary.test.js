@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/index.js';
 import { startSession } from '../server/auth.js';
-import { parseCsv } from '../server/csv.js';
+import { parseCsv, toCsv } from '../server/csv.js';
 
 const TODAY = '2026-06-15';
 let server, base, db, upDir;
@@ -17,7 +17,7 @@ const cookies = {};
 const U = {};
 const P = {};
 const S = {};
-let teamLeads, privateChat;
+let teamLeads, privateChat, teamChat;
 
 before(async () => {
   db = openDb(':memory:');
@@ -56,8 +56,11 @@ before(async () => {
   sess('north', '2026-06-14', 'sarah', ['john'], 'Foundations', 'After');
   sess('north', '2026-05-31', 'sarah', ['tab'], 'Foundations', 'May end');
   sess('north', '2026-05-01', 'sarah', ['john'], 'Foundations', 'May start');
+  sess('north', '2026-06-08', 'sarah', ['john'], 'Foundations', 'x;=1+1');
   sess('north', '2026-04-30', 'sarah', ['john'], 'Foundations', 'April');
   teamLeads = Number(db.prepare("INSERT INTO chats (kind, name) VALUES ('group', 'Team leads')").run().lastInsertRowid);
+  teamChat = Number(db.prepare("INSERT INTO teams (name) VALUES ('Welcome team')").run().lastInsertRowid);
+  db.prepare('INSERT INTO chats (kind, team_id) VALUES (\'team\', ?)').run(teamChat);
   privateChat = Number(db.prepare("INSERT INTO chats (kind, name) VALUES ('group', 'Pastors only')").run().lastInsertRowid);
   for (const k of ['coord', 'admin', 'northcoord', 'nadmin', 'lead', 'southcoord']) db.prepare('INSERT INTO chat_members (chat_id, person_id) VALUES (?, ?)').run(teamLeads, P[k]);
   for (const k of ['staff']) db.prepare('INSERT INTO chat_members (chat_id, person_id) VALUES (?, ?)').run(privateChat, P[k]);
@@ -90,9 +93,9 @@ test('last week is the Sunday to Saturday week, and the totals count it', async 
   assert.equal(data.period, 'last_week');
   assert.equal(data.from, '2026-06-07');
   assert.equal(data.to, '2026-06-13');
-  assert.deepEqual(data.sessions.map((x) => x.held_on), ['2026-06-07', '2026-06-10', '2026-06-13']);
-  assert.deepEqual(data.totals, { sessions: 3, people: 3, studies: 2, active_studies: 2 });
-  assert.equal(data.message, 'Bible studies, Jun 7–13: 3 sessions, 3 people, 2 studies.');
+  assert.deepEqual(data.sessions.map((x) => x.held_on), ['2026-06-07', '2026-06-08', '2026-06-10', '2026-06-13']);
+  assert.deepEqual(data.totals, { sessions: 4, people: 3, studies: 2, active_studies: 2 });
+  assert.equal(data.message, 'Bible studies, Jun 7–13: 4 sessions, 3 people, 2 studies.');
   assert.equal(data.sessions[0].teacher, 'Sarah Teacher');
   assert.deepEqual(data.sessions[0].students, ['John Student']);
   assert.ok(!JSON.stringify(data).includes('PRIVATE NOTE'), 'notes never leave');
@@ -118,7 +121,7 @@ test('last month is the whole previous calendar month, and custom dates are chec
 
 test('a campus-limited coordinator only sees their own campuses’ sessions', async () => {
   const north = (await api('northcoord', 'GET', '/studies/sessions/sheet')).data;
-  assert.deepEqual(north.sessions.map((x) => x.held_on), ['2026-06-07', '2026-06-13']);
+  assert.deepEqual(north.sessions.map((x) => x.held_on), ['2026-06-07', '2026-06-08', '2026-06-13']);
   assert.equal(north.totals.studies, 1);
   const south = (await api('southcoord', 'GET', '/studies/sessions/sheet')).data;
   assert.deepEqual(south.sessions.map((x) => x.teacher), ['Tara South']);
@@ -135,7 +138,9 @@ test('the CSV has a BOM, escapes cells and defuses spreadsheet formulas', async 
   assert.deepEqual([...res.data.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'UTF-8 byte order mark');
   const rows = parseCsv(res.data.toString('utf8'));
   assert.deepEqual(rows[0], ['Date', 'Teacher', 'Students', 'Material', 'Lesson']);
-  assert.equal(rows.length, 4);
+  assert.equal(rows.length, 5);
+  assert.equal(rows.find((r) => r[0] === '2026-06-08')[4], 'x;=1+1', 'a lesson with a semicolon round-trips');
+  assert.match(res.data.toString('utf8'), /"x;=1\+1"/, 'and is quoted in the raw file');
   const evil = rows.find((r) => r[0] === '2026-06-13');
   assert.equal(evil[3 + 1], "'=SUM(1+1)", 'a lesson that starts with = gets a quote');
   assert.equal(evil[2], 'John Student; =HYPERLINK("x") O’Neil, Jr.', 'a list that merely contains = is left alone; quotes and commas round-trip');
@@ -158,12 +163,23 @@ test('posting needs x-mb, a chat the person can open, and sessions to share', as
   assert.equal(audits('study.summary.post').length, 0);
 });
 
+test('staff who can only see a team chat can’t share into it, and ; is quoted', async () => {
+  const chat = db.prepare('SELECT id FROM chats WHERE team_id = ?').get(teamChat).id;
+  db.prepare("UPDATE users SET studies = 1 WHERE id = ?").run(U.staff);
+  assert.equal((await api('staff', 'GET', '/studies/settings')).data.chats.find((c) => c.id === chat)?.member, false, 'listed for the setting, but not as a member');
+  const res = await api('staff', 'POST', '/studies/sessions/share', { chat_id: chat });
+  assert.equal(res.status, 400);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM messages WHERE chat_id = ?').get(chat).n, 0);
+  db.prepare("UPDATE users SET studies = 0 WHERE id = ?").run(U.staff);
+  assert.equal(toCsv([['Intro;=1+1']]), '"Intro;=1+1"');
+});
+
 test('the post carries the sheet as a chat file only that chat can open', async () => {
   const res = await api('coord', 'POST', '/studies/sessions/share', { chat_id: teamLeads });
   assert.equal(res.status, 200);
   assert.equal(res.data.file, true);
   const msg = db.prepare('SELECT * FROM messages WHERE chat_id = ?').get(teamLeads);
-  assert.equal(msg.body, 'Bible studies, Jun 7–13: 3 sessions, 3 people, 2 studies.');
+  assert.equal(msg.body, 'Bible studies, Jun 7–13: 4 sessions, 3 people, 2 studies.');
   assert.equal(msg.user_id, U.coord);
   const f = db.prepare('SELECT * FROM message_files WHERE message_id = ?').get(msg.id);
   assert.equal(f.name, 'bible-study-summary-2026-06-07_to_2026-06-13.csv');
@@ -186,7 +202,7 @@ test('the post carries the sheet as a chat file only that chat can open', async 
 test('both actions are audited with the period and chat, and no names', async () => {
   const post = audits('study.summary.post');
   assert.equal(post.length, 1);
-  assert.deepEqual(JSON.parse(post[0].detail), { period: 'last_week', from: '2026-06-07', to: '2026-06-13', chat_id: teamLeads, sessions: 3, file: true });
+  assert.deepEqual(JSON.parse(post[0].detail), { period: 'last_week', from: '2026-06-07', to: '2026-06-13', chat_id: teamLeads, sessions: 4, file: true });
   assert.equal(post[0].user_id, U.coord);
   const dl = audits('study.summary.download');
   assert.ok(dl.length >= 2);

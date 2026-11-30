@@ -631,7 +631,7 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
     const b = req.body || {};
     const d = sheet(req, b);
     const chatId = int(b.chat_id, 'Chat');
-    if (chatId == null || !(hooks.studyChats?.(req) ?? []).some((c) => c.id === chatId)) throw bad('Choose one of your team or group chats.');
+    if (chatId == null || !(hooks.studyChats?.(req) ?? []).some((c) => c.id === chatId && c.member === true)) throw bad('Choose a team or group chat you belong to.');
     if (!d.totals.sessions) throw bad('There are no sessions in that period to share.');
     const recent = db.prepare("SELECT COUNT(*) n FROM audit_log WHERE user_id = ? AND action = 'study.summary.post' AND at > datetime('now', '-1 hour')").get(req.user.id).n;
     if (recent >= SUMMARY_POSTS_PER_HOUR) throw new HttpError(429, 'You’ve shared a lot of summaries. Please wait a little before sharing another.');
