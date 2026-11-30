@@ -1258,22 +1258,59 @@ table.list.pair .btn { white-space: nowrap; }
 .attn-clear { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; color: var(--good); }
 .home-sub { margin: 12px 0 4px; font-size: 0.8125rem; color: var(--text-2); }
 .home-sub.warn { color: var(--warn); }
-.home-svc { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 0; border-top: 1px solid var(--line); }
-.home-svc:first-of-type { border-top: 0; }
-.home-svc-main { flex: 1 1 220px; min-width: 0; }
-.home-svc-main a { color: inherit; text-decoration: none; }
-.home-svc-bar { flex: 1 1 170px; min-width: 0; display: grid; gap: 4px; }
-.home-svc-go { display: flex; gap: 6px; }
 .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--warn-fill); }
 .warn-text { color: var(--warn); }
 .home-totals { margin: 18px 0 0; }
+/* Home: sections in a column; "cards" (This week) share a row at one height. The title link stretches over its card so the whole card opens its page. */
+.home-body { container-type: inline-size; }
+.home-sec { margin-bottom: 22px; }
+.home-sec > .attn, .home-sec > .attn-clear, .home-sec > .home-totals { margin: 0; }
+.home-sec > .glance { margin: 0; }
+.home-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.home-cards > .card { margin: 0; }
+@container (min-width: 560px) {
+  .home-cards:not([data-n="1"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-cards:not([data-n="1"]) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@container (min-width: 800px) {
+  .home-cards[data-n="3"], .home-cards:not([data-n="1"]):not([data-n="2"]):not([data-n="4"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-cards[data-n="3"] > :last-child:nth-child(odd) { grid-column: auto; }
+}
+.home-card { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.home-card .card-head { margin-bottom: 2px; }
+.home-card:hover { border-color: var(--accent); }
+.home-card-link { color: inherit; text-decoration: none; }
+.home-card-link::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.home-card-link:focus-visible { outline: none; }
+.home-card-link:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.home-big { margin: 0; font: 400 1.5rem/1.2 var(--serif); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.home-big b { font-weight: 400; font-size: 2.5rem; line-height: 1; font-variant-numeric: lining-nums tabular-nums; margin-right: 4px; }
+.home-when, .home-more, .home-card > p.muted { margin: 0; }
+.home-act { position: relative; z-index: 1; gap: 8px; margin-top: 6px; }
+.home-act .btn { min-height: 44px; }
+.home-above { position: relative; z-index: 1; }
+.home-lines { display: grid; margin-top: 6px; }
+.home-line { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.home-line:first-child { border-top: 0; }
+.home-line .bar { grid-column: 1 / -1; grid-row: 2; height: 5px; }
+.home-line > :nth-child(3) { grid-column: 2; grid-row: 1; }
+.home-go { margin-top: auto; padding-top: 10px; color: var(--accent-text); font-size: 0.8125rem; font-weight: 600; }
+.home-line:hover b { color: var(--accent-text); }
+.home-line-when { display: grid; gap: 1px; min-width: 0; }
+.home-line-when .dot { margin-right: 6px; }
+.home-card .empty { padding: 14px 0; text-align: left; }
+
+/* Away page */
+.away-bar { gap: 10px 16px; margin-bottom: 14px; }
+.away-week { gap: 8px; }
+.away-range { min-width: 0; }
+.away-pick { display: inline-flex; align-items: center; gap: 8px; }
+.away-count { margin: 0 0 8px; }
+.away-count b { font: 400 1.75rem/1 var(--serif); margin-right: 4px; }
+.away-table td, .away-table th { vertical-align: top; }
 /* Customise Home */
 .home-tools { display: flex; justify-content: flex-end; margin: -6px 0 8px; }
-.home-flow { align-items: start; }
-.home-flow > .wide { grid-column: 1 / -1; }
-.home-flow > div > .card { margin-top: 0; }
-.home-flow .home-totals { margin-top: 0; }
 .cust-list { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
 .cust-row { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--panel); min-height: 52px; }
 .cust-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 44px; cursor: pointer; }
@@ -1285,10 +1322,7 @@ table.list.pair .btn { white-space: nowrap; }
   .attn { grid-template-columns: 1fr 1fr; gap: 10px; }
   .attn-tile b { font-size: 1.75rem; }
   .home-team .btn { flex: 1 1 140px; justify-content: center; }
-  .home-svc-go { width: 100%; }
-  .home-svc-go .btn { flex: 1; justify-content: center; }
 }
-.home-svc-main .dot { margin-right: 8px; }
 
 /* B3: add-person dialog. The first screen is short; the rest folds under "More details". */
 details.more-details > summary { cursor: pointer; font-size: 0.8125rem; font-weight: 550; color: var(--text-2); padding: 6px 0; }
@@ -1862,7 +1896,6 @@ dialog.md-panel.se-settings { width: min(420px, 100vw); }
 .g-act-ic { display: grid; place-items: center; width: 24px; height: 24px; border: 0; background: none; color: var(--accent-text); }
 .g-act-ic .ic { width: 18px; height: 18px; }
 @media (max-width: 640px) { .g-num b { font-size: 2.125rem; } }
-.home-flow .glance { margin-top: 0; }
 .g-grid > .g-card { margin: 0; }
 
 /* Serving rules: the editor's big tick boxes, the live sentence, and the quiet line under a team. */
