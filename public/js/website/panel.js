@@ -12,7 +12,7 @@ const meta = (type, name) => (has(FIELDS, type) && has(FIELDS[type], name) ? FIE
 const choices = (values) => Object.entries(values).map(([value, label]) => ({ value, label }));
 
 // A section's line in the list: its first heading (calm, no kind), or "Section N".
-const sectionHeading = (s, n) => {
+export const sectionHeading = (s, n) => {
   const id = firstHeadingId(s);
   const find = (bl) => { for (const b of bl) { if (b.id === id) return b; if (b.type === 'columns') for (const c of b.props.cols) { const h = find(c); if (h) return h; } } return null; };
   const h = id ? find(s.blocks) : null;
@@ -26,24 +26,18 @@ export function blockTitle(b, hideWords = false) {
   return words && !hideWords ? `${BLOCKS[b.type].label}: ${String(words).slice(0, 36)}` : BLOCKS[b.type].label;
 }
 
-// ---------------------------------------------------------------- the list on the left
-
-export function outline(doc, selected) {
-  if (!doc.sections.length) return html`<p class="muted small se-note">This page is empty. Add a section to begin.</p>`;
-  const blockRows = (blocks, depth, firstHead) => blocks.map((b) => html`<li>
-      <button type="button" class="se-row" data-act="select" data-id="${b.id}" style="--depth:${depth}" ${b.id === selected ? raw('aria-current="true"') : ''}>${blockTitle(b, b.id === firstHead)}</button>
-      ${b.type === 'columns' ? html`<ul class="se-tree">${b.props.cols.map((c, i) => html`<li><span class="se-col" style="--depth:${depth + 1}">Column ${i + 1}</span><ul class="se-tree">${blockRows(c, depth + 2, firstHead)}</ul></li>`)}</ul>` : ''}
-    </li>`);
-  return html`<ul class="se-tree">${doc.sections.map((s, n) => html`<li>
-      <button type="button" class="se-row se-sec" data-act="select" data-id="${s.id}" style="--depth:0" ${s.id === selected ? raw('aria-current="true"') : ''}>${n + 1}. ${sectionHeading(s, n)}</button>
-      <ul class="se-tree">${blockRows(s.blocks, 1, firstHeadingId(s))}</ul>
-    </li>`)}</ul>`;
-}
-
 // ---------------------------------------------------------------- fields
 
+// Long help for the Words box: the first sentence stays visible, the rest sits under "Bold, lists and links".
+export function richHelp(hint) {
+  if (!hint) return '';
+  const cut = hint.indexOf('. ');
+  if (cut < 0) return html`<span class="muted small">${hint}</span>`;
+  return html`<span class="muted small">${hint.slice(0, cut + 1)}</span><details class="se-more small muted"><summary>Bold, lists and links</summary>${hint.slice(cut + 2)}</details>`;
+}
+
 function field({ kind, label, hint, values, value, f, pages }) {
-  const help = hint ? html`<span class="muted small">${hint}</span>` : '';
+  const help = hint ? (kind.k === 'rich' ? richHelp(hint) : html`<span class="muted small">${hint}</span>`) : '';
   if (kind.k === 'text') return html`<label class="field">${label}<input type="text" data-f="${f}" maxlength="${kind.max}" value="${value ?? ''}" autocomplete="off">${help}</label>`;
   if (kind.k === 'rich') return html`<label class="field">${label}<textarea data-f="${f}" rows="9" spellcheck="true">${richToText(value)}</textarea>${help}</label>`;
   if (kind.k === 'link') {
@@ -62,7 +56,7 @@ const actionBar = (what, { up, down, section }) => html`<div class="se-actions" 
     <button type="button" class="btn small" data-act="down" ${down ? '' : 'disabled'}>${icon('down')} Move down</button>
     <button type="button" class="btn small" data-act="dup">${icon('copy')} Duplicate</button>
     <button type="button" class="btn small danger" data-act="del">${icon('trash')} Remove</button>
-    ${section ? html`<button type="button" class="btn small" data-act="add-section">${icon('plus')} Add a section below</button>` : ''}
+    ${section ? html`<button type="button" class="btn small span2" data-act="add-section">${icon('plus')} Add a section below</button>` : ''}
   </div>`;
 
 function addBlockRow(containerId, col, canAdd) {
@@ -76,11 +70,11 @@ function addBlockRow(containerId, col, canAdd) {
 
 export function pagePanel(page, doc) {
   return html`<div class="stack">
-    <h2 class="se-h">This page</h2>
-    <p class="muted small" style="margin:0">${page.title} · ${page.slug === '' ? 'Front page' : `/${page.slug}`}</p>
-    <p style="margin:0">Click a section or a block on the page, or pick one from the list, to change it. Everything saves by itself.</p>
+    <h2 class="se-h">Editing ${page.title}</h2>
+    <p class="muted small" style="margin:0">${page.slug === '' ? 'Front page' : `/${page.slug}`} · ${doc.sections.length} ${doc.sections.length === 1 ? 'section' : 'sections'}</p>
+    <p style="margin:0">Click a section or a block on the page to change it. Everything saves by itself.</p>
     <div><button type="button" class="btn primary" data-act="add-section">${icon('plus')} Add a section</button></div>
-    <p class="muted small" style="margin:0">${doc.sections.length} ${doc.sections.length === 1 ? 'section' : 'sections'}. Shortcuts: Alt+↑ and Alt+↓ move the selection, Ctrl+D duplicates it, Delete removes it, Esc selects what it sits in, Ctrl+Z undoes.</p>
+    <div><button type="button" class="btn ghost small" data-act="shortcuts">Keyboard shortcuts</button></div>
   </div>`;
 }
 
@@ -128,7 +122,7 @@ export function blockPanel(doc, id, pages) {
         ${addBlockRow(b.id, i, true)}
       </fieldset>`) : ''}
     <label class="field">Move to another section<select data-move>${options(others.filter((o) => o.value !== at.section.id), '', { blank: 'Choose a section…' })}</select></label>
-    <p class="muted small" style="margin:0" data-name>${describe(doc, id)}</p>
+    <p class="sr-only" data-name>${describe(doc, id)}</p>
   </div>`;
 }
 
