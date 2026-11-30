@@ -144,7 +144,7 @@ site." Sub-items of Settings fold open under it; the current one is marked with 
 - **One primary button: Edit this page.** The page picker above the preview changes both previews; the button then says
   "Edit this page" for whichever page is shown. **Publish** is a secondary button in the status card.
 - The laptop and phone previews are the same sandboxed frame the editor uses (`sandbox="allow-scripts"`, no
-  same-origin), with pointer events off and the first screen only, faded at the bottom. They show the **draft**; a
+  same-origin), with pointer events off and the first screen only, faded toward white inside the frame. They show the **draft**; a
   small switch "Draft | Published" shows what guests see now.
 - The status card: published or not, who and when, how many changes since, and the **Before you publish** list from
   `publishWarnings` (each line has "Show me", which opens the editor on that item). "Publish history" opens the
