@@ -21,6 +21,12 @@ export async function scheduleOne(serviceId, positionId, person) {
         else body.allow_other_campus = true;
         continue;
       }
+      // Outside their usual serving rule: a preference, so the leader confirms and the spot keeps an "Outside rule" tag.
+      if (e.data?.outside_rule) {
+        if (!(await confirm('Outside their serving rule', `${displayName(person)}’s serving rule for this team is “${e.data.rule}”, and this date is outside it. Schedule them anyway? Their request will say it’s outside their usual rule, so they can easily say no.`, 'Schedule anyway', { danger: false }))) return false;
+        body.allow_outside_rule = true;
+        continue;
+      }
       if (!(await confirm('Schedule anyway?', `${displayName(person)}: ${e.message}`, 'Schedule anyway'))) return false;
       body.force = true;
     }
@@ -51,7 +57,9 @@ export async function assignDialog(serviceId, pos, taken, reload) {
   const available = list.filter((c) => !taken.has(c.id));
   let showAll = false;
   let picked;
-  const why = (c) => html`${c.conflicts.map((x) => html`<span class="pill ${x.level === 'block' ? 'bad' : 'warn'}">${x.text}</span> `)}
+  const why = (c) => html`${c.conflicts.map((x) => (x.level === 'rule'
+      ? html`<span class="pill outside" title="${x.text}">Outside rule</span> <span class="muted small">${x.rule}</span> `
+      : html`<span class="pill ${x.level === 'block' ? 'bad' : 'warn'}">${x.text}</span> `))}
     ${c.eligibility_reason ? html`<span class="pill ${c.eligible ? '' : 'warn'}">${c.eligibility_reason}</span> ` : ''}
     ${!c.plays_position ? html`<span class="pill">Not usually ${pos.name}</span> ` : ''}
     <div class="muted small">${c.last_served ? `Last served ${fmtDate(c.last_served)}` : 'Hasn’t served yet'}${c.recent_count ? ` · serving ${c.recent_count} other ${c.recent_count === 1 ? 'day' : 'days'} within 4 weeks` : ''}</div>`;

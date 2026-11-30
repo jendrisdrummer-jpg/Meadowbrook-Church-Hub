@@ -14,6 +14,7 @@ import { eligibleCampuses } from '../eligibility.js';
 import { ledPositionsClause, seesTeamDetail } from '../team-scope.js';
 import { visibleFields, valueFromText, setValues } from './fields.js';
 import { ruleView, typeOptions } from './serving-rules.js';
+import { teamDay } from '../serving-rules.js';
 
 export const STATUSES = ['guest', 'regular', 'member', 'inactive'];
 const PERSON_FIELDS = ['first_name', 'last_name', 'nickname', 'email', 'phone', 'birthdate', 'gender', 'grade', 'campus_id',
@@ -173,6 +174,7 @@ export default function peopleRoutes(db, { uploadDir }) {
         rule: ruleView(db, p.id, t.id, { showNote: seesTeamDetail(db, req.user, t.id) }),
         can_set_rule: (staff || seesTeamDetail(db, req.user, t.id)) && canCampus(req.user, campus_id) && canCampus(req.user, p.campus_id),
         service_types: typeOptions(db, { campus_id }),
+        day: teamDay(db, t.id),
       })),
       upcoming: db.prepare(`SELECT a.id, a.status, a.sent_at, s.id service_id, s.starts_at, s.title, ps.name position, c.short_name campus
         FROM assignments a JOIN services s ON s.id = a.service_id JOIN positions ps ON ps.id = a.position_id

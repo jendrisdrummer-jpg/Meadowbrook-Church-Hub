@@ -1,46 +1,10 @@
-// Serving rules: which weeks a person serves with a team. The week maths here is pure (dates in,
-// answer out, never "today"), so it can be tested without a database.
-//
-// A rule is up to three optional parts that must all be met:
-//   how often  – certain weeks of the month (1st to 5th), or every other week from a date
-//   how many   – at most N distinct service days a month on this team
-//   which ones – only certain service types
-// "Week N" is the Nth time that weekday falls in its month: ceil(day / 7), so "3rd Sunday" means
-// what people expect.
+// Serving rules on the server: loading a rule, and whether a service falls outside it. The week maths and
+// the plain words live in public/js/serving-words.js so the screens preview exactly what gets saved.
+import { weekOfMonth, onEveryOtherWeek, summary, parseWeeks, isRestrictive } from '../public/js/serving-words.js';
 
-const ORD = ['', '1st', '2nd', '3rd', '4th', '5th'];
+export { weekOfMonth, onEveryOtherWeek, summary, parseWeeks, isRestrictive };
+
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-export const weekOfMonth = (date) => Math.ceil(Number(String(date).slice(8, 10)) / 7);
-const dayNumber = (date) => Math.floor(Date.parse(`${String(date).slice(0, 10)}T00:00:00Z`) / 864e5);
-
-// Every other week from an anchor date: weeks where whole weeks since the anchor is even.
-// Works before the anchor too (the pattern runs both ways).
-export function onEveryOtherWeek(anchor, date) {
-  const weeks = Math.floor((dayNumber(date) - dayNumber(anchor)) / 7);
-  return ((weeks % 2) + 2) % 2 === 0;
-}
-
-const list = (items) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
-
-export const parseWeeks = (v) => String(v || '').split(',').map(Number).filter((n) => n >= 1 && n <= 5);
-
-// Plain words for a rule: "3rd Sundays only", "1st and 3rd Sundays · at most 2 a month · 9:00 only".
-// `day` is the weekday word ("Sunday") when the team's services share one; `typeNames` the chosen services.
-export function summary(rule, { day = null, typeNames = [] } = {}) {
-  const parts = [];
-  const weeks = Array.isArray(rule.weeks) ? rule.weeks : parseWeeks(rule.weeks);
-  if (weeks.length) parts.push(day ? `${list(weeks.map((w) => ORD[w]))} ${day}s only` : `${list(weeks.map((w) => ORD[w]))} week of the month only`);
-  else if (rule.every_other_from) parts.push(day ? `Every other ${day}` : 'Every other week');
-  if (rule.max_per_month) parts.push(`at most ${rule.max_per_month} a month`);
-  if (typeNames.length) parts.push(`${list(typeNames)} only`);
-  if (!parts.length) return 'Any week';
-  return parts.join(' · ');
-}
-
-// True when the rule restricts anything (a note alone doesn't).
-export const isRestrictive = (rule) => Boolean(parseWeeks(rule.weeks).length || rule.every_other_from || rule.max_per_month || (rule.service_type_ids || []).length);
-
 export const weekdayName = (n) => DAYS[n] ?? null;
 
 // The load of a rule row from the database, with its chosen service types.

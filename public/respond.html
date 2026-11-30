@@ -36,7 +36,8 @@
     function draw(mode = want) {
       const head = `<div class="church">${esc(a.church_name)}</div>
         <div class="when">${esc(fmt(a.starts_at))}</div>
-        <div>${esc(a.position)} · ${esc(a.team)}</div><div class="muted">${esc(a.campus)}${a.title ? ` · ${esc(a.title)}` : ''}</div>`;
+        <div>${esc(a.position)} · ${esc(a.team)}</div><div class="muted">${esc(a.campus)}${a.title ? ` · ${esc(a.title)}` : ''}</div>
+        ${a.outside_rule_text ? `<p class="small" style="margin:10px 0 0">${esc(a.outside_rule_text)}</p>` : ''}`;
       if (a.past) { box.innerHTML = `${head}<p class="muted" style="margin-top:16px">This date has passed.</p>`; return; }
       if (mode === 'done') {
         box.innerHTML = `${head}<div class="alert ${a.status === 'accepted' ? 'good' : 'info'}" style="margin-top:16px">${a.status === 'accepted'

@@ -160,8 +160,8 @@ export default async function schedule(el) {
     const ready = sel && sel.position_ids.includes(p.id) && !isAway(sel, day) && !serving(sel.id, s.id);
     const dropHere = can ? raw(`data-drop="${s.id}:${p.id}"`) : '';
     return html`<td class="${needed ? '' : 'not-needed'} ${open ? 'has-open' : ''}" ${dropHere}>
-      ${list.map((a) => html`<button type="button" class="sch-chip st-${statusOf(a)} ${a.person_id === picked ? 'mine' : ''}" data-chip="${a.id}" data-svc="${s.id}" title="${displayName(a)} · ${STATUS[statusOf(a)]}">
-        <span class="sch-dot" aria-hidden="true"></span>${displayName(a)}<span class="sr-only">, ${STATUS[statusOf(a)]}</span></button>`)}
+      ${list.map((a) => html`<button type="button" class="sch-chip st-${statusOf(a)} ${a.person_id === picked ? 'mine' : ''} ${a.outside_rule ? 'outside-rule' : ''}" data-chip="${a.id}" data-svc="${s.id}" title="${displayName(a)} · ${STATUS[statusOf(a)]}${a.outside_rule ? ' · Outside rule' : ''}">
+        <span class="sch-dot" aria-hidden="true"></span>${displayName(a)}${a.outside_rule ? html` <span class="pill outside">Outside rule</span>` : ''}<span class="sr-only">, ${STATUS[statusOf(a)]}</span></button>`)}
       ${can ? Array.from({ length: open }, () => html`<button type="button" class="sch-open ${ready ? 'ready' : ''}" data-add="${s.id}:${p.id}" title="${ready ? `Schedule ${displayName(sel)}` : 'Choose someone'}">${icon('plus')} ${ready ? sel.nickname || sel.first_name : 'Open'}</button>`)
         : open ? html`<span class="muted small">${open} open</span>` : ''}
       ${can && !open ? html`<button type="button" class="sch-more" data-add="${s.id}:${p.id}" title="${needed ? 'Add another' : 'Schedule someone (not usually needed)'}">${icon('plus')}</button>` : ''}
@@ -177,6 +177,7 @@ export default async function schedule(el) {
           ${avatar(m)}<span class="who"><b>${displayName(m)}</b>${m.is_leader ? html` <span class="pill info">Leader</span>` : ''}${reachPill(m)}
             ${m.reachable === false ? html`<span class="muted small">${reachShort(m.unreachable_reason)}</span>` : ''}
             <span class="muted small">${m.position_ids.map((id) => posName[id]).filter(Boolean).join(', ') || 'No position yet'}</span>
+            ${m.rule_summary ? html`<span class="muted small" title="${m.rule_note || ''}">${m.rule_summary}</span>` : ''}
             ${m.away.map((b) => html`<span class="small away-note">Away ${fmtDate(b.start_date < month1 ? month1 : b.start_date, { month: 'short', day: 'numeric' })}${b.end_date !== b.start_date ? ` – ${fmtDate(b.end_date, { month: 'short', day: 'numeric' })}` : ''}</span>`)}</span>
           <span class="count ${m.month_count ? '' : 'zero'}" title="Days serving this month">${m.month_count}×</span></button>`)}</div>`
         : html`<p class="muted small">No one is on this team yet. Add people on the Teams page.</p>`}
@@ -205,6 +206,7 @@ export default async function schedule(el) {
       title: displayName(a), submit: can ? 'Remove from this service' : null, danger: true, cancel: 'Close',
       body: html`<p>${pos.name} · ${fmtDate(s.starts_at, { weekday: 'long', month: 'long', day: 'numeric' })} at ${fmtTime(s.starts_at)}</p>
         ${a.status === 'declined' && a.decline_reason ? html`<p class="muted small">“${a.decline_reason}”</p>` : ''}
+        ${a.outside_rule ? html`<p class="small"><span class="pill outside">Outside rule</span> Scheduled outside their usual serving rule.</p>` : ''}
         <p><span class="pill ${a.status === 'accepted' ? 'good' : a.status === 'declined' ? 'bad' : statusOf(a) === 'draft' ? 'draft' : ''}">${STATUS[statusOf(a)]}</span></p>
         ${can && a.sent_at && a.status !== 'declined' ? html`<p class="small">${icon('info', 'ic small-ic')} If you remove them, they'll get a “No longer needed” notice.</p>` : ''}
         <p class="small"><a href="#/people/${a.person_id}">Open their profile</a> · <a href="#/services/${s.id}">Open the service</a></p>`,

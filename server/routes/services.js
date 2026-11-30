@@ -7,7 +7,7 @@ import { ensureServices } from './series.js';
 import { applyTemplate } from './templates.js';
 import { filesForSongs } from './songfiles.js';
 import { campusEligibility } from '../eligibility.js';
-import { outsideRule, outsideNote } from '../serving-rules.js';
+import { outsideRule, outsideNote, teamDay } from '../serving-rules.js';
 import { ruleView, typeOptions } from './serving-rules.js';
 import { ledTeamIds, seesTeamDetail, ledPositionsClause } from '../team-scope.js';
 import { notifyScheduled, notifyResponse, remindPending, notifyUnscheduled, assignmentRow, unreachableReasons } from '../notify.js';
@@ -669,9 +669,10 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
     if (!pid) return res.json({ linked: false, assignments: [], blockouts: [], teams: [] });
     const myTeams = db.prepare(`SELECT t.id, t.name, t.color, t.campus_id, t.members_set_rules, tm.is_leader, ps.name position FROM team_members tm JOIN teams t ON t.id = tm.team_id
         LEFT JOIN positions ps ON ps.id = tm.position_id WHERE tm.person_id = ? ORDER BY t.name`).all(pid)
-      .map(({ campus_id, members_set_rules, ...t }) => ({ ...t, members_set_rules: Boolean(members_set_rules), rule: ruleView(db, pid, t.id, { showNote: true }), service_types: typeOptions(db, { campus_id }) }));
+      .map(({ campus_id, members_set_rules, ...t }) => ({ ...t, members_set_rules: Boolean(members_set_rules), rule: ruleView(db, pid, t.id, { showNote: true }), service_types: typeOptions(db, { campus_id }), day: teamDay(db, t.id) }));
     res.json({
       linked: true,
+      person_id: pid,
       assignments: db.prepare(`SELECT a.id, a.status, a.decline_reason, a.outside_rule, s.id service_id, s.starts_at, s.title, s.series,
           ps.name position, ps.team_id, t.name team, t.color team_color, c.name campus, c.short_name campus_short, c.address
         FROM assignments a JOIN services s ON s.id = a.service_id JOIN positions ps ON ps.id = a.position_id

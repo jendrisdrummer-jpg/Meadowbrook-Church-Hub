@@ -23,7 +23,13 @@ export default async function team(el, id, opts = {}) {
 
   mount(el, html`
     <div class="row muted" style="margin:-6px 0 14px"><span class="dot" style="background:${t.color}"></span>${t.campus_id ? campusName(t.campus_id) : 'All campuses'}
-      · ${roster.length} ${roster.length === 1 ? 'person' : 'people'}${t.description ? html` · ${t.description}` : ''}</div>
+      · ${roster.length} ${roster.length === 1 ? 'person' : 'people'}${t.description ? html` · ${t.description}` : ''}
+      ${t.rule_count ? html` · <span data-rule-count>${t.rule_count} ${t.rule_count === 1 ? 'person has' : 'people have'} serving rules</span>` : ''}</div>
+    ${manage ? html`<div class="card">
+      <h2>Serving rules</h2>
+      <label class="check" style="min-height:44px"><input type="checkbox" data-members-set ${t.members_set_rules ? 'checked' : ''}> Members can set their own serving rule</label>
+      <p class="muted small" style="margin:0">${t.members_set_rules ? 'Volunteers can say which weeks they serve, under My teams in the app. ' : 'Volunteers can’t change their serving pattern for this team. '}You and staff can always set one on a person’s page.${t.rule_count ? ` ${t.rule_count} ${t.rule_count === 1 ? 'person has' : 'people have'} one now, so check you still have the coverage you need.` : ''}</p>
+    </div>` : ''}
     <div class="card">
       <h2>Positions</h2>
       <p class="muted small" style="margin-top:-4px">${manage ? 'Click a position to rename it. Drag to reorder. Add as many as you need.' : ''}</p>
@@ -174,6 +180,10 @@ export default async function team(el, id, opts = {}) {
     if (!dragging) return;
     dragging = null;
     try { await put(`/teams/${t.id}/positions/order`, { ids: [...chipBox.querySelectorAll('[data-pos]')].map((c) => Number(c.dataset.pos)) }); reload(); } catch (e) { fail(e); }
+  });
+
+  el.querySelector('[data-members-set]')?.addEventListener('change', async (e) => {
+    try { await patch(`/teams/${t.id}`, { members_set_rules: e.target.checked }); toast(e.target.checked ? 'Members can set their own serving rule.' : 'Only leaders and staff can set serving rules now.'); reload(); } catch (err) { e.target.checked = !e.target.checked; fail(err); }
   });
 
   el.onclick = async (e) => {
