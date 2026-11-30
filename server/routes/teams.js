@@ -116,7 +116,7 @@ export default function teamRoutes(db) {
     if (!canManage(req, t)) throw forbidden();
     const b = { ...req.body };
     if (b.name !== undefined) b.name = required(b.name, 'Team name');
-    if (b.members_set_rules !== undefined) b.members_set_rules = b.members_set_rules ? 1 : 0;
+    if (b.members_set_rules !== undefined) b.members_set_rules = b.members_set_rules === true || b.members_set_rules === 1 ? 1 : 0; // anything but true or 1 is off
     if (b.campus_id !== undefined) {
       if (rank(req.user.role) < rank('staff')) throw forbidden();
       b.campus_id = int(b.campus_id);

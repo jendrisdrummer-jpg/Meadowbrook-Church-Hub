@@ -47,11 +47,18 @@ export default function servingRuleRoutes(db) {
     if (!self && !leads && !staff) throw forbidden();
     const person = db.prepare('SELECT id, first_name, campus_id FROM people WHERE id = ?').get(personId);
     const team = db.prepare('SELECT * FROM teams WHERE id = ?').get(teamId);
-    if (!person) throw notFound('Person');
-    if (!team) throw notFound('Team');
-    if (!db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND person_id = ?').get(team.id, person.id)) throw bad(`${person.first_name} isn’t on ${team.name}.`);
-    // Leaders and staff stay inside their campuses; a person always may open their own.
+    // Not found reads the same as not allowed unless the caller could see everything anyway.
+    if (!person || !team) {
+      if (!self && req.user.campusIds) throw forbidden();
+      throw notFound(person ? 'Team' : 'Person');
+    }
+    // Leaders and staff stay inside their campuses (checked before anything about the person or team is
+    // revealed); a person always may open their own.
     const inReach = canCampus(req.user, person.campus_id) && canCampus(req.user, team.campus_id);
+    if (!self && !inReach) throw forbidden();
+    if (!db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND person_id = ?').get(team.id, person.id)) {
+      throw bad(self ? 'You’re not on that team.' : `${person.first_name} isn’t on ${team.name}.`);
+    }
     if (staff && inReach) return { person, team, self };
     if (leads && inReach) return { person, team, self };
     if (self) {
@@ -78,6 +85,7 @@ export default function servingRuleRoutes(db) {
   r.put('/people/:id/teams/:teamId/rule', requireRole('volunteer'), (req, res) => {
     const { person, team, self } = authorize(req);
     const v = clean(db, team, req.body || {});
+    const before = loadRule(db, person.id, team.id);
     tx(db, () => {
       db.prepare(`INSERT INTO serving_rules (person_id, team_id, weeks, every_other_from, max_per_month, note, updated_by, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
@@ -88,7 +96,7 @@ export default function servingRuleRoutes(db) {
       for (const id of v.ids) db.prepare('INSERT INTO serving_rule_services (person_id, team_id, service_type_id) VALUES (?, ?, ?)').run(person.id, team.id, id);
     });
     const view = ruleView(db, person.id, team.id, { showNote: true });
-    audit(db, req, 'serving_rule.set', { person_id: person.id, team_id: team.id, rule: view.summary, note: Boolean(v.note), by_self: self });
+    audit(db, req, 'serving_rule.set', { person_id: person.id, team_id: team.id, rule: view.summary, was: before ? summaryFor(db, before, team.id) : null, note_changed: (before?.note || '') !== v.note, by_self: self });
     res.json({ rule: view });
   });
 

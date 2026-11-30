@@ -189,8 +189,7 @@ test('the person page shows the rule; the note only to staff and that team’s l
   assert.equal(asTom.rule.updated_by_name, 'Tom');
   assert.equal(asTom.can_set_rule, true);
   const asLee = (await api('lee', 'GET', `/people/${ID.vic}`)).data.teams.find((t) => t.id === ID.team);
-  assert.equal(asLee.rule.summary, '1st and 3rd Sundays only');
-  assert.equal(asLee.rule.note, undefined);
+  assert.equal(asLee.rule, null); // a leader of another team gets no rule at all
   assert.equal(asLee.can_set_rule, false);
   assert.equal((await api('staff', 'GET', `/people/${ID.vic}`)).data.teams.find((t) => t.id === ID.team).rule.note, 'Back in the spring');
   // The person sees their own, note included, with the team's setting.
@@ -397,4 +396,78 @@ test('deleting a team or a service type removes the rules that depend on it', ()
   db.prepare("INSERT INTO serving_rules (person_id, team_id) VALUES (?, 900)").run(ID.vic);
   db.prepare('DELETE FROM teams WHERE id = 900').run();
   assert.equal(db.prepare('SELECT COUNT(*) n FROM serving_rules WHERE team_id = 900').get().n, 0);
+});
+
+// ---------------------------------------------------------------- security review fixes
+test('reach is checked before anything about the person or team is revealed', async () => {
+  reset();
+  // South-only staff, a North person who is not on the team: forbidden, with no first name in the answer.
+  db.prepare("INSERT INTO users (email, role, campus_ids) VALUES ('s2@mb.org', 'staff', '[2]')").run();
+  const r1 = await rule('southstaff', 'nora', ID.team, third);
+  assert.equal(r1.status, 403);
+  assert.doesNotMatch(JSON.stringify(r1.data), /Nora/);
+  assert.equal((await rule('southstaff', 'nora', 99999, third)).status, 403); // not found reads the same
+  // A North-only leader of Worship can't reach a South person.
+  const nid = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id) VALUES ('Nick', 'North', 1)").run().lastInsertRowid);
+  db.prepare('INSERT INTO team_members (team_id, person_id, position_id, is_leader) VALUES (?, ?, ?, 1)').run(ID.team, nid, ID.pos);
+  const uid = Number(db.prepare("INSERT INTO users (email, role, campus_ids, person_id) VALUES ('nick@mb.org', 'leader', '[1]', ?)").run(nid).lastInsertRowid);
+  startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies.nick = v.split(';')[0]; } }, uid);
+  const r2 = await rule('nick', 'lux', ID.team, third);
+  assert.equal(r2.status, 403);
+  assert.doesNotMatch(JSON.stringify(r2.data), /Lux/);
+  // A volunteer asking about a team they aren't on isn't told the team's name.
+  db.prepare("INSERT INTO teams (id, name, campus_id) VALUES (901, 'Secret South Team', 2)").run();
+  const r3 = await rule('sarah', 'sarah', 901, third);
+  assert.equal(r3.status, 400);
+  assert.doesNotMatch(JSON.stringify(r3.data), /Secret/);
+  assert.match(r3.data.error, /You’re not on that team/);
+});
+
+test('GET /schedule?team_id= is limited to the team’s campus, and a missing team is 404', async () => {
+  reset();
+  assert.equal((await api('southstaff', 'GET', `/schedule?month=2026-03&team_id=${ID.team}`)).status, 403);
+  assert.equal((await api('staff', 'GET', '/schedule?month=2026-03&team_id=99999')).status, 404);
+  await rule('tom', 'vic', ID.team, { weeks: [1], note: 'Back in the spring' });
+  const ok = await api('staff', 'GET', `/schedule?month=2026-03&team_id=${ID.team}`);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.members.find((m) => m.id === ID.vic).rule_note, 'Back in the spring');
+});
+
+test('the person page sends a rule only to those who see the team in full', async () => {
+  reset();
+  await rule('tom', 'vic', ID.team, { weeks: [1], note: 'Back in the spring' });
+  const asLee = (await api('lee', 'GET', `/people/${ID.vic}`)).data.teams.find((t) => t.id === ID.team);
+  assert.equal(asLee.rule, null); // Lee leads Greeters, not Worship
+  // South-only staff see a South person on a North team without the note.
+  const sid = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id) VALUES ('Sue', 'South', 2)").run().lastInsertRowid);
+  db.prepare('INSERT INTO team_members (team_id, person_id, position_id) VALUES (?, ?, ?)').run(ID.team, sid, ID.pos);
+  db.prepare("INSERT INTO serving_rules (person_id, team_id, weeks, note) VALUES (?, ?, '2', 'private')").run(sid, ID.team);
+  const asSouth = (await api('southstaff', 'GET', `/people/${sid}`)).data.teams.find((t) => t.id === ID.team);
+  assert.equal(asSouth.rule?.note, undefined);
+  // The person sees their own, note included.
+  assert.equal((await api('vic', 'GET', '/my/schedule')).data.teams.find((t) => t.id === ID.team).rule.note, 'Back in the spring');
+});
+
+test('audit lines say what a rule was and whether the note changed; merge counts rules', async () => {
+  reset();
+  await rule('tom', 'vic', ID.team, { weeks: [1], note: 'a' });
+  await rule('tom', 'vic', ID.team, { weeks: [3], note: 'a' });
+  const rows = db.prepare("SELECT detail FROM audit_log WHERE action = 'serving_rule.set' ORDER BY id").all().map((r) => JSON.parse(r.detail));
+  assert.equal(rows[0].was, null);
+  assert.equal(rows[0].note_changed, true);
+  assert.equal(rows[1].was, '1st Sundays only');
+  assert.equal(rows[1].note_changed, false);
+  const d2 = Number(db.prepare("INSERT INTO people (first_name, last_name, campus_id) VALUES ('Dee', 'Two', 1)").run().lastInsertRowid);
+  db.prepare('INSERT INTO team_members (team_id, person_id, position_id) VALUES (?, ?, ?)').run(ID.team, d2, ID.pos);
+  db.prepare("INSERT INTO serving_rules (person_id, team_id, weeks) VALUES (?, ?, '2')").run(d2, ID.team);
+  await api('admin', 'POST', `/people/${ID.vic}/merge`, { duplicate_id: d2 });
+  assert.match(db.prepare("SELECT detail FROM audit_log WHERE action = 'person.merge' ORDER BY id DESC").get().detail, /rules_moved: 0, rules_dropped: 1/);
+});
+
+test('members_set_rules is on only for true or 1', async () => {
+  reset();
+  for (const [value, want] of [[true, 1], [false, 0], ['false', 0], ['no', 0], [1, 1], [0, 0], ['1', 0]]) {
+    await api('tom', 'PATCH', `/teams/${ID.team}`, { members_set_rules: value });
+    assert.equal(db.prepare('SELECT members_set_rules v FROM teams WHERE id = ?').get(ID.team).v, want, String(value));
+  }
 });

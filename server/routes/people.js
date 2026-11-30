@@ -171,7 +171,9 @@ export default function peopleRoutes(db, { uploadDir }) {
         WHERE tm.person_id = ? AND t.archived = 0 ORDER BY t.name`).all(p.id).map(({ campus_id, members_set_rules, ...t }) => ({
         ...t,
         members_set_rules: Boolean(members_set_rules),
-        rule: ruleView(db, p.id, t.id, { showNote: seesTeamDetail(db, req.user, t.id) }),
+        // The rule (and its note) only for those who see the team in full, and the person's own page.
+        rule: seesTeamDetail(db, req.user, t.id) || p.id === req.user.personId
+          ? ruleView(db, p.id, t.id, { showNote: (seesTeamDetail(db, req.user, t.id) && canCampus(req.user, campus_id)) || p.id === req.user.personId }) : null,
         can_set_rule: (staff || seesTeamDetail(db, req.user, t.id)) && canCampus(req.user, campus_id) && canCampus(req.user, p.campus_id),
         service_types: typeOptions(db, { campus_id }),
         day: teamDay(db, t.id),
@@ -355,6 +357,7 @@ export default function peopleRoutes(db, { uploadDir }) {
       const hh = getHousehold(dup.household_id);
       if (hh && !canCampus(req.user, hh.campus_id)) throw new HttpError(403, 'The duplicate belongs to a family at a campus you don’t cover, so it can’t be merged here. Ask an admin who covers that campus to merge them.');
     }
+    let rulesMoved = 0; let rulesDropped = 0; // serving rules carried over, and the duplicate's that lost to the kept person's
     let keptCustomer = false; // both had a Stripe customer: the duplicate's stays where it is
     const movedUsers = []; // accounts whose linked person changes: their live chat reconnects
     tx(db, () => {
@@ -364,7 +367,8 @@ export default function peopleRoutes(db, { uploadDir }) {
       db.prepare('UPDATE OR IGNORE team_members SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
       // Serving rules: the kept person's rule for a team wins; the duplicate's moves only where there is none.
       for (const rule of db.prepare('SELECT * FROM serving_rules WHERE person_id = ?').all(dup.id)) {
-        if (db.prepare('SELECT 1 FROM serving_rules WHERE person_id = ? AND team_id = ?').get(keep.id, rule.team_id)) continue;
+        if (db.prepare('SELECT 1 FROM serving_rules WHERE person_id = ? AND team_id = ?').get(keep.id, rule.team_id)) { rulesDropped++; continue; }
+        rulesMoved++;
         db.prepare(`INSERT INTO serving_rules (person_id, team_id, weeks, every_other_from, max_per_month, note, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(keep.id, rule.team_id, rule.weeks, rule.every_other_from, rule.max_per_month, rule.note, rule.updated_by, rule.updated_at);
         db.prepare(`INSERT INTO serving_rule_services (person_id, team_id, service_type_id) SELECT ?, team_id, service_type_id FROM serving_rule_services WHERE person_id = ? AND team_id = ?`)
@@ -439,7 +443,7 @@ export default function peopleRoutes(db, { uploadDir }) {
       if (dupNotes) db.prepare("UPDATE people SET notes = trim(coalesce(notes, '') || CASE WHEN trim(coalesce(notes, '')) = '' THEN '' ELSE char(10) END || ?) WHERE id = ?").run(`From merged record: ${dupNotes}`, keep.id);
     });
     for (const id of movedUsers) closeStreams({ userId: id });
-    audit(db, req, 'person.merge', `${dup.id} → ${keep.id}${keptCustomer ? ' (both had a giving customer; the duplicate’s was left in place)' : ''}`);
+    audit(db, req, 'person.merge', `${dup.id} → ${keep.id}${rulesMoved || rulesDropped ? ` (rules_moved: ${rulesMoved}, rules_dropped: ${rulesDropped})` : ''}${keptCustomer ? ' (both had a giving customer; the duplicate’s was left in place)' : ''}`);
     if (!keep.household_id && dup.household_id) audit(db, req, 'household.member_add', { person_id: keep.id, household_id: dup.household_id, role: getPerson(keep.id).household_role, via: 'merge' });
     // The duplicate's existing account moves with the merge (it was already linked; nobody new is linked).
     for (const x of dupUsers) audit(db, req, 'user.link', { user_id: x.id, person_id: keep.id, from_person_id: dup.id, via: 'merge' });

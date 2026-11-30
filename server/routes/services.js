@@ -496,6 +496,12 @@ export default function serviceRoutes(db, { now = () => new Date() } = {}) {
     // A leader who isn't staff sees only the teams they lead here.
     const led = ledTeamIds(db, req.user);
     if (led && teamId && !led.has(teamId)) throw forbidden();
+    // The team's roster, rules and notes only go to someone who covers its campus.
+    if (teamId) {
+      const t = db.prepare('SELECT campus_id FROM teams WHERE id = ?').get(teamId);
+      if (!t) throw notFound('Team');
+      if (!canCampus(req.user, t.campus_id)) throw forbidden();
+    }
     ensureServices(db);
     const cf = campusFilter(req.user, 's.campus_id');
     const services = db.prepare(`SELECT s.id, s.campus_id, s.service_type_id, s.title, s.starts_at, s.duration_min, s.locked,
