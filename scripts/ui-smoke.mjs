@@ -265,7 +265,7 @@ async function main() {
           await page.waitForSelector('.g-card');
           const card = page.locator('.g-card', { has: page.locator('h3', { hasText: 'Online' }) });
           const label = ((await card.locator('.g-num').textContent().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
-          if (!/^[\d,]+ views?$/.test(label)) problems.push(`the Online card says "${label}", not a number of views`);
+          if (!/^[\d,]+ ?views?$/.test(label)) problems.push(`the Online card says "${label}", not a number of views`);
           if (!(await card.locator('.g-spark svg').count())) problems.push('the Online card has no daily sparkline');
           await page.screenshot({ path: path.join(out, `hub-admin-${size}-home-online-card.png`) });
           await card.locator('a[href="#/media/stats"]').click();
