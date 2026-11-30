@@ -103,7 +103,12 @@
     const $ = (s) => document.querySelector(s);
     const q = new URLSearchParams(location.search);
     // Return to where sign-in started (e.g. the member app), on this site only.
-    const next = /^\/(?![/\\])/.test(q.get('next') || '') ? q.get('next') : '/';
+    // Control characters (a tab inside "//" is dropped by browsers) and backslashes are refused.
+    const safeNext = (v) => {
+      if (!v || /[\x00-\x20\\]/.test(v) || !v.startsWith('/') || v.startsWith('//')) return '/';
+      try { return new URL(v, location.origin).origin === location.origin ? v : '/'; } catch { return '/'; }
+    };
+    const next = safeNext(q.get('next'));
     const inApp = next.startsWith('/app/');
     $('#google').href = `/auth/google?next=${encodeURIComponent(next)}`;
 
