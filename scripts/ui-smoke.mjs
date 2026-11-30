@@ -365,6 +365,16 @@ async function main() {
             await page.click('.pg-menu [data-act=up]');
             await page.waitForTimeout(300);
             if ((await order()).indexOf(ref) !== was.indexOf(ref)) problems.push('Move up in the … menu did not put the page back');
+            // The menu starts full (Home and six more), so a folder needs a page hidden first; then the full menu says no kindly.
+            await page.click('[data-add-folder]');
+            await page.fill('dialog[open] input[name=label]', 'Too many');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForSelector('.toast');
+            if (!/room for 7 items/.test(await page.locator('.toast').first().textContent())) problems.push('a full menu does not explain itself when adding a folder');
+            await page.click('dialog[open] [data-close]');
+            await page.locator(`[data-ref="${ref}"] [data-more]`).first().click();
+            await page.click('.pg-menu [data-act=hide]');
+            await page.waitForTimeout(300);
             // A folder, then search.
             await page.click('[data-add-folder]');
             await page.fill('dialog[open] input[name=label]', 'Smoke folder');
