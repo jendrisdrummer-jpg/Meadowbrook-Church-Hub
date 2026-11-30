@@ -686,13 +686,19 @@ async function main() {
               if (!/Move cancelled/.test(await live())) problems.push(`R5: Esc in a drag said “${await live()}”`);
               if ((await page.locator('[data-dropline]').isVisible()) || (await page.locator('[data-ghost]').isVisible())) problems.push('R5: the drop line or the name tag stayed after Esc');
               if ((await draftJson()) !== still || (await labels()).join('|') !== before.join('|')) problems.push('R5: Esc did not leave the page exactly as it was');
-              // 3. A refused drop: Columns can’t go inside columns. It says why and changes nothing.
+              // 3. A refused drop: Columns can’t go inside columns. It says why and changes nothing. (A columns block over its own columns is
+              // not refused, so the block is copied with Ctrl+D and the copy, which is selected, is carried over the original's column.)
               const cols = fr.locator('.b-columns').first();
               await cols.scrollIntoViewIfNeeded();
               await page.waitForTimeout(300);
               const cb = await cols.boundingBox();
               await page.mouse.click(cb.x + 6, cb.y + cb.height - 6); // the columns block's own corner, outside both columns
               await barVisible('block');
+              await page.keyboard.press('Control+d');
+              await page.waitForTimeout(500);
+              await barVisible('block');
+              await cols.scrollIntoViewIfNeeded();
+              await page.waitForTimeout(400);
               const g3 = await page.locator('.se-fbar[data-fbar=block] [data-act=drag-handle]').boundingBox();
               const col1 = await cols.locator('.col').first().boundingBox();
               await saved();
@@ -712,6 +718,9 @@ async function main() {
               if (await page.locator('.toast', { hasText: 'Columns can’t go' }).count()) problems.push('R5: a refused drop also put up a pop-up message (it is said once, aloud)');
               if (!/Columns can’t go inside columns/.test(await live())) problems.push(`R5: the refused drop was announced as “${await live()}”`);
               if ((await draftJson()) !== colBeforeDrop) problems.push('R5: a refused drop changed the page');
+              await page.keyboard.press('Control+z'); // take the copy away again
+              await page.waitForTimeout(400);
+              await saved();
               // 4. "+" between blocks opens the Blocks drawer aimed at that gap; "+" between sections opens the gallery there.
               await fr.locator('body').evaluate(() => window.scrollTo(0, 0));
               await page.waitForTimeout(300);
@@ -847,7 +856,7 @@ async function main() {
               await page.waitForTimeout(300);
               if (!(await fr.locator('[data-typing]').count())) problems.push('R5: F2 did not start typing in place');
               const hAttr = await fr.locator('[data-typing]').evaluate((el) => [el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-multiline')]);
-              if (hAttr.join('|') !== 'textbox|Heading text|null') problems.push(`R5: a heading being typed in is not a named text box (${hAttr.join('|')})`);
+              if (hAttr[0] !== 'textbox' || hAttr[1] !== 'Heading text' || hAttr[2] !== null) problems.push(`R5: a heading being typed in is not a named text box (${hAttr.join('|')})`);
               const blocksBefore = await fr.locator('.b').count();
               await page.keyboard.press('End');
               await page.keyboard.press('Backspace');
