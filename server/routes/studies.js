@@ -532,16 +532,18 @@ export default function studyRoutes(db, { now = () => new Date() } = {}) {
   });
 
   // Where a logged session is posted. Church-wide, one chat, picked from the team and group chats the person can open.
-  // Any coordinator (the Bible studies switch, the person who leads the Bible study team), staff member or admin may
-  // change it, whatever campuses their account covers: the choice is limited to chats they can open themselves.
+  // Only the coordinator (the Bible studies switch, any role, any campus reach) or an admin may change it. Staff
+  // without the switch can open the page and read it, no more. The choice is limited to chats they can open.
+  const canChangeChat = (u) => Boolean(u.studies) || rank(u.role) >= rank('admin');
   const chatSetting = () => {
     const id = getSetting(db, 'study_chat_id', null);
     return { post_to_chat: getSetting(db, 'study_chat_post', true) !== false, chat_id: id, chat_name: id ? hooks.studyChatName?.(id) || '' : '' };
   };
   r.get('/studies/settings', requireStudies, (req, res) => {
-    res.json({ ...chatSetting(), can_change: canStudies(req.user), chats: hooks.studyChats?.(req) ?? [] });
+    res.json({ ...chatSetting(), can_change: canChangeChat(req.user), chats: hooks.studyChats?.(req) ?? [] });
   });
   r.put('/studies/settings', requireStudies, (req, res) => {
+    if (!canChangeChat(req.user)) throw new HttpError(403, 'Only your Bible studies coordinator or an admin can change this.');
     const b = req.body || {};
     if (b.post_to_chat !== undefined && typeof b.post_to_chat !== 'boolean') throw bad('Say whether to post to the chat.');
     const now = chatSetting();

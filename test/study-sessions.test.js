@@ -289,7 +289,7 @@ test('people merge moves the sessions to the kept person', async () => {
   assert.deepEqual(JSON.parse(db.prepare('SELECT students FROM study_sessions WHERE study_id = ?').get(S.tom).students), [{ id: P.jane, name: 'Jane Test' }, { id: P.tom, name: 'Tommy Test' }], 'student ids follow the kept person, in order');
 });
 
-test('who may change the chat setting: coordinators (the Bible study team leader), staff and admins; nobody else', async () => {
+test('who may change the chat setting: the coordinator switch or an admin; staff without the switch cannot', async () => {
   // The Bible study team leader is the coordinator: the person with the Bible studies switch, led by a team here.
   const team = (name) => Number(db.prepare('INSERT INTO teams (name) VALUES (?)').run(name).lastInsertRowid);
   const lead = (key, teamId, role, campuses, flag) => {
@@ -301,24 +301,30 @@ test('who may change the chat setting: coordinators (the Bible study team leader
   lead('studylead', team('Bible study'), 'leader', null, 1);          // leads the Bible study team, has the switch
   lead('musiclead', team('Worship band'), 'leader', null, 0);         // leads another team
   lead('northadmin', team('Ushers'), 'admin', '[1]', 0);              // campus-limited admin
+  lead('staffplain', team('Office'), 'staff', null, 0);               // staff without the coordinator switch
+  lead('staffcoord', team('Welcome'), 'staff', null, 1);              // staff who is also the coordinator
   const before = getSetting(db, 'study_chat_post', true);
   const set = (who, v, hdr = true) => fetch(`${base}/api/studies/settings`, { method: 'PUT', headers: { 'content-type': 'application/json', ...(hdr ? { 'x-mb': '1' } : {}), cookie: cookies[who] }, body: JSON.stringify({ post_to_chat: v }) });
   // Cannot: another team's leader, a teacher, a plain member (and nothing changes).
-  for (const who of ['musiclead', 'sarah', 'vol']) {
+  for (const who of ['musiclead', 'sarah', 'vol', 'staffplain']) {
     assert.equal((await set(who, !before)).status, 403, who);
-    assert.equal((await api(who, 'GET', '/studies/settings')).status, 403, who);
+    if (who !== 'staffplain') assert.equal((await api(who, 'GET', '/studies/settings')).status, 403, who);
   }
+  // Staff can open the page and read the setting, but are told they can't change it.
+  const sg = await api('staffplain', 'GET', '/studies/settings');
+  assert.equal(sg.status, 200);
+  assert.equal(sg.data.can_change, false);
   assert.equal(getSetting(db, 'study_chat_post', true), before);
   // x-mb is still required.
   assert.equal((await set('studylead', !before, false)).status, 403);
   assert.equal(getSetting(db, 'study_chat_post', true), before);
-  // Can: the Bible study team leader, a campus-limited coordinator, a campus-limited admin, an all-campus admin.
+  // Can: the Bible study team leader, a campus-limited coordinator, staff who hold the switch, any admin.
   const audited = audits('study.settings').length;
   assert.equal((await api('studylead', 'GET', '/studies/settings')).data.can_change, true);
-  for (const who of ['studylead', 'northcoord', 'northadmin', 'admin']) {
+  for (const who of ['studylead', 'northcoord', 'northadmin', 'admin', 'staffcoord']) {
     assert.equal((await set(who, !getSetting(db, 'study_chat_post', true))).status, 200, who);
   }
-  assert.equal(audits('study.settings').length, audited + 4, 'every change is audited');
+  assert.equal(audits('study.settings').length, audited + 5, 'every change is audited');
   assert.equal(getSetting(db, 'study_chat_post', true), before);
   assert.equal((await api('coord', 'PUT', '/studies/settings', { post_to_chat: before })).status, 200);
 });

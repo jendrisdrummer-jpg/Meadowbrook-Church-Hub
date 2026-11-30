@@ -157,7 +157,7 @@ export default async function studies(el) {
           <label class="field wide">Chat<select data-chat ${readOnly ? 'disabled' : ''}>${options(settings.chats.concat(settings.chat_id && !settings.chats.some((c) => c.id === settings.chat_id) ? [{ id: settings.chat_id, name: settings.chat_name || 'A chat you can’t open' }] : []).map((c) => ({ value: c.id, label: c.name })), settings.chat_id ?? '', { blank: 'Choose a chat…' })}</select>
             ${settings.chats.length ? '' : html`<small class="muted">You don’t belong to any team or group chats yet. Ask to be added to the one for Bible studies, then come back.</small>`}</label></div>
         ${settings.post_to_chat && !settings.chat_id ? html`<p class="small" style="margin:0 0 8px">Choose a chat to start posting.</p>` : ''}
-        ${readOnly ? html`<p class="muted small" style="margin:0">Ask your Bible studies coordinator or an admin to change this.</p>` : html`<button type="button" class="btn small" data-save-chat>Save</button>`}</div>`);
+        ${readOnly ? html`<p class="muted small" style="margin:0">Only your Bible studies coordinator or an admin can change this.</p>` : html`<button type="button" class="btn small" data-save-chat>Save</button>`}</div>`);
     bindSessions($('[data-recent]', panel), rows, refresh);
     const save = $('[data-save-chat]', panel);
     if (save) save.onclick = async () => {
