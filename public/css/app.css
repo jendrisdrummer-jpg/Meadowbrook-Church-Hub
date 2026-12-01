@@ -1505,8 +1505,8 @@ fieldset.field > legend { padding: 0; font-weight: 600; margin-bottom: 6px; }
   .notify-options > summary { min-height: 44px; }
   .toggle-row, label.check { min-height: 44px; }
 }
-/* Tick boxes are 22px (a 13px box is too small to hit); in a label the whole row is the target. */
-label.check input[type=checkbox], label.check input[type=radio], .toggle-row input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+/* Tick boxes are 22px (a 13px box is too small to hit); in a label the whole row is the target. On/off switches (.switch) keep their own 46x28 size. */
+label.check input[type=checkbox]:not(.switch), label.check input[type=radio], .toggle-row input[type=checkbox]:not(.switch) { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
 .toggle-row { cursor: pointer; }
 .fill-hint { align-self: center; }
 
