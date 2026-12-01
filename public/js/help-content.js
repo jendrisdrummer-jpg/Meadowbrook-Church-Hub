@@ -215,7 +215,7 @@ const SECTIONS = [
     hub: [
       html`Staff and admins can use it. Team leaders can use it once the church office has given them access.`,
       html`If you need to use it, ask the church office to give your account access.`,
-      html`It’s ${b('Kids Check-in')} under ${b('Sundays')} in the menu. Without access, it tells you to ask the office.`,
+      html`It’s ${b('Kids check-in')} under ${b('Sundays')} in the menu. Without access, it tells you to ask the office.`,
     ],
   },
   {

@@ -56,7 +56,7 @@ export async function newServiceDialog(date) {
       <label class="field">Campus<select name="campus_id" required>${options(camps.map((c) => ({ value: c.id, label: c.name })), state.campusId ?? camps[0]?.id)}</select></label>
       <label class="field">Date<input type="date" name="date" value="${date || ''}" required></label>
       <label class="field">Starts<input type="time" name="time" value="09:00" required></label>
-      <label class="field">Length (minutes)<input type="number" name="duration_min" value="75" min="5"></label>
+      <label class="field">Length (minutes)<input type="number" name="duration_min" value="75" min="5" max="1440"></label>
       <fieldset class="field wide" style="border:0;padding:0;margin:0;min-width:0" data-how>
         <legend style="padding:0;margin-bottom:6px">How often</legend>
         <div style="display:flex;gap:20px;flex-wrap:wrap">
@@ -154,7 +154,7 @@ export async function editServiceDialog(s) {
       ${s.type ? html`<div class="alert info wide small">${icon('calendar')} ${repeatLabel(s.type)}</div>` : ''}
       <label class="field">Date<input type="date" name="date" value="${s.starts_at.slice(0, 10)}" required></label>
       <label class="field">Starts<input type="time" name="time" value="${s.starts_at.slice(11)}" required></label>
-      <label class="field">Length (minutes)<input type="number" name="duration_min" value="${s.duration_min}"></label>
+      <label class="field">Length (minutes)<input type="number" name="duration_min" value="${s.duration_min}" min="1" max="1440"></label>
       <label class="field">Sermon series<input type="text" name="series" value="${s.series}"></label>
       <label class="field wide">Title<input type="text" name="title" value="${s.title}"></label>
       <label class="field wide">Notes for the team<textarea name="notes">${s.notes}</textarea></label>
@@ -244,7 +244,7 @@ export async function seriesDialog(t) {
       <label class="field">Name<input type="text" name="name" value="${t.name}" required></label>
       <label class="field">Title on each service (optional)<input type="text" name="title" value="${t.default_title}" placeholder="Sunday Morning"></label>
       <label class="field">Starts<input type="time" name="start_time" value="${t.start_time}" required></label>
-      <label class="field">Length (minutes)<input type="number" name="duration_min" value="${t.duration_min}" min="5"></label>
+      <label class="field">Length (minutes)<input type="number" name="duration_min" value="${t.duration_min}" min="5" max="1440"></label>
       <label class="field">Ends<input type="date" name="ends_on" value="${t.ends_on || ''}" min="${today}"><span class="muted small">Leave empty to keep going.</span></label>
       <label class="field">Template<select name="template_id">${options(templates.map((x) => ({ value: x.id, label: x.name })), t.template_id, { blank: 'None' })}</select>
         <span class="muted small">Upcoming services without a plan yet get it too.</span></label>
