@@ -1140,13 +1140,14 @@ async function main() {
             await page.screenshot({ path: path.join(out, 'r6-picker-multiple-desktop-light.png') });
             await page.click('dialog button[type=submit]');
             await fr.locator('.b-gallery li').nth(2).waitFor({ timeout: 6000 }).catch(() => problems.push('the gallery did not show three photos'));
-            await fr.locator('.b-gallery').scrollIntoViewIfNeeded();
-            await page.waitForTimeout(800); // photos below the fold load when they come near the screen
+            await fr.locator('.b-gallery').evaluate((el) => el.scrollIntoView({ block: 'center' })); // (not Playwright's own scroll: the editor is scrolling the frame smoothly too)
+            await page.waitForTimeout(1200); // photos below the fold load when they come near the screen
             const galLoaded = await fr.locator('.b-gallery img').evaluateAll((imgs) => imgs.filter((i) => i.complete && i.naturalWidth > 0).length);
             if (galLoaded !== 3) problems.push(`${galLoaded} of 3 gallery photos loaded`);
             await page.click('[data-act=gal-down][data-i="0"]');
             if (!(await page.evaluate(() => document.activeElement?.dataset?.act === 'gal-down' || document.activeElement?.dataset?.act === 'gal-up'))) problems.push('after moving a gallery photo, the keyboard left the buttons');
-            await fr.locator('.b-gallery').scrollIntoViewIfNeeded();
+            await fr.locator('.b-gallery').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+            await page.waitForTimeout(700);
             await page.screenshot({ path: path.join(out, 'r6-editor-gallery-desktop-light.png') });
             // A section background on the first (hero) section: the cover colour turns the words light.
             await fr.locator('[data-sid]').first().click({ position: { x: 4, y: 4 } });
@@ -1160,7 +1161,8 @@ async function main() {
             await page.selectOption('[data-f="bg:opacity"]', '60');
             await page.waitForTimeout(400);
             if (!(await fr.locator('[data-sid].bg-black .sec-ov.ov-60').count())) problems.push('the dark cover did not apply to the section');
-            await fr.locator('[data-sid]').first().scrollIntoViewIfNeeded();
+            await fr.locator('[data-sid]').first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+            await page.waitForTimeout(700);
             await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-light.png') });
             await dark(true); await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-dark.png') }); await dark(false);
             await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the background did not save'));
