@@ -41,6 +41,8 @@ export default async function home(el) {
     ? html`<div class="alert info" style="margin-bottom:14px">Welcome! Start in <a href="#/settings/campuses">Settings → Campuses</a> to add your campuses, then import people from Faith Teams in <a href="#/settings/import">Settings → Import</a>.</div>`
     : '';
 
+  // An account that isn't tied to a person yet has no name to greet and nothing of its own to show: say why, kindly.
+  const linkHint = state.me.personId ? '' : html`<div class="alert info" style="margin-bottom:14px">Your account isn’t linked to a person yet. Ask an admin to connect it.</div>`;
   const plural = (n, one1, many) => (n === 1 ? one1 : many);
   const role = can('staff') ? 'staff' : can('leader') ? 'leader' : 'volunteer';
   const layout = state.me.homeLayout;
@@ -53,7 +55,7 @@ export default async function home(el) {
     const body = blocks(shown).map((b) => (b.wide
       ? html`<div class="home-sec">${cards[b.ids[0]]}</div>`
       : html`<div class="home-sec">${b.ids.some((id) => THIS_WEEK.includes(id)) && role !== 'volunteer' ? html`<h2 class="home-label">This week</h2>` : ''}<div class="home-cards" data-n="${b.ids.length}">${b.ids.map((id) => cards[id])}</div></div>`));
-    mount(el, html`${setupHint}${extra}${tools}<div class="home-body">${body}</div>`);
+    mount(el, html`${setupHint}${linkHint}${extra}${tools}<div class="home-body">${body}</div>`);
     el.querySelector('[data-customise]')?.addEventListener('click', () => customise(el, available));
     bind(el);
   };

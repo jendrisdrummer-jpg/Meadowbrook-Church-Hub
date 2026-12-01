@@ -3,6 +3,7 @@
 import { get, post, patch, html, raw, mount, icon, avatar, displayName, fmtDate, fmtTime, toast, fail, dialog, formData, options, scrollBehavior, fieldError, clearFieldErrors } from '../lib.js';
 import { timeline } from '../plan.js';
 import { drawSchedule, drawNotifyCard, declineAssignment } from '../myschedule.js';
+import { signOutRequest, loadDisablePush } from '../signout.js';
 import { isIOS, isMobile, isInstalled, inShell, canPromptInstall, promptInstall, currentSubscription, pushSupported, enableGuestPush, disableGuestPush } from '../push.js';
 import { openChat } from '../chat.js';
 import { taskList, taskPage } from '../tasks.js';
@@ -528,7 +529,7 @@ async function more(el, tab, q) {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.matches('[data-logout]')) {
-      await fetch('/auth/logout', { method: 'POST', headers: { 'x-mb': '1' } }).catch(() => {});
+      await signOutRequest({ disable: await loadDisablePush() });
       location.href = '/app/';
     }
     if (b.matches('[data-install]')) { await promptInstall(); more(el, tab, q); }

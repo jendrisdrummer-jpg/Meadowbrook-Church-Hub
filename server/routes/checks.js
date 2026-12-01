@@ -41,6 +41,10 @@ export function productionChecks(db, env = process.env, { ip, codeCapHitAt = 0 }
   add('offline', 'Offline mode is off', isOffline() ? (hosted ? 'bad' : 'warn') : 'ok',
     isOffline() ? 'MB_OFFLINE is on: no email, push, backups or reminders go out. It is for restore drills on a laptop only.' : 'Off.');
 
+  const named = getSetting(db, 'church_name', '');
+  add('church_name', 'The church’s name is set', typeof named === 'string' && named.trim() ? 'ok' : 'warn',
+    typeof named === 'string' && named.trim() ? 'Set in Settings → Church.' : 'Church name not set — add it in Settings so emails and the sign-in page show it.');
+
   const policy = getSetting(db, 'sign_in_policy', 'anyone');
   add('sign_in_policy', 'Only invited people can create accounts', policy === 'invited' ? 'ok' : 'warn',
     policy === 'invited' ? 'Sign-in is set to “invited”.' : `Sign-in is set to “${policy}”. For the staff beta, “invited” is recommended (Settings → Sign-in & accounts).`);

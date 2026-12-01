@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privacy · Meadowbrook Church Hub</title>
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <title>Privacy · Church Hub</title>
   <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/css/app.css">
   <style>
@@ -16,9 +17,9 @@
 <body>
   <main class="doc">
     <h1>Privacy</h1>
-    <p class="muted">Meadowbrook Church Hub · Last updated October 2026</p>
+    <p class="muted"><span data-church-name>Church</span> Hub · Last updated October 2026</p>
 
-    <p>Meadowbrook Church Hub is the system Meadowbrook Church uses to plan services, schedule volunteers,
+    <p><span data-church-name>Church</span> Hub is the system <span data-church-name>the church</span> uses to plan services, schedule volunteers,
       take attendance and check children in. This page explains what it stores and how it is used.</p>
 
     <h2>Signing in</h2>
@@ -55,5 +56,13 @@
       or to remove it from active use. Full deletion is handled by the office on request; giving
       records are kept as the law requires, and encrypted backups age out within 12 months.</p>
   </main>
+  <script>
+    // The church's own name, from its settings (public, the same call the sign-in page makes).
+    fetch('/auth/options').then((r) => r.json()).then((o) => {
+      if (!o.churchName) return;
+      document.querySelectorAll('[data-church-name]').forEach((el) => { el.textContent = o.churchName; });
+      document.title = `Privacy · ${o.churchName} Hub`;
+    }).catch(() => {});
+  </script>
 </body>
 </html>

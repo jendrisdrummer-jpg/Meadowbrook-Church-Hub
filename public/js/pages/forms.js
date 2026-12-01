@@ -51,7 +51,8 @@ async function editor(el, e) {
   const editable = !e || e.can_manage;
   let staff = await loadStaff(f.campus_id);
   let dirty = false;
-  setTitle(e ? e.title : 'New form', html`${e?.active ? html`<button class="btn ghost" data-copy-link>${icon('copy')} Copy link</button>` : ''}${e ? html`<a class="btn ghost" href="#/forms/${e.id}/responses">Responses</a>` : ''}${editable ? html`<button class="btn primary" data-save>${e ? 'Save' : 'Create form'}</button>` : ''}`);
+  if (!el.isConnected) return;
+  setTitle(e ? e.title : 'New form', html`${e?.active ? html`<button class="btn ghost" data-copy-link>${icon('copy')} Copy link</button>` : ''}${e && e.can_manage ? html`<a class="btn ghost" href="#/forms/${e.id}/responses">Responses</a>` : ''}${editable ? html`<button class="btn primary" data-save>${e ? 'Save' : 'Create form'}</button>` : ''}`);
 
   function draw() {
     mount(el, html`${!editable ? html`<div class="alert">This form is for the whole church, so only staff who aren’t limited to one campus can change it.</div>` : ''}
@@ -59,7 +60,7 @@ async function editor(el, e) {
         <div class="card stack"><h2 style="margin:0">The form</h2>
           <label class="field">Title<input type="text" name="title" value="${f.title}" maxlength="140" required placeholder="Volunteer interest"></label>
           <label class="field">A few kind words at the top<textarea name="intro" rows="3" maxlength="2000" placeholder="Tell us a bit about you and we’ll be in touch.">${f.intro}</textarea></label>
-          <label class="field">Campus<select name="campus_id">${options(visibleCampuses().map((c) => ({ value: c.id, label: c.name })), f.campus_id, limited ? {} : { blank: 'All campuses (church-wide)' })}</select></label>
+          <label class="field">Campus<select name="campus_id">${options(visibleCampuses().map((c) => ({ value: c.id, label: c.name })), f.campus_id, limited && f.campus_id ? {} : { blank: 'All campuses (church-wide)' })}</select></label>
           <label class="field">Who can fill it in<select name="audience">${options([{ value: 'public', label: 'Anyone with the link' }, { value: 'signed_in', label: 'Only people signed in to the app' }], f.audience)}</select></label>
           <div class="form">${['name', 'email', 'phone'].map((k) => html`<label class="field">${{ name: 'Their name', email: 'Their email', phone: 'Their phone' }[k]}<select name="c_${k}">${options(MODES, f.ask_contact[k])}</select></label>`)}</div>
           <label class="field">Tell this person about new responses<select name="notify_user_id">${options(staff.map((u) => ({ value: u.id, label: u.name })), f.notify_user_id, { blank: 'No one' })}</select>
@@ -137,6 +138,7 @@ async function responses(el, f) {
   let status = 'new';
   const { rows: all, form } = await get(`/admin/forms/${f.id}/responses`);
   let rows = all;
+  if (!el.isConnected) return;
   setTitle(form.title, html`<a class="btn ghost" href="#/forms/${f.id}">Edit form</a><a class="btn" href="/api/admin/forms/${f.id}/responses.csv" download>${icon('download')} CSV</a>`);
 
   const answer = (q, v) => (Array.isArray(v) ? v.join(', ') : v);

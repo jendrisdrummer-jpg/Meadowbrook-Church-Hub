@@ -56,7 +56,7 @@ const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
 const GROUPS = 'Life groups';
 const AREAS = [
   ['people', 'People', ['People', 'Teams', GROUPS, 'Connect cards']],
-  ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids Check-in', 'Check-in iPads']],
+  ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids check-in', 'Check-in iPads']],
   ['grow', 'Grow', ['Courses', 'Bible studies']],
   ['outreach', 'Outreach', ['Events', 'Announcements', 'Forms']],
   ['online', 'Online', ['Media', 'App', 'Website']],
@@ -73,9 +73,9 @@ const NAV_PAGES = {
   groupsteam: [GROUPS, 'Services'],
   // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
   siteeditor: [GROUPS, 'Services', 'Website'],
-  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
-  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
-  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids Check-in', 'Check-in iPads'],
+  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards'], // no Kids check-in: a leader needs an admin's tick for it
+  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids check-in', 'Check-in iPads'],
+  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids check-in', 'Check-in iPads'],
 };
 // What the top level should list for a role, and what each area with two or more pages should open to.
 function navWant(who) {
@@ -89,6 +89,8 @@ function navWant(who) {
   }
   return { top, opens };
 }
+let smokeLongPerson = 0; // the person with the very long name and email
+let smokeLongService = 0; // a service whose roll includes long unbroken names
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
 
@@ -138,6 +140,8 @@ async function main() {
     db.prepare("INSERT INTO checkin_devices (name, campus_id, token_hash, device) VALUES ('Kids hallway iPad', (SELECT MIN(id) FROM campuses), 'ui-smoke-token-hash', 'iPad (10th generation)')").run();
     // Long names, titles and emails, and repeating services: layouts that only broke on real phones.
     seedLongContent(db);
+    smokeLongPerson = db.prepare("SELECT id FROM people WHERE first_name = 'Maximilian-Bartholomew' LIMIT 1").get()?.id || 0;
+    smokeLongService = db.prepare('SELECT s.id FROM services s WHERE s.campus_id = (SELECT campus_id FROM people WHERE id = ?) ORDER BY s.starts_at DESC LIMIT 1').get(smokeLongPerson)?.id || 0;
     // The leader is named a manager of the demo course: the Courses menu appears for managers (and only for them below staff).
     db.prepare("INSERT INTO class_managers (class_id, user_id) SELECT 1, id FROM users WHERE email = 'leader@meadowbrook.church'").run();
     db.close();
@@ -224,11 +228,29 @@ async function main() {
             await page.click('.home-card-link[href="#/away"]');
             await page.waitForSelector('.away-bar');
             if (!(await page.locator('.away-count, .empty').count())) problems.push('the Away page shows neither a list nor a kind empty message');
+            // On a phone the Away list is a stack of small cards: nothing scrolls inside the card, and the page doesn't either.
+            if (size === 'phone' && (await page.locator('.away-table').count())) {
+              const fit = await page.evaluate(() => { const c = document.querySelector('.away-table').closest('.card'); return { inner: c.scrollWidth - c.clientWidth, page: document.documentElement.scrollWidth - 390 }; });
+              if (fit.inner > 1) problems.push(`the Away card scrolls sideways inside itself by ${fit.inner}px on a phone`);
+              if (fit.page > 2) problems.push(`the Away page scrolls sideways by ${fit.page}px on a phone`);
+            }
             await page.click('[data-shift="7"]');
             await page.waitForTimeout(400);
             if (!/Week of/.test(await page.locator('.away-range').textContent())) problems.push('the Away page did not move to the next week');
             results.push({ area: 'hub', page: '/away', who, size, ok: !problems.length, problems: [...problems], screenshot: '' });
             problems = [];
+          }
+          // A very long unbroken email (profile) and very long names (roll call) wrap inside their cards on a phone.
+          if (who === 'admin' && size === 'phone' && smokeLongPerson) {
+            for (const [label, hash, sel] of [['profile with a long email', `/people/${smokeLongPerson}`, '.person-info a[href^="mailto:"]'], ['roll call with long names', `/take-attendance/${smokeLongService}`, '.roll-name']]) {
+              await page.goto(`${base}/#${hash}`);
+              await page.waitForSelector(sel, { timeout: 5000 }).catch(() => problems.push(`${label}: nothing to measure`));
+              const o = await page.evaluate(() => ({ page: document.documentElement.scrollWidth - 390, wide: [...document.querySelectorAll('.card, .roll-family')].filter((c) => c.getBoundingClientRect().right > 391).length }));
+              if (o.page > 2) problems.push(`${label}: the page scrolls sideways by ${o.page}px on a phone`);
+              if (o.wide) problems.push(`${label}: ${o.wide} card(s) run past the phone's edge`);
+              results.push({ area: 'hub', page: `/ (${label})`, who, size, ok: !problems.length, problems: [...problems], screenshot: '' });
+              problems = [];
+            }
           }
           // Customise (admin, desktop): move a card down, save, see it move; Reset puts the standard Home back.
           if (who === 'admin' && size === 'desktop') {
@@ -1372,6 +1394,15 @@ async function main() {
         // The Bible studies page: tiles and tabs for coordinators and staff, and the card on a teacher's page.
         if (['admin', 'staff', 'coordinator'].includes(who) && only !== 'app') {
           problems = [];
+          // Leaving a page while its data is still loading must not let it rewrite the next page's title and buttons
+          // (this once removed "Log a session" from the header when the machine was busy). Hold the class request back, leave, wait.
+          await page.route('**/api/classes/2', async (r) => { await new Promise((x) => setTimeout(x, 1500)); await r.continue().catch(() => {}); });
+          await page.goto(`${base}/#/classes/2/people`);
+          await page.goto(`${base}/#/studies`);
+          await page.waitForSelector('[data-log]', { timeout: 4000 }).catch(() => problems.push('Log a session did not appear in the header'));
+          await page.waitForTimeout(2000);
+          if (!(await page.locator('[data-log]').count()) || (await page.locator('[data-title]').textContent()) !== 'Bible studies') problems.push('A page that was left while loading changed the Bible studies header');
+          await page.unroute('**/api/classes/2');
           await page.goto(`${base}/#/studies`);
           await page.waitForSelector('.stats .stat', { timeout: 4000 }).catch(() => problems.push('Bible studies tiles did not appear'));
           const tiles = await page.$$eval('.stats .stat span', (s) => s.map((x) => x.textContent.trim()));
@@ -1598,8 +1629,100 @@ async function main() {
           } else if (await page.locator('[data-merge]').count()) problems.push('Merge duplicate is shown to someone who is not an admin');
           results.push({ area: 'hub', page: '/people (phone filters, call link, Merge menu)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
+        // Phone touch targets: the controls the audit named are each at least 44px both ways (a hidden ::after counts as the target).
+        if (size === 'phone' && only !== 'app' && who === 'admin') {
+          problems = [];
+          const sid = await page.evaluate(async () => (await (await fetch('/api/services?from=2000-01-01&to=2100-01-01')).json())[0]?.id);
+          const targets = '.search-btn, .icon-btn, .me-btn, .chip.link, .seg button, .seg a, .tabs button, .tabs a, .btn.small, .home-card-link, .notify-options > summary';
+          for (const p of ['/', '/my', '/people', '/connect', '/announcements', '/tasks', '/services', `/services/${sid}`]) {
+            await page.goto(`${base}/#${p}`);
+            await page.waitForTimeout(700);
+            if (p.startsWith('/services/')) { await page.click('[data-tab=people]'); await page.waitForTimeout(400); }
+            if (p === '/my') await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
+            const small = await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden'; }).map((e) => {
+              const r = e.getBoundingClientRect(); const a = getComputedStyle(e, '::after');
+              const px = (v) => (a.position === 'absolute' && a.content !== 'none' ? parseFloat(v) || 0 : 0);
+              return { n: `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} “${(e.getAttribute('aria-label') || e.textContent).trim().slice(0, 22)}”`, w: Math.max(r.width, px(a.width)), h: Math.max(r.height, px(a.height)) };
+            }).filter((x) => x.w < 43.5 || x.h < 43.5), targets);
+            for (const x of small.slice(0, 3)) problems.push(`${p}: ${x.n} is ${Math.round(x.w)}x${Math.round(x.h)}px (needs 44)`);
+          }
+          // Tick boxes in the My schedule notice list are 22px.
+          await page.goto(`${base}/#/my`);
+          await page.waitForTimeout(700);
+          await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
+          const boxes = await page.$$eval('.toggle-row input[type=checkbox]', (as) => as.map((a) => Math.round(a.getBoundingClientRect().width)));
+          if (boxes.some((w) => w < 22)) problems.push(`notice tick boxes are ${Math.min(...boxes)}px wide (needs 22)`);
+          results.push({ area: 'hub', page: '/ (phone touch targets)', who, size, ok: !problems.length, problems, screenshot: '' });
+          // A dialog never outlives its page: open "Positions needed", move by the bottom bar, then by the address.
+          problems = [];
+          for (const how of ['bar', 'hash']) {
+            await page.goto(`${base}/#/services/${sid}`);
+            await page.waitForSelector('[data-tab=people]');
+            await page.click('[data-tab=people]');
+            await page.click('[data-needs]');
+            await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Positions needed did not open'));
+            if (how === 'bar') await page.evaluate(() => document.querySelector('[data-bottomnav] a[href="#/chat"]').click()); // a modal covers the bar for a finger; a link, the back button or a keyboard still moves the page
+            else await page.evaluate(() => { location.hash = '#/tasks'; });
+            await page.waitForTimeout(500);
+            if (await page.locator('dialog[open]').count()) problems.push(`a dialog stayed open after moving by the ${how === 'bar' ? 'bottom bar' : 'address'}`);
+          }
+          // The same refusal shown twice is one toast.
+          await page.evaluate(async () => { const { toast } = await import('/js/lib.js'); toast('Same words', 'bad'); toast('Same words', 'bad'); });
+          if ((await page.locator('.toast:has-text("Same words")').count()) !== 1) problems.push('an identical toast was shown twice');
+          results.push({ area: 'hub', page: '/services (dialog closes on page change, toast dedupe)', who, size, ok: !problems.length, problems, screenshot: '' });
+        }
+        // Pages someone may not open show the same "No access" screen, with no toast and no empty frame.
+        if (size === 'phone' && only !== 'app' && who === 'volunteer') {
+          problems = [];
+          for (const p of ['/people', '/people/1', '/connect', '/schedule', '/attendance', '/templates', '/events', '/forms', '/stations', '/teams/1', '/giving', '/settings']) {
+            await page.goto(`${base}/#${p}`);
+            await page.waitForTimeout(600);
+            if (!(await page.locator('[data-content] .no-access').count())) problems.push(`${p}: no "No access" screen`);
+            if ((await page.locator('.toast').count()) > 0) problems.push(`${p}: a toast appeared over the No access screen`);
+            await page.evaluate(() => document.querySelector('.toasts')?.replaceChildren());
+          }
+          await page.goto(`${base}/#/people`);
+          await page.waitForTimeout(500);
+          await page.screenshot({ path: path.join(out, 'hub-volunteer-phone-no-access.png') });
+          results.push({ area: 'hub', page: '(No access screen on denied pages)', who, size, ok: !problems.length, problems, screenshot: 'hub-volunteer-phone-no-access.png' });
+        }
         await ctx.close();
       }
+    }
+    // Signing out takes this device off push first (a pretend push subscription stands in for a real one), then ends
+    // the session, in the hub and in the member app.
+    for (const [area, who, email] of [['hub', 'volunteer', 'volunteer@meadowbrook.church'], ['app', 'volunteer', 'volunteer@meadowbrook.church']]) {
+      if (only && only !== area) continue;
+      const problems = [];
+      const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+      const page = await ctx.newPage();
+      const seen = [];
+      page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+      page.on('request', (r) => { if (r.method() !== 'GET' && r.url().startsWith(base)) seen.push(`${r.method()} ${r.url().slice(base.length)}`); });
+      await page.addInitScript(() => {
+        const sub = { endpoint: 'https://push.example/smoke', unsubscribe: async () => true };
+        try { Object.defineProperty(navigator.serviceWorker, 'ready', { value: Promise.resolve({ pushManager: { getSubscription: async () => sub } }) }); } catch { /* the check below says so */ }
+      });
+      await page.goto(`${base}/login`);
+      await page.fill('#dev input[name=email]', email);
+      await page.click('#dev button');
+      await page.waitForURL(`${base}/`);
+      seen.length = 0;
+      if (area === 'hub') {
+        await page.goto(`${base}/#/`);
+        await page.click('[data-me] [data-me-btn]');
+        await page.click('[data-me] .menu [data-logout]');
+      } else {
+        await page.goto(`${base}/app/#/more`);
+        await page.click('[data-logout]');
+      }
+      await page.waitForURL(area === 'hub' ? `${base}/login` : `${base}/app/`, { timeout: 8000 }).catch(() => problems.push('sign out did not finish'));
+      const del = seen.findIndex((x) => x === 'DELETE /api/push/subscriptions');
+      const out = seen.findIndex((x) => x === 'POST /auth/logout');
+      if (del < 0) problems.push(`sign out did not remove this device's push subscription (${seen.join(', ') || 'no requests'})`);
+      else if (out < 0 || del > out) problems.push('the push subscription must be removed before /auth/logout');
+      results.push({ area, page: '(sign out removes this device from push)', who, size: 'desktop', ok: !problems.length, problems, screenshot: '' });
+      await ctx.close();
     }
   } finally {
     await browser.close();
