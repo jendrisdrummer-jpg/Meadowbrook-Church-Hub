@@ -32,20 +32,31 @@ have accounts). The database enforces it too, once no duplicates exist: see
 An unlinked account sees a kind note in the member app ("Your account isn’t connected to your church
 profile yet. Someone from the church office will connect it soon."), which calls `POST /me/link-request`;
 admins get one notification per account per week. Until it is linked it also reaches only public things
-(next section).
+(next section). A new self sign-up is linked at once but is also waiting until staff confirm them (next section).
 
 ### Accounts waiting to be linked see only public things (audit M4, owner decision 1 Dec 2026)
 
 With sign-in set to "anyone", a stranger can verify an email and get an account. So that this is not a way
 to see rosters, photos or members-only events, an account is **waiting** (`limited` in `/me`, built in
-`toUser`, `server/auth.js`) when all of these are true: its role is `volunteer`, it is **not linked** to a
-person (`users.person_id` is empty), and it has **none of the admin-given switches** (Finance, Announcements,
-Attendance, Bible studies, Small groups team, Course managers, Edit the app, Website editor).
+`toUser`, `server/auth.js`) when its role is `volunteer`, it has **none of the admin-given switches**
+(Finance, Announcements, Attendance, Bible studies, Small groups team, Course managers, Edit the app,
+Website editor), and **either**:
+
+- it is **not linked** to a person (`users.person_id` is empty), **or**
+- it is linked to an **unconfirmed self sign-up**: the person has `signed_up_at` set (created by the app's
+  sign-up) and a status that is **not** `regular` or `member`. `NOT IN` is used on purpose, so `guest` and
+  `inactive` both stay waiting. `welcomed_at` is never used (leaders set it and it only means "we said hi").
+
+**Staff confirm someone** by changing the person's status to Regular attender or Member, with the existing
+staff-only, campus-scoped `PATCH /people/:id`. It takes effect on the account's next request; setting it
+back to Guest locks it again.
 
 | Who | Waiting? |
 |---|---|
-| A plain volunteer account with no linked person (this is every self sign-up under "anyone" whose email matches a person, plus accounts an admin added without choosing a person) | **Yes** |
-| Any volunteer linked to a person | No |
+| A plain volunteer account with no linked person (a sign-in under "anyone" whose email already matches a person, plus accounts an admin added without choosing a person) | **Yes** |
+| A volunteer whose person is a brand-new self sign-up (made by the app with a name) until staff set their status to Regular attender or Member; Guest and Inactive stay waiting | **Yes** |
+| A volunteer linked to a person staff or an import added (no `signed_up_at`), even if that person is a guest | No |
+| A volunteer linked to a person who is Regular attender or Member | No |
 | Leader, staff and admin, linked or not | No: access granted by role stays (an admin or a staff member added by an admin is a deliberate grant) |
 | A volunteer an admin gave a switch to, linked or not | No: the switch is a deliberate grant |
 | A check-in station | No (it is not an account) |
@@ -72,19 +83,16 @@ studies, giving history, feedback, dashboards.
 **What the person sees.** The member app draws the visitor view plus "Almost there" with the kind note
 and a Sign out button; the Serve, Chat and Tasks tabs and the serving, tasks and This week cards are hidden
 (not shown as errors). The Hub sends a waiting account to the member app. The note asks the office once a
-week (`POST /me/link-request`), which notifies admins.
+week (`POST /me/link-request`). With no person it notifies admins to link it; with a new sign-up's person it
+notifies staff to confirm them (the sign-up's own "App sign-up" notice counts as the first, so the first
+reminder comes a week later). A waiting sign-up reads "Someone from the church office will confirm it soon."
+Staff find them in Connect → App sign-ups ("Waiting for confirmation"), and Settings → Checks counts them.
 
 **How staff clear it.** Unchanged and still **admin only**, by hand: Settings → Sign-in & accounts →
 "Accounts not linked to a person" lists each waiting account (the ones that asked first), with a one-click
 suggestion where exactly one person has the same email ([account-links.md](account-links.md)). Nothing
 links by email. Linking takes effect on the account's next request: no sign-out needed. Unlinking puts it
 back to waiting.
-
-**Not covered by this rule (owner to decide):** someone brand new to the church who signs up with their
-name is added to People as a `guest` and their account is born **linked** to that new record (see above),
-so it is not waiting. That path still opens the volunteer-level screens. Options: treat an account linked to
-a still-unconfirmed new guest (`signed_up_at` set, status guest) as waiting too, or add a staff "welcome"
-step before it opens.
 
 ### The sign-in policy decides who may sign in, not who they are
 
