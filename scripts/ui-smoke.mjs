@@ -1133,7 +1133,7 @@ async function main() {
             // A Gallery block with three photos.
             await page.click('[data-rail=blocks]');
             await page.click('[data-act=add-block-tile][data-type=gallery]');
-            await page.click('[data-rail=edit]');
+            if (!(await page.locator('[data-act=gal-add]').isVisible())) await page.click('[data-rail=edit]');
             await page.click('[data-act=gal-add]');
             await page.waitForSelector('dialog .im-pick-card');
             for (const n of [0, 2, 3]) await page.locator('dialog .im-pick-card').nth(n).click();
@@ -1148,7 +1148,7 @@ async function main() {
             await page.screenshot({ path: path.join(out, 'r6-editor-gallery-desktop-light.png') });
             // A section background on the first (hero) section: the cover colour turns the words light.
             await fr.locator('[data-sid]').first().click({ position: { x: 4, y: 4 } });
-            await page.click('[data-rail=edit]');
+            if (!(await page.locator('[data-act=bg-pick]').isVisible())) await page.click('[data-rail=edit]'); // the panel may already be open
             await page.click('[data-act=bg-pick]');
             await page.waitForSelector('dialog .im-pick-card');
             await page.locator('dialog .im-pick-card').first().click();
