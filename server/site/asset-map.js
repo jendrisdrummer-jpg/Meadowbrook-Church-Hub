@@ -13,6 +13,8 @@ const names = (doc) => {
   return [...out].filter((n) => /^[a-z0-9-]{1,80}$/.test(n)).slice(0, 400);
 };
 
+import { signFile } from './file-token.js';
+
 export function assetMap(db, docs, extra = []) {
   const all = new Set(extra.filter((n) => typeof n === 'string' && /^[a-z0-9-]{1,80}$/.test(n)));
   for (const d of Array.isArray(docs) ? docs : [docs]) for (const n of names(d)) all.add(n);
@@ -20,6 +22,6 @@ export function assetMap(db, docs, extra = []) {
   const out = {};
   if (!list.length) return out;
   const rows = db.prepare(`SELECT name, width, height, small_ext, alt, decorative, focal_x, focal_y, crop, rev FROM site_assets WHERE name IN (${list.map(() => '?').join(',')})`).all(...list);
-  for (const a of rows) out[a.name] = { width: a.width, height: a.height, small: Boolean(a.small_ext), description: a.alt || '', decorative: Boolean(a.decorative), focal: [a.focal_x, a.focal_y], crop: a.crop || '', rev: a.rev };
+  for (const a of rows) out[a.name] = { width: a.width, height: a.height, small: Boolean(a.small_ext), description: a.alt || '', decorative: Boolean(a.decorative), focal: [a.focal_x, a.focal_y], crop: a.crop || '', rev: a.rev, token: signFile(db, a.name) };
   return out;
 }

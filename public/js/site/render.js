@@ -38,7 +38,12 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
   const assets = data && typeof data.assets === 'object' && data.assets ? data.assets : {};
   let firstPhoto = true;
   const info = (name) => (name && Object.hasOwn(assets, name) && assets[name] && typeof assets[name] === 'object' ? assets[name] : null);
-  const url = (name, size, a) => `/uploads/site/${name}-${size}${a && Number.isInteger(a.rev) ? `?v=${a.rev}` : ''}`;
+  // A photo's address: its version (so a replaced file is fetched again) and, for the preview and the editor, the signed link an
+  // editor was handed (a sandboxed page has no cookie to prove who it is; see server/site/file-token.js).
+  const url = (name, size, a) => {
+    const q = [a && Number.isInteger(a.rev) ? `v=${a.rev}` : '', a && typeof a.token === 'string' && /^\d{9,12}-[0-9a-f]{32}$/.test(a.token) ? `t=${a.token}` : ''].filter(Boolean).join('&');
+    return `/uploads/site/${name}-${size}${q ? `?${q}` : ''}`;
+  };
   // One <img> for a stored photo: the small copy for phones when there is one, the big one otherwise, with its true size so the
   // page doesn't jump as it loads. The first photo on the page loads at once; the rest wait until they are near the screen.
   const photo = (name, alt, cls, sizes, focal) => {

@@ -22,7 +22,7 @@ export const sizeNote = (a) => (Math.max(a.width || 0, a.height || 0) < 1200 ? `
 
 // What renderPage is given to draw photos: name -> what it needs.
 export const rendererAssets = (items) => Object.fromEntries((items || []).map((a) => [a.name, {
-  width: a.width, height: a.height, small: a.small, description: a.description, decorative: a.decorative, focal: a.focal, crop: a.crop, rev: a.rev,
+  width: a.width, height: a.height, small: a.small, description: a.description, decorative: a.decorative, focal: a.focal, crop: a.crop, rev: a.rev, token: a.token,
 }]));
 
 // "Used on Kids and Home." for a list of { title }.
