@@ -196,21 +196,40 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     res.json({ ok: true });
   });
 
-  // An account that isn't linked to a person in People asks the office to link it. Admins are told
-  // (at most once a week per account); nothing is ever linked automatically: an admin picks the person.
+  // A waiting account (req.user.limited) asks the office for help. At most one notice a week per account;
+  // nothing is ever linked or confirmed automatically. With no person, admins are asked to link it. With a
+  // person (a new self sign-up), staff are asked to confirm them; the sign-up itself already sent the
+  // "App sign-up" notice, so userForEmail starts the week then and the first reminder comes a week later.
   r.post('/me/link-request', requireRole('volunteer'), (req, res) => {
-    if (req.user.personId) return res.json({ linked: true, notified: false });
+    if (!req.user.limited) return res.json({ linked: true, notified: false });
     const u = db.prepare('SELECT link_requested_at FROM users WHERE id = ?').get(req.user.id);
     const recent = u?.link_requested_at && Date.parse(`${u.link_requested_at}Z`) > Date.now() - 7 * 864e5;
     if (recent) return res.json({ linked: false, notified: false });
     db.prepare("UPDATE users SET link_requested_at = datetime('now') WHERE id = ?").run(req.user.id);
-    const admins = db.prepare("SELECT id FROM users WHERE active = 1 AND role = 'admin'").all().map((a) => a.id);
-    notify(db, admins, {
-      kind: 'account',
-      title: `Account needs linking: ${req.user.email}`,
-      body: 'They signed in, but their account isn’t linked to a person in People. Link it in Settings → Sign-in & accounts.',
-      url: '/#/settings/accounts',
-    });
+    if (req.user.personId) {
+      const staff = db.prepare("SELECT id FROM users WHERE active = 1 AND role IN ('staff', 'admin')").all().map((a) => a.id);
+      notify(db, staff, {
+        kind: 'connect',
+        title: `Waiting for confirmation: ${req.user.name}`,
+        body: `${req.user.email} signed up in the app and can only see public things. To give them access, set their status to Regular attender or Member in People.`,
+        url: '/#/connect?tab=signups',
+        // The lock screen gets no name or email: they were typed by the person signing up.
+        push_title: 'Someone is waiting for confirmation',
+        push_body: 'Open the Hub to confirm a new app sign-up.',
+        app_url: `${(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '')}/#/connect?tab=signups`,
+      });
+    } else {
+      const admins = db.prepare("SELECT id FROM users WHERE active = 1 AND role = 'admin'").all().map((a) => a.id);
+      notify(db, admins, {
+        kind: 'account',
+        title: `Account needs linking: ${req.user.email}`,
+        body: 'They signed in, but their account isn’t linked to a person in People. Link it in Settings → Sign-in & accounts.',
+        url: '/#/settings/accounts',
+        push_title: 'An account needs linking',
+        push_body: 'Open the Hub to link it to a person.',
+        app_url: `${(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '')}/#/settings/accounts`,
+      });
+    }
     audit(db, req, 'user.link_request', req.user.email);
     res.json({ linked: false, notified: true });
   });

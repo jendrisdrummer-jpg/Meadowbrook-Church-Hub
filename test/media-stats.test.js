@@ -35,7 +35,8 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   db.exec("INSERT INTO campuses (id, name, short_name, timezone) VALUES (1, 'North', 'North', 'America/Chicago'), (2, 'South', 'South', 'America/Chicago')");
   for (const [key, role, campuses] of [['admin', 'admin', null], ['staff', 'staff', '[2]'], ['leader', 'leader', null], ['vol', 'volunteer', null]]) {
-    const id = db.prepare('INSERT INTO users (email, role, campus_ids) VALUES (?, ?, ?)').run(`${key}@mb.org`, role, campuses).lastInsertRowid;
+    const pid = role === 'volunteer' ? db.prepare("INSERT INTO people (first_name, last_name, archived) VALUES (?, 'Acct', 1)").run(key).lastInsertRowid : null; // linked: an unlinked volunteer sees only public things
+    const id = db.prepare('INSERT INTO users (email, role, campus_ids, person_id) VALUES (?, ?, ?, ?)').run(`${key}@mb.org`, role, campuses, pid).lastInsertRowid;
     startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies[key] = v.split(';')[0]; } }, id);
   }
   const m = (video, title, day, status = 'published', extra = '') => Number(db.prepare(`INSERT INTO media (video_id, title, yt_title, status, day, recorded_at, campus_id${extra ? ', source, playback_id' : ''}) VALUES (?, ?, ?, ?, ?, ?, 1${extra ? ', ?, NULL' : ''})`)

@@ -59,7 +59,7 @@ export function endSession(db, req, res) {
 
 export function loadUser(db) {
   const find = db.prepare(`
-    SELECT u.*, p.first_name, p.last_name, p.nickname, p.photo
+    SELECT u.*, p.first_name, p.last_name, p.nickname, p.photo, p.status AS person_status, p.signed_up_at AS person_signed_up_at
     FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN people p ON p.id = u.person_id
     WHERE s.token = ? AND s.expires_at > ? AND u.active = 1`);
   return (req, _res, next) => {
@@ -72,7 +72,14 @@ export function loadUser(db) {
   };
 }
 
-function toUser(row) {
+// People statuses that mean the church has confirmed someone (People page: guest | regular | member | inactive).
+export const CONFIRMED_STATUSES = ['regular', 'member'];
+// The same rule as `limited` in toUser, for counting and listing in SQL (u = users, p = people).
+export const WAITING_SQL = `u.active = 1 AND u.role = 'volunteer' AND u.finance = 0 AND u.attendance = 0 AND u.studies = 0 AND u.life_groups = 0
+  AND u.courses = 0 AND u.announce = 0 AND u.app_editor = 0 AND u.site_editor = 0
+  AND (u.person_id IS NULL OR (p.signed_up_at IS NOT NULL AND p.status NOT IN (${CONFIRMED_STATUSES.map((s) => `'${s}'`).join(', ')})))`;
+
+export function toUser(row) {
   return {
     id: row.id,
     email: row.email,
@@ -92,6 +99,14 @@ function toUser(row) {
     // Admins who cover every campus always can; a campus-limited admin needs the switch like anyone else (owner decision, 29 Nov 2026).
     siteEditor: Boolean(row.site_editor) || (row.role === 'admin' && !row.campus_ids),
     homeLayout: parseLayout(row.home_layout),
+    // Waiting (audit M4, owner decision 1 Dec 2026): a plain volunteer account with no admin-given switch
+    // that has no person in People, or whose person is an unconfirmed self sign-up (signed_up_at set and
+    // status not regular/member; NOT IN so "inactive" doesn't open access). Until staff confirm them (set
+    // the status) or an admin links it, it sees only what a visitor sees. A guest staff added by hand has no
+    // signed_up_at and is not waiting. welcomed_at is not used: leaders set it and it only means "we said hi".
+    limited: row.role === 'volunteer'
+      && !(row.finance || row.attendance || row.studies || row.life_groups || row.courses || row.announce || row.app_editor || row.site_editor)
+      && (!row.person_id || (Boolean(row.person_signed_up_at) && !CONFIRMED_STATUSES.includes(row.person_status))),
   };
 }
 
@@ -128,6 +143,44 @@ export function requireRole(min) {
     if (rank(req.user.role) < rank(min)) return res.status(403).json({ error: 'You don’t have access to that.' });
     next();
   };
+}
+
+// ---------------------------------------------------------------- accounts waiting to be linked
+// With sign-in set to "anyone", a stranger can verify an email and get a volunteer account. Until an
+// admin links that account to a person (user.limited), it reaches only what a signed-out visitor
+// can, plus its own account basics. One place decides it, applied to all of /api (and the photo
+// folder), so a new route is locked by default and nothing is scattered through the routers.
+// Staff, leaders, admins and any account an admin gave a switch are never limited.
+export const NOT_LINKED_YET = 'Your account isn’t connected to your church profile yet. Someone from the church office will connect it soon.';
+
+// Routes a waiting account may use as itself: who am I, my theme, ask the office to link me, and the
+// app's config (which tells the app it is waiting).
+const OWN_ROUTES = new Set(['GET /me', 'PATCH /me', 'POST /me/link-request', 'GET /app/config']);
+// Routes open to visitors that look at who is asking. A waiting account is treated as signed out
+// here, so members-only events and "my sign-up" never reach it.
+const VISITOR_ROUTES = [
+  ['GET', /^\/events\/?$/], ['GET', /^\/events\/\d+\/?$/], ['POST', /^\/events\/\d+\/signups\/?$/],
+  ['GET', /^\/event-signups\/\d+\/?$/], ['POST', /^\/event-signups\/\d+\/cancel\/?$/],
+  ['GET', /^\/watch(\/\d+)?\/?$/], ['POST', /^\/media\/views\/?$/],
+  ['GET', /^\/giving\/config\/?$/], ['POST', /^\/giving\/checkout\/?$/], ['GET', /^\/giving\/session\/[^/]+\/?$/],
+  ['GET', /^\/public\//], ['POST', /^\/public\//],
+  ['GET', /^\/push\/key\/?$/], ['POST', /^\/push\/guest\/?$/], ['DELETE', /^\/push\/guest\/?$/],
+];
+
+export function limitUnlinked(req, res, next) {
+  if (!req.user?.limited) return next();
+  if (OWN_ROUTES.has(`${req.method} ${req.path.replace(/\/+$/, '') || '/'}`)) return next();
+  if (VISITOR_ROUTES.some(([m, re]) => m === req.method && re.test(req.path))) {
+    req.user = null;
+    return next();
+  }
+  res.status(403).json({ error: NOT_LINKED_YET, not_linked: true });
+}
+
+// For anything outside /api that needs a linked account (the uploaded photos).
+export function requireLinked(req, res, next) {
+  if (req.user?.limited) return res.status(403).json({ error: NOT_LINKED_YET, not_linked: true });
+  next();
 }
 
 // Editing the member app (App Builder, its pictures and saved layout): admins always, plus any active
@@ -317,7 +370,8 @@ export function userForEmail(db, email, profile = {}) {
     });
   }
 
-  const info = db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES (?, ?, ?, 'device')").run(email, role, personId);
+  // A new sign-up's first notice is the "connect" one above, so the weekly link request stays quiet for a week.
+  const info = db.prepare(`INSERT INTO users (email, role, person_id, theme${personId ? ', link_requested_at' : ''}) VALUES (?, ?, ?, 'device'${personId ? ", datetime('now')" : ''})`).run(email, role, personId);
   return db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
 }
 

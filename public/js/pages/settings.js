@@ -413,7 +413,7 @@ async function accounts(panel, q = '') {
     </tbody></table></div></div>
   <div class="card" style="margin-top:14px" data-unlinked>
     <h2>Accounts not linked to a person</h2>
-    <p class="muted small">These people can sign in, but their account isn’t connected to anyone in People, so they see no schedule. Nothing is linked automatically. Where the email matches one person in People you’ll see them suggested, and you confirm; otherwise choose the right person for each one.</p>
+    <p class="muted small">These people can sign in, but their account isn’t connected to anyone in People. Until you link it, a plain volunteer account sees only what a visitor sees (public events, messages and service times), not rosters, people, groups or chat. Nothing is linked automatically. Where the email matches one person in People you’ll see them suggested, and you confirm; otherwise choose the right person for each one.</p>
     ${list.unlinked.length ? list.unlinked.map((u) => html`<div class="row" style="flex-wrap:wrap;gap:8px;padding:8px 0;border-top:1px solid var(--line, rgba(128,128,128,.25))">
       <div style="flex:1;min-width:200px"><span style="overflow-wrap:anywhere">${u.email}</span> <span class="pill">${u.role}</span>
         ${u.suggestion ? html`<div class="small muted">Same email as ${u.suggestion.name}${u.suggestion.campus_short ? ` (${u.suggestion.campus_short})` : ''}${u.suggestion.note ? `, ${u.suggestion.note}` : ''}</div>` : ''}

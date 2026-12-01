@@ -9,6 +9,11 @@ An account (`users`) is linked to a person in People through `users.person_id`. 
   path, and the database enforces it as well when it can.
 - **Suggestions only:** next to each unlinked account, Settings shows the person with the same email (see
   "Suggestions" below). An admin still decides: the suggestion is a one-click shortcut to the same admin link.
+- **Until linked, a plain volunteer account sees only public things** (audit M4; see
+  [permissions.md](permissions.md#accounts-waiting-to-be-linked-see-only-public-things-audit-m4-owner-decision-1-dec-2026)):
+  no rosters, people, groups, chats or members-only events. Linking restores access on the account's next request.
+  A brand-new self sign-up is linked at once but waits the same way until staff set their status to Regular
+  attender or Member.
 - Every link and unlink is in the audit log (`user.link`, `user.unlink`, with the admin who did it).
 - Existing links are never changed automatically. Nobody is unlinked or deleted for you.
 

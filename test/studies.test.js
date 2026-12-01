@@ -327,8 +327,9 @@ test('contact consent: a teacher sees a student’s phone and email only if that
   assert.equal(after.data.students.find((s) => s.id === P.s1).phone, undefined);
   await api('coord', 'PATCH', `/studies/${S.main}/people/${P.s1}`, { share_contact: true });
   // Someone not in any study gets empty lists, an unlinked account is told to ask the office.
-  assert.equal((await api('vol', 'GET', '/me/studies')).status, 409);
-  assert.equal((await api('unlinked', 'GET', '/me/studies')).status, 409);
+  // (both are plain unlinked accounts: they reach nothing until an admin links them, audit M4)
+  assert.equal((await api('vol', 'GET', '/me/studies')).status, 403);
+  assert.equal((await api('unlinked', 'GET', '/me/studies')).status, 403);
   assert.equal((await api(null, 'GET', '/me/studies')).status, 401);
 });
 
@@ -449,7 +450,7 @@ test('adding a completed study to a profile, with a typed or a People teacher', 
 
 test('the request queue: a request is the signed-in person’s own, once, and every coordinator hears without a name', async () => {
   // Needs a linked account.
-  assert.equal((await api('unlinked', 'POST', '/me/study-request', { format: 'one_on_one' })).status, 409);
+  assert.equal((await api('unlinked', 'POST', '/me/study-request', { format: 'one_on_one' })).status, 403);
   assert.equal((await api(null, 'POST', '/me/study-request', { format: 'one_on_one' })).status, 401);
   assert.equal((await api('student3', 'POST', '/me/study-request', { format: 'sideways' })).status, 400);
   assert.equal((await api('student3', 'POST', '/me/study-request', { format: 'one_on_one', material_id: M.old })).status, 400, 'a retired material');
@@ -757,7 +758,7 @@ test('consent: re-adding is a 409, coordinators record it, and a student can cha
   assert.equal(log.length, 1);
   assert.equal(JSON.parse(log[0].detail).share_contact, false);
   // Only the student, on their own study.
-  for (const who of ['teacher', 'student3', 'vol', 'leader']) assert.ok([404, 409].includes((await api(who, 'PATCH', `/me/studies/${sId}`, { share_contact: true })).status), who);
+  for (const who of ['teacher', 'student3', 'vol', 'leader']) assert.ok([403, 404, 409].includes((await api(who, 'PATCH', `/me/studies/${sId}`, { share_contact: true })).status), who); // vol is unlinked: 403
   assert.equal((await api('student', 'PATCH', `/me/studies/${S.main}`, { share_contact: true })).status, 404, 'a study they are not in');
   assert.equal((await api('student', 'GET', '/me/studies')).data.as_student.find((x) => x.id === sId).share_contact, false);
   assert.equal((await api('teacher', 'PATCH', `/studies/${sId}/people/${P.s1}`, { share_contact: true })).status, 403, 'a teacher cannot record it');

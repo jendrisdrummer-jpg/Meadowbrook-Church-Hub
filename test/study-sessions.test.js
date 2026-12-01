@@ -26,9 +26,9 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   db.exec(`INSERT INTO campuses (id, name, short_name, timezone) VALUES (1, 'North', 'North', 'America/Chicago'), (2, 'South', 'South', 'America/Chicago');`);
   const person = (key, first, campus) => { P[key] = Number(db.prepare('INSERT INTO people (first_name, last_name, email, phone, campus_id) VALUES (?, ?, ?, ?, ?)').run(first, 'Test', `${key}@example.com`, '555-0199', campus).lastInsertRowid); };
-  person('sarah', 'Sarah', 1); person('tom', 'Tom', 1); person('tara', 'Tara', 2); person('john', 'John', 1); person('jane', 'Jane', 1); person('sue', 'Sue', 2);
+  person('sarah', 'Sarah', 1); person('tom', 'Tom', 1); person('tara', 'Tara', 2); person('john', 'John', 1); person('jane', 'Jane', 1); person('sue', 'Sue', 2); person('vol', 'Vee', 1);
   for (const [key, role, campuses, flag, personKey] of [
-    ['admin', 'admin', null, 0], ['coord', 'volunteer', null, 1], ['northcoord', 'volunteer', '[1]', 1], ['southcoord', 'volunteer', '[2]', 1], ['vol', 'volunteer', null, 0],
+    ['admin', 'admin', null, 0], ['coord', 'volunteer', null, 1], ['northcoord', 'volunteer', '[1]', 1], ['southcoord', 'volunteer', '[2]', 1], ['vol', 'volunteer', null, 0, 'vol'],
     ['sarah', 'volunteer', null, 0, 'sarah'], ['tara', 'volunteer', null, 0, 'tara']]) {
     const id = Number(db.prepare('INSERT INTO users (email, role, campus_ids, studies, person_id) VALUES (?, ?, ?, ?, ?)').run(`${key}@mb.org`, role, campuses, flag, personKey ? P[personKey] : null).lastInsertRowid);
     U[key] = id;

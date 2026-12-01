@@ -20,7 +20,8 @@ before(async () => {
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
   for (const [key, role] of [['staff', 'staff'], ['other', 'staff'], ['vol', 'volunteer']]) {
-    const id = Number(db.prepare('INSERT INTO users (email, role) VALUES (?, ?)').run(`${key}@mb.org`, role).lastInsertRowid);
+    const pid = role === 'volunteer' ? db.prepare("INSERT INTO people (first_name, last_name, archived) VALUES (?, 'Acct', 1)").run(key).lastInsertRowid : null; // linked: an unlinked volunteer sees only public things
+    const id = Number(db.prepare('INSERT INTO users (email, role, person_id) VALUES (?, ?, ?)').run(`${key}@mb.org`, role, pid).lastInsertRowid);
     U[key] = id;
     startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies[key] = v.split(';')[0]; } }, id);
   }

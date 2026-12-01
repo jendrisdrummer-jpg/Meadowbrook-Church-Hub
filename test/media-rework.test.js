@@ -27,7 +27,8 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   db.exec("INSERT INTO campuses (id, name, short_name, timezone) VALUES (1, 'Meadowbrook North', 'North', 'America/Chicago')");
   for (const [key, role] of [['admin', 'admin'], ['staff', 'staff'], ['vol', 'volunteer']]) {
-    const id = db.prepare('INSERT INTO users (email, role) VALUES (?, ?)').run(`${key}@mb.org`, role).lastInsertRowid;
+    const pid = role === 'volunteer' ? db.prepare("INSERT INTO people (first_name, last_name, archived) VALUES (?, 'Acct', 1)").run(key).lastInsertRowid : null; // linked: an unlinked volunteer sees only public things
+    const id = db.prepare('INSERT INTO users (email, role, person_id) VALUES (?, ?, ?)').run(`${key}@mb.org`, role, pid).lastInsertRowid;
     startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies[key] = v.split(';')[0]; } }, id);
   }
   // A service that Sunday with a message in its order of service.

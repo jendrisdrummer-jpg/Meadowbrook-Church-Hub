@@ -3,7 +3,7 @@
 // are echoed. On Render (RENDER is set) the production expectations apply; elsewhere they're
 // shown for information.
 import { Router } from 'express';
-import { requireRole } from '../auth.js';
+import { requireRole, WAITING_SQL } from '../auth.js';
 import { getSetting } from '../db.js';
 import { mailConfigured } from '../mail.js';
 import { backupStatus } from '../backup.js';
@@ -74,6 +74,13 @@ export function productionChecks(db, env = process.env, { ip, codeCapHitAt = 0 }
   const dupes = db.prepare('SELECT COUNT(*) n FROM (SELECT person_id FROM users WHERE person_id IS NOT NULL GROUP BY person_id HAVING COUNT(*) > 1)').get().n;
   add('one_account_per_person', 'One account per person', dupes ? 'bad' : 'ok',
     dupes ? `${dupes} ${dupes === 1 ? 'person has' : 'people have'} more than one account linked. See docs/account-links.md.` : 'No one has two accounts linked.');
+
+  // Accounts that can only see public things: no person linked, or a self sign-up not yet confirmed (status
+  // Regular attender or Member). After a deploy, check this number is who you expect; staff clear them in People.
+  const waiting = db.prepare(`SELECT COUNT(*) n FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE ${WAITING_SQL}`).get().n;
+  add('waiting_accounts', 'Accounts waiting for confirmation', 'info',
+    waiting ? `${waiting} ${waiting === 1 ? 'account is' : 'accounts are'} waiting and can only see public things. Accounts with no person: an admin links them in Settings → Sign-in & accounts. Sign-ups: look in Connect → App sign-ups and set the person’s status to Regular attender or Member.`
+      : 'No one is waiting.');
 
   return { hosted, checks: out, ready: !out.some((c) => c.status === 'bad') };
 }
