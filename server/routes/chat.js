@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { requireRole, canCampus, rank } from '../auth.js';
 import { tx, getSetting, setSetting } from '../db.js';
 import { groupLabels, lower } from '../group-label.js';
-import { bad, notFound, forbidden, int, str, required, audit, HttpError } from '../http.js';
+import { bad, notFound, forbidden, int, str, required, chatText, audit, HttpError } from '../http.js';
 import { createLimiter } from '../ratelimit.js';
 import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 import { pushOnly } from '../notify.js';
@@ -271,7 +271,7 @@ export default function chatRoutes(db, { uploadDir }) {
   r.post('/chats/:id/messages', requireRole('volunteer'), (req, res) => {
     const { c } = chat(req, req.params.id);
     const b = req.body || {};
-    const body = str(b.body, 4000);
+    const body = chatText(b.body);
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).slice(0, 10).map((x) => int(x, 'file'));
     const files = fileIds.length ? db.prepare(`SELECT id FROM message_files WHERE chat_id = ? AND user_id = ? AND message_id IS NULL AND id IN (${fileIds.map(() => '?').join(',')})`).all(c.id, req.user.id, ...fileIds) : [];
     if (!body && !files.length) throw bad('Type a message.');
@@ -320,7 +320,7 @@ export default function chatRoutes(db, { uploadDir }) {
   r.patch('/messages/:id', requireRole('volunteer'), (req, res) => {
     const { m, c } = ownMessage(req, req.params.id);
     if (m.user_id !== req.user.id || m.deleted_at) throw forbidden();
-    const body = str(req.body?.body, 4000);
+    const body = chatText(req.body?.body);
     if (!body && !db.prepare('SELECT 1 FROM message_files WHERE message_id = ?').get(m.id)) throw bad('Type a message.');
     db.prepare("UPDATE messages SET body = ?, edited_at = datetime('now') WHERE id = ?").run(body, m.id);
     const msg = message(m.id);

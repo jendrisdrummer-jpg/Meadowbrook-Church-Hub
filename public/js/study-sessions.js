@@ -36,7 +36,7 @@ export async function logSessionForm({ studies = null, studyId = null, session =
   const picked = new Set(session ? session.students.map((p) => p.id) : []);
   let result = false;
   await dialog({
-    title: session ? 'Edit this session' : 'Log a Bible study',
+    title: session ? 'Edit this session' : 'Log a session',
     submit: session ? 'Save' : 'Log it',
     body: html`<div class="form">
       ${session ? html`<div class="wide"><b>${label(study)}</b></div>` : (list.length === 1 ? html`<div class="wide"><b>${label(list[0])}</b></div>`

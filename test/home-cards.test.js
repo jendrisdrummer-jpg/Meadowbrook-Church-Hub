@@ -93,6 +93,13 @@ test('away: a team leader sees only people on the teams they lead, and may only 
   assert.equal((await api('lena', `/away?team_id=${ids.B}`)).status, 403, 'not a team they lead');
 });
 
+test('away: a team is listed once per person even when they hold two positions on it', async () => {
+  const second = Number(db.prepare('INSERT INTO positions (team_id, name) VALUES (?, ?)').run(ids.B, 'Second role').lastInsertRowid);
+  db.prepare('INSERT INTO team_members (team_id, person_id, is_leader, position_id) VALUES (?, ?, 0, ?)').run(ids.B, ids.Bob, second);
+  const bob = (await api('admin', '/away')).data.away.find((b) => b.first_name === 'Bob');
+  assert.deepEqual(bob.teams, ['Team B']);
+});
+
 test('away: staff can filter by team', async () => {
   const d = (await api('admin', '/away')).data;
   assert.deepEqual(d.teams.map((t) => t.name), ['Team A', 'Team B']);

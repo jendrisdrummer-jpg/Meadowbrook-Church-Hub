@@ -224,7 +224,7 @@ four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size 
 - Fixed bottom bars leave room for the iPhone home indicator (`env(safe-area-inset-bottom)`).
 - Inputs use the right `type`/`inputmode` so phones show the right keyboard.
 - Long tables collapse or scroll inside their card, never the page. A card holding a `table.list`
-  scrolls it sideways on phones as a safety net. Add `stack-sm` to the table (`table.list.stack-sm`) when
+  scrolls it sideways on phones as a safety net. Add `stack-sm` to the table (the Away list uses it, so it is a card list on phones) (`table.list.stack-sm`) when
   rows carry long text: on a phone each row becomes a small card (first cell is the title line, the rest wrap
   after it, `data-label="Key"` on a cell shows a label before its value, empty cells hide). Desktop is
   unchanged. Repeating services (`series-list`) use the same idea with a fixed title / rhythm / campus ·
@@ -266,3 +266,5 @@ whole card (`.home-card-link::after`), one big fact (`.home-big`: a number or he
 “See … ›” line pinned to the bottom (`.home-go`, hidden from screen readers; the title link is the one real link). Buttons and rows
 inside a card (`.home-act`, `.home-line`) sit above the stretched link with their own targets, at least 44px tall. Don't put a
 second card pattern on Home: new cards use this one. The glance cards (`.g-*`) are unchanged and run the full width.
+
+**Long values on phones.** Contact values (email on a profile) and roll call names use `overflow-wrap: anywhere` inside a `min-width: 0` flex/grid child (`.person-info`, `.roll-name`, `.roll-family`), so one unbroken string wraps inside its card and never stretches the page. Grid tracks use `minmax(min(280px, 100%), 1fr)`. The smoke run checks a long email and long roll names at 390px. **Favicon:** `public/icons/favicon.svg` is deliberately neutral (no church mark); `/favicon.ico` redirects to it. **Inline notice under a field:** `.chat-limit` (warn-soft) is the pattern for a limit message above the composer.

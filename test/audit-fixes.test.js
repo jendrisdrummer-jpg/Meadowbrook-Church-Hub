@@ -117,7 +117,7 @@ test('dates and times must be real', async () => {
 
 test('finance: amounts must be plain decimals under $1,000,000, and a missing batch is a 404', async () => {
   const fund = db.prepare('SELECT id FROM funds ORDER BY id LIMIT 1').get().id;
-  const batch = (amount) => ({ given_on: '2030-01-06', gifts: [{ amount, fund_id: fund, method: 'cash' }] });
+  const batch = (amount) => ({ given_on: '2020-01-06', gifts: [{ amount, fund_id: fund, method: 'cash' }] });
   const post = (amount) => api('admin', 'POST', '/finance/batches', batch(amount));
   for (const bad of ['1e3', '0x10', 'abc', '1,2,3e2', '12.5.1']) assert.equal((await post(bad)).status, 400, bad);
   const big = await post('1000000');

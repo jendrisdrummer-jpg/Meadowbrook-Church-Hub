@@ -18,6 +18,7 @@ window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/c
 
 // ---------------------------------------------------------------- formatting
 // A short placeholder so it stays on one line in the composer on a phone.
+const MAX_CHARS = 4000; // the server's limit for one message
 const composerHint = (name) => { const n = String(name || ''); return n && n.length <= 18 ? `Message ${n}` : 'Write a message'; };
 const utc = (t) => new Date(`${t.replace(' ', 'T')}Z`);
 const clock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -295,6 +296,7 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
       <div class="chat-composer">
         <div data-extras></div>
         <div class="chat-mentions hidden" data-mention-menu role="listbox"></div>
+        <p class="chat-limit hidden small" data-limit role="status"></p>
         <form class="chat-form" data-form>
           <label class="icon-btn chat-attach" title="Add a photo or file">${icon('attach')}<input type="file" multiple data-file hidden></label>
           <button type="button" class="icon-btn chat-attach" data-quick title="Give a task" aria-label="Give a task">${icon('tasks')}</button>
@@ -350,7 +352,15 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
     }
     menu.addEventListener('mousedown', (e) => e.preventDefault());
     menu.addEventListener('click', (e) => { const b = e.target.closest('[data-mention]'); if (b) choose(picks[b.dataset.mention]); });
-    text.addEventListener('input', () => { grow(); drawMentions(); });
+    // Over the 4,000-character limit: say so under the box (the Send button explains it too) rather than cutting the message.
+    const limit = main.querySelector('[data-limit]');
+    const checkLimit = () => {
+      const over = text.value.trim().length > MAX_CHARS;
+      limit.classList.toggle('hidden', !over);
+      limit.textContent = over ? `This message is ${text.value.trim().length.toLocaleString()} characters; the most we can send is ${MAX_CHARS.toLocaleString()}. Please shorten it or send it as two messages.` : '';
+      return over;
+    };
+    text.addEventListener('input', () => { grow(); drawMentions(); checkLimit(); });
     text.addEventListener('keydown', (e) => {
       if (picks.length && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); pick = (pick + (e.key === 'ArrowDown' ? 1 : picks.length - 1)) % picks.length; drawMentions(); return; }
       if (picks.length && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); choose(picks[pick]); return; }
@@ -364,12 +374,14 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
       const body = text.value.trim();
       if (S.files.some((f) => !f.id)) return toast('Wait for the upload to finish.');
       if (!body && !S.files.length) return;
+      if (checkLimit()) { text.focus(); return; }
       const mentions = [...S.mentions].filter(([, tag]) => body.includes(tag)).map(([pid]) => pid);
       const btn = main.querySelector('.chat-send');
       btn.disabled = true;
       try {
         const m = await post(`/chats/${S.id}/messages`, { body, mentions, reply_to: S.reply?.id || null, file_ids: S.files.map((f) => f.id) });
         text.value = '';
+        checkLimit();
         S.reply = null;
         S.files = [];
         S.mentions.clear();

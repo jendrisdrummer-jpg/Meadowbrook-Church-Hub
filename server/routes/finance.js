@@ -14,6 +14,7 @@ const name = (p) => (p?.first_name ? `${p.nickname || p.first_name} ${p.last_nam
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const longDate = (iso) => { const [y, m, d] = String(iso).split('-').map(Number); return MONTHS[m - 1] ? `${MONTHS[m - 1]} ${d}, ${y}` : String(iso); };
 const METHODS = ['cash', 'check', 'other'];
+const addYear = (day) => `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`; // a leap day rolls to 29 Feb of a non-leap year: still sorts after Feb 28, close enough for a typo guard
 export const STATEMENT_DEFAULTS = { org: '', address: '', ein: '', signer: '', note: 'Thank you for your faithful generosity. No goods or services were provided in exchange for these contributions.' };
 
 export default function financeRoutes(db) {
@@ -38,8 +39,10 @@ export default function financeRoutes(db) {
       if (!fund) throw bad(`Line ${i + 1}: pick a fund.`);
       const person = g.person_id ? db.prepare('SELECT id, first_name, last_name, nickname, email, campus_id FROM people WHERE id = ?').get(int(g.person_id)) : null;
       if (g.person_id && !person) throw bad(`Line ${i + 1}: that person wasn’t found.`);
+      // Left blank it's cash; anything else must be one of the ways we record (never quietly turned into cash).
+      if (g.method != null && g.method !== '' && !METHODS.includes(g.method)) throw bad(`Line ${i + 1}: pick how it was given (cash, check or other).`);
       return {
-        person, fund_id: fund.id, amount_cents: amount, method: METHODS.includes(g.method) ? g.method : 'cash',
+        person, fund_id: fund.id, amount_cents: amount, method: g.method || 'cash',
         check_number: str(g.check_number, 30), name: person ? name(person) : str(g.name, 120), note: str(g.note, 300),
       };
     });
@@ -76,6 +79,8 @@ export default function financeRoutes(db) {
   function saveBatch(req, batchId = null) {
     const b = req.body || {};
     if (!isDate(b.given_on)) throw bad('Pick the date these were given.');
+    // Counted offerings are from today or earlier; a year ahead is a typo (2062 for 2026), not a plan.
+    if (b.given_on > addYear(today())) throw bad('That date is more than a year away. Please check the date these were given.');
     const campusId = int(b.campus_id, 'campus');
     const gifts = cleanGifts(b.gifts);
     return tx(db, () => {
