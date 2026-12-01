@@ -63,7 +63,9 @@ How changes are made, tested and shipped. Applies to people and to every agent.
 member app for an iPhone demo. The server's root `package.json` keeps Express as its only dependency; `npm test` and
 the server never read `mobile/`, and `.dockerignore` keeps it out of the image. Per-church values are in
 `mobile/church.config.json`; the owner's build steps are in [mobile/README.md](../mobile/README.md) and the design in
-[plans/mobile-and-multichurch/plan.md](plans/mobile-and-multichurch/plan.md).
+[plans/mobile-and-multichurch/plan.md](plans/mobile-and-multichurch/plan.md). The TestFlight beta (own bundle id
+`church.meadowbrook.hub.beta`, never the Subsplash app's) is in [mobile/TESTFLIGHT.md](../mobile/TESTFLIGHT.md);
+`test/mobile-config.test.js` keeps the config, plist and icon in step.
 
 ## Keeping the docs current
 
