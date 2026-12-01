@@ -132,6 +132,8 @@ Recording never makes a check-in or check-out fail or roll back: an oversized ev
 | `POST /events/:id/signups` | The staff push reads “New event sign-up” / “Someone signed up for <event>.”; the inbox item keeps the guest's name. |
 | `POST /import/people` | Takes up to 25 MB (the global 2 MB JSON limit skips this one path); still admin only. |
 
+`GET /settings` returns `church_name` through `churchName(db)` (saved name, else the giving-statement organisation, else “Church”), and `GET /admin/production-checks` has a `church_name` row (warn while unset).
+
 ### Server fixes from the audit (batch 2)
 
 | Route | Behaviour |

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import http from 'node:http';
-import { openDb, purgeStale, getSetting, SCHEMA_VERSION } from '../server/db.js';
+import { openDb, purgeStale, getSetting } from '../server/db.js';
 import { createApp } from '../server/index.js';
 import { startSession } from '../server/auth.js';
 import { signOutRequest } from '../public/js/signout.js';
@@ -258,22 +258,23 @@ test('the church name has no built-in value: neutral default, and the stored nam
   for (const [f, text] of src) assert.ok(!/Meadowbrook/.test(text), `${f} names no church`);
 });
 
-test('a server already in use keeps its church name when it never saved one (migration 52)', () => {
-  const file = path.join(dir, 'm52.db');
-  let d = openDb(file);
-  d.prepare("INSERT INTO users (email, role) VALUES ('a@m.test', 'admin')").run();
-  d.prepare("DELETE FROM settings WHERE key = 'church_name'").run();
-  d.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
-  d.close();
-  d = openDb(file);
-  assert.equal(getSetting(d, 'church_name'), 'Meadowbrook Church');
-  // Never over an name the church chose.
-  d.prepare("UPDATE settings SET value = '\"Mine\"' WHERE key = 'church_name'").run();
-  d.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
-  d.close();
-  d = openDb(file);
-  assert.equal(getSetting(d, 'church_name'), 'Mine');
-  d.close();
+test('with no church name saved, the giving statement organisation is used before the neutral word, and Checks warns', async () => {
+  const { productionChecks } = await import('../server/routes/checks.js');
+  const check = () => productionChecks(db, {}).checks.find((c) => c.id === 'church_name');
+  db.prepare("DELETE FROM settings WHERE key IN ('church_name', 'statement_info')").run();
+  assert.equal((await fetch(`${base}/auth/options`).then((r) => r.json())).churchName, 'Church');
+  assert.equal(check().status, 'warn');
+  assert.match(check().detail, /Church name not set/);
+  assert.equal((await api('admin', 'GET', '/admin/production-checks')).data.checks.find((c) => c.id === 'church_name').status, 'warn');
+  db.prepare("INSERT INTO settings (key, value) VALUES ('statement_info', ?)").run(JSON.stringify({ org: 'Hope Fellowship' }));
+  assert.equal((await fetch(`${base}/auth/options`).then((r) => r.json())).churchName, 'Hope Fellowship');
+  assert.equal((await api('admin', 'GET', '/settings')).data.church_name, 'Hope Fellowship');
+  assert.equal(check().status, 'warn', 'a fallback is not the church setting its own name');
+  db.prepare("INSERT INTO settings (key, value) VALUES ('church_name', '\"  \"')").run();
+  assert.equal(check().status, 'warn', 'blank counts as not set');
+  db.prepare("UPDATE settings SET value = '\"Grace Chapel\"' WHERE key = 'church_name'").run();
+  assert.equal(check().status, 'ok');
+  assert.equal((await fetch(`${base}/auth/options`).then((r) => r.json())).churchName, 'Grace Chapel');
 });
 
 // ---------------------------------------------------------------- I4 people import size

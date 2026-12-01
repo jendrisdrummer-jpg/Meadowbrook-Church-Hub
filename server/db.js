@@ -1336,13 +1336,6 @@ const MIGRATIONS = [
   -- The day counting began, so an empty page can say "views are counted from ...".
   INSERT OR IGNORE INTO settings (key, value) VALUES ('media_views_since', json_quote(date('now')));
   `,
-  // 52: the church name no longer has a built-in default in code. A server that is already in use (it
-  // has accounts) and never saved a name keeps showing the one it has always shown, now stored in
-  // settings; a new install starts with the neutral default and the church sets its own.
-  `
-  INSERT OR IGNORE INTO settings (key, value)
-    SELECT 'church_name', json_quote('Meadowbrook Church') WHERE EXISTS (SELECT 1 FROM users);
-  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).
@@ -1476,6 +1469,15 @@ export function tx(db, fn) {
     db.exec('ROLLBACK');
     throw e;
   }
+}
+
+// The church's name: what it saved in Settings → Church, else the organisation name on its giving
+// statements, else a neutral word. Nothing church-specific lives in code.
+export function churchName(db) {
+  const own = getSetting(db, 'church_name', '');
+  if (typeof own === 'string' && own.trim()) return own.trim();
+  const org = getSetting(db, 'statement_info', {})?.org;
+  return (typeof org === 'string' && org.trim()) || 'Church';
 }
 
 export function getSetting(db, key, fallback = null) {

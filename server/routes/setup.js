@@ -3,7 +3,7 @@ import express, { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { requireRole, requireAllCampuses, accountInReach, canCampus, rank, ROLES, SIGN_IN_POLICIES, wouldBeAdmin } from '../auth.js';
-import { getSetting, setSetting, updateFields, ensureAccountLinkIndex, duplicateAccountLinks } from '../db.js';
+import { getSetting, churchName, setSetting, updateFields, ensureAccountLinkIndex, duplicateAccountLinks } from '../db.js';
 import { bad, notFound, forbidden, int, str, required, oneOf, audit, HttpError } from '../http.js';
 import { notify } from '../notify.js';
 import { publicDemoOn, NOT_IN_DEMO, isDemoAccount } from '../demo-profile.js';
@@ -129,6 +129,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   r.get('/settings', requireRole('volunteer'), (req, res) => {
     res.json({
       ...Object.fromEntries(Object.entries(SETTINGS).filter(([k]) => req.user.role === 'admin' || !ADMIN_ONLY.includes(k)).map(([k, v]) => [k, getSetting(db, k, v)])),
+      church_name: churchName(db),
       app_icon_version: getSetting(db, 'app_icon_version', 0),
       custom_app_icon: fs.existsSync(path.join(uploadDir, 'app-icon', '512.png')),
       app_url: `${(process.env.MB_APP_URL || '').trim().replace(/\/+$/, '')}/app/`,

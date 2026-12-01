@@ -8,7 +8,7 @@
 // A user's campus_ids limits them to some campuses; NULL means every campus.
 import { createLimiter, ipAllowed } from './ratelimit.js';
 import crypto from 'node:crypto';
-import { getSetting, hashToken, tx } from './db.js';
+import { getSetting, churchName, hashToken, tx } from './db.js';
 import { closeStreams } from './live.js';
 import { notify } from './notify.js';
 import { sendMail, canSendMail } from './mail.js';
@@ -392,7 +392,7 @@ export function authRoutes(app, db) {
       dev: devLogin && !demo,
       // Public demo only (the key is absent otherwise): the one-click accounts the sign-in page offers.
       ...(demo ? { demo: Object.entries(DEMO_ACCOUNTS).map(([key, a]) => ({ key, label: a.label, note: a.note })) } : {}),
-      churchName: getSetting(db, 'church_name', 'Church'),
+      churchName: churchName(db),
       brandColor: getSetting(db, 'brand_color', '#135fd1'),
     });
   });
