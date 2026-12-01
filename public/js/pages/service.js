@@ -19,6 +19,7 @@ export default async function service(el, id) {
   const phone = window.matchMedia('(max-width: 820px)');
   let menuOpen = false;
   const drawActions = () => {
+    if (!el.isConnected) return; // the page was left while it loaded or while the screen was resized
     if (!phone.matches) {
       setTitle(title, html`${s.can_lock ? html`<button class="btn" data-lock title="${lockTip}">${icon(s.locked ? 'unlock' : 'lock')} ${lockLabel}</button>` : ''}
         ${canEdit ? html`<button class="btn" data-edit>${icon('edit')} Details</button>` : ''}`);

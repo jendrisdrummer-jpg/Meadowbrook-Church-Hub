@@ -36,6 +36,7 @@ export default async function media(el, tab, opts = {}) {
   let series = '';
   const connected = Boolean(cfg.channel_id);
 
+  if (!el.isConnected) return;
   setTitle('Media', html`<button class="btn primary" data-add>${icon('plus')} Add a video</button>
     <button class="btn" data-sync ${connected ? '' : 'disabled'}>${icon('download')} Check for new videos</button>
     <a class="btn ghost" href="#/media/stats">${icon('chart')} Stats</a>
@@ -325,6 +326,7 @@ async function drawSetup(el) {
   const setup = await get('/media/setup');
   const extras = setup.settings.playlist_id ? await get('/media/playlist-extras').catch((e) => ({ count: 0, error: e.message })) : { count: 0 };
   const { settings: s, status, formats, api_key: hasKey } = setup;
+  if (!el.isConnected) return;
   setTitle('Media setup', html`<a class="btn ghost" href="#/media">${icon('back')} Library</a>`);
   mount(el, html`<div class="md-setup-col stack">
     <form class="card stack" data-form>

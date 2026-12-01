@@ -66,6 +66,13 @@ header, `html`/`mount`, icons, dialogs, toasts, dates, `chips`, `pickPerson`), `
   ids and name snapshots instead of foreign keys, and a single writer module (`checkin-events.js`). See
   [database.md](database.md#append-only-tables).
 
+- **Pages must not write shared chrome after an `await` unless they are still on screen.** The page title and header
+  buttons are shared (`setTitle`). A page left while its data loads would otherwise replace the header of the page the
+  person moved to (this once removed "Log a session" from Bible studies). After the last `await` and before `setTitle(`,
+  a page returns early with `if (!el.isConnected) return;` (`el` is the page's own root element, replaced on every
+  navigation). `test/page-chrome.test.js` scans the page sources for the pattern, and `scripts/ui-smoke.mjs` checks the Bible
+  studies header after a slow Classes load.
+
 ## A request, end to end
 
 1. `express.json` → `loadUser(db)` attaches `req.user` (or `null`) from the session cookie.

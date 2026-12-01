@@ -30,6 +30,7 @@ export default async function mediaStats(el, { days } = {}) {
   const d = RANGES.includes(days) ? days : lastDays;
   lastDays = d;
   const s = await get(`/media/stats?days=${d}`);
+  if (!el.isConnected) return;
   setTitle('Media stats', html`<a class="btn ghost" href="#/media">${icon('play')} Media</a>`);
   const since = s.since ? fmtDate(s.since, { month: 'long', day: 'numeric', year: 'numeric' }) : 'now';
   const note = html`<p class="muted small" style="margin:0 0 14px">A view is counted when a video starts playing, once for each time someone opens it. Only daily totals are kept, never who watched.</p>`;
