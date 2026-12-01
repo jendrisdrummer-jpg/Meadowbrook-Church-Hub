@@ -9,6 +9,7 @@ const QTYPES = { text: 'Short answer', choice: 'Pick one', yesno: 'Yes / No' };
 export default async function eventPage(el, id, tab) {
   if (id === 'new') return editor(el, null);
   const e = await get(`/admin/events/${id}`);
+  if (!el.isConnected) return;
   return tab === 'signups' ? signups(el, e) : editor(el, e);
 }
 
@@ -159,6 +160,7 @@ async function signups(el, e) {
   const people = live.reduce((n, s) => n + s.count, 0);
   const paid = live.reduce((n, s) => n + s.amount_cents, 0);
   const STATUS = { pending: html`<span class="pill warn">Paying…</span>`, canceled: html`<span class="pill">Canceled</span>`, refunded: html`<span class="pill">Refunded</span>` };
+  if (!el.isConnected) return;
   setTitle(ev.title, html`<a class="btn ghost" href="/api/admin/events/${ev.id}/signups.csv">${icon('download')} Export CSV</a><button class="btn primary" data-add>${icon('plus')} Add someone</button>`);
   mount(el, html`${tabs(ev, 'signups')}
     <div class="stats">

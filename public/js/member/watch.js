@@ -108,6 +108,7 @@ export async function watchPage(el, tab, q, { app, setTitle, videoEmbed }) {
 // One message: the player, our title and details, topics to tap, and more from the series.
 export async function videoPage(el, tab, id, q, { setTitle }) {
   const m = await get(`/watch/${id}`);
+  if (!el.isConnected) return;
   setTitle(tab.label);
   const ended = q.get('ended');
   mount(el, html`<div class="m-video wv-box" data-box>${poster(m, { big: true })}</div>

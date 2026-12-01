@@ -230,7 +230,7 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
   function drawHead() {
     const c = S.chat;
     const sub = `${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}${c.member ? '' : ' · you’re not on this team'}`;
-    if (!split) setTitle(c.name);
+    if (!split && el.isConnected) setTitle(c.name);
     mount(main.querySelector('[data-head]'), html`${split ? '' : html`<a class="icon-btn chat-back" href="#/chat" data-go-back aria-label="All chats">${icon('back')}<span class="m-back-text">Back</span></a>`}
       <button class="chat-title" data-info><b>${c.name}</b><span class="muted small">${sub}</span></button>${headActions()}`);
     drawTabs();
@@ -757,6 +757,7 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
 
   // ------------------------------------------------ start
   S.list = await get('/chats');
+  if (!el.isConnected) return;
   if (split || !S.id) setTitle('Chat', !split && S.list.can_create ? html`<button class="btn small" data-new-top>${icon('plus')} New group</button>` : '');
   if (!split && !S.id && actions) actions.onclick = (e) => { if (e.target.closest('[data-new-top]')) newGroup().catch(fail); };
   if (side || !S.id) drawList();
