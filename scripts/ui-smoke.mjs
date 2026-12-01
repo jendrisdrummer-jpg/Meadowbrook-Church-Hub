@@ -1140,6 +1140,8 @@ async function main() {
             await page.screenshot({ path: path.join(out, 'r6-picker-multiple-desktop-light.png') });
             await page.click('dialog button[type=submit]');
             await fr.locator('.b-gallery li').nth(2).waitFor({ timeout: 6000 }).catch(() => problems.push('the gallery did not show three photos'));
+            await fr.locator('.b-gallery').scrollIntoViewIfNeeded();
+            await page.waitForTimeout(800); // photos below the fold load when they come near the screen
             const galLoaded = await fr.locator('.b-gallery img').evaluateAll((imgs) => imgs.filter((i) => i.complete && i.naturalWidth > 0).length);
             if (galLoaded !== 3) problems.push(`${galLoaded} of 3 gallery photos loaded`);
             await page.click('[data-act=gal-down][data-i="0"]');
@@ -1170,7 +1172,8 @@ async function main() {
             const pv = await ctx.newPage();
             await pv.goto(`${base}/site-preview/`);
             await pv.waitForSelector('.sec-bg img');
-            await pv.waitForTimeout(500);
+            await pv.evaluate(async () => { for (let y = 0; y <= document.body.scrollHeight; y += 400) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } window.scrollTo(0, 0); });
+            await pv.waitForTimeout(800);
             const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).length);
             if (bad) problems.push(`${bad} pictures in the preview did not load`);
             if (await pv.locator('[style]').count()) problems.push('the preview holds an inline style attribute');
@@ -1209,8 +1212,8 @@ async function main() {
             await page.waitForTimeout(200);
             if (await page.locator('dialog:has(.md-panel-head) [data-cancel]').count()) await page.locator('dialog.im-drawer [data-cancel]').first().click().catch(() => {});
             await page.waitForTimeout(300);
-            const cnt = await countCards();
-            if (cnt < 5) problems.push(`expected 5 photos after the phone upload, found ${cnt}`);
+            const meter = await page.locator('[data-meter]').textContent();
+            if (!/^\s*5 of 500 photos/.test(meter)) problems.push(`expected “5 of 500 photos” after the phone upload, the meter says “${meter.trim().slice(0, 40)}”`);
           }
           results.push({ area: 'hub', page: '/website/images (upload, drawer, editor use)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'r6-images-grid-phone-light.png' : 'r6-images-grid-desktop-light.png' });
         }
