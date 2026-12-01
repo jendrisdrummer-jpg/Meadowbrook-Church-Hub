@@ -57,6 +57,8 @@ export function personFields(b, partial) {
   return out;
 }
 
+export const EMAIL_IN_USE = 'Someone already uses this email — is this a duplicate?';
+
 export default function peopleRoutes(db, { uploadDir }) {
   const r = Router();
   const getPerson = (id) => db.prepare('SELECT * FROM people WHERE id = ?').get(id);
@@ -228,7 +230,14 @@ export default function peopleRoutes(db, { uploadDir }) {
     });
     audit(db, req, 'person.create', `${f.first_name} ${f.last_name || ''}`);
     if (f.household_id) audit(db, req, 'household.member_add', { person_id: Number(id), household_id: f.household_id, role: f.household_role || 'adult', new_household: !!b.new_household });
-    res.status(201).json(getPerson(id));
+    // Not a block (a family can share one address), just a nudge: another person already uses this email.
+    // Same campus scoping as the duplicate check; only staff are told who, so a leader learns nothing new.
+    const cf = campusFilter(req.user, 'campus_id');
+    const sameEmail = f.email && !b.force ? db.prepare(`SELECT id, first_name, last_name FROM people WHERE archived = 0 AND id != ? AND lower(email) = lower(?) AND ${cf.sql} ORDER BY id LIMIT 1`).get(Number(id), f.email, ...cf.args) : null;
+    res.status(201).json({
+      ...getPerson(id),
+      ...(sameEmail ? { warning: EMAIL_IN_USE, ...(rank(req.user.role) >= rank('staff') ? { email_match: sameEmail } : {}) } : {}),
+    });
   });
 
   // Only people at the caller's campuses are compared. Below staff (leaders, stations) the match
@@ -414,6 +423,10 @@ export default function peopleRoutes(db, { uploadDir }) {
       db.prepare('DELETE FROM study_people WHERE person_id = ?').run(dup.id);
       db.prepare('UPDATE OR IGNORE study_completions SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
       db.prepare('UPDATE study_requests SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
+      db.prepare('UPDATE study_sessions SET logged_for = ? WHERE logged_for = ?').run(keep.id, dup.id); // session logs follow the teacher
+      // Sessions list their students as JSON [{ id, name }]: point the duplicate's id at the kept person.
+      db.prepare(`UPDATE study_sessions SET students = (SELECT json_group_array(json(CASE WHEN json_extract(value, '$.id') = ? THEN json_set(value, '$.id', ?) ELSE value END)) FROM json_each(students))
+        WHERE EXISTS (SELECT 1 FROM json_each(study_sessions.students) WHERE json_extract(value, '$.id') = ?)`).run(dup.id, keep.id, dup.id);
       // One waiting request per person: keep the oldest, close the rest as duplicates.
       db.prepare("UPDATE study_requests SET status = 'closed', close_reason = 'duplicate', handled_at = datetime('now') WHERE person_id = ? AND status = 'waiting' AND id NOT IN (SELECT MIN(id) FROM study_requests WHERE person_id = ? AND status = 'waiting')").run(keep.id, keep.id);
       db.prepare(`UPDATE study_completions SET teacher_ids = (SELECT json_group_array(DISTINCT CASE WHEN value = ? THEN ? ELSE value END) FROM json_each(teacher_ids))

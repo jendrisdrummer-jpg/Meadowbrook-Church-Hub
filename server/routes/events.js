@@ -162,7 +162,7 @@ export default function eventRoutes(db) {
     const e = parse(db.prepare(`${EVENT} WHERE e.id = ?`).get(s.event_id));
     const church = getSetting(db, 'church_name', 'Church');
     if (e.created_by) {
-      notify(db, [e.created_by], { kind: 'event', title: `${s.name} signed up for ${e.title}`, body: `${s.count} ${s.count === 1 ? 'person' : 'people'}${s.amount_cents ? ` · paid ${money(s.amount_cents)}` : ''}`, url: `/#/events/${e.id}/signups` });
+      notify(db, [e.created_by], { kind: 'event', title: `${s.name} signed up for ${e.title}`, body: `${s.count} ${s.count === 1 ? 'person' : 'people'}${s.amount_cents ? ` · paid ${money(s.amount_cents)}` : ''}`, url: `/#/events/${e.id}/signups`, push_title: 'New event sign-up', push_body: `Someone signed up for ${e.title}.` }); // lock screens get no guest name; the inbox keeps it
     }
     if (!s.email || !canSendMail()) return;
     const hub = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -283,6 +283,7 @@ export default function eventRoutes(db) {
   r.get('/admin/events/:id/signups.csv', requireRole('staff'), (req, res) => {
     const e = parse(getEvent(req, req.params.id));
     const rows = signupRows(e.id).filter((s) => s.status === 'confirmed').map((s) => [s.name, s.email, s.phone, s.count, ...e.questions.map((q) => answerOf(s.answers, q.id) || ''), (s.amount_cents / 100).toFixed(2), s.created_at]);
+    audit(db, req, 'event.signups_export', { event: e.id, rows: rows.length }); // who took a list of names out, never the names
     res.setHeader('Content-Disposition', `attachment; filename="${e.title.replace(/[^\w -]/g, '').slice(0, 60) || 'event'} sign-ups.csv"`);
     res.type('text/csv').send(toCsv([['Name', 'Email', 'Phone', 'People', ...e.questions.map((q) => q.label), 'Paid', 'Signed up'], ...rows]));
   });

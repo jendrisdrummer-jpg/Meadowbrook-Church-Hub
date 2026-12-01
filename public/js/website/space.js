@@ -8,10 +8,10 @@ export const SITE_MENU = [
   { path: '/website', label: 'Overview', icon: 'home' },
   { path: '/website/pages', label: 'Pages', icon: 'file' },
   { path: '/website/theme', label: 'Theme', icon: 'wand', soon: 'The themes arrive in a later step. Then you can change the colours, fonts and look of the whole site here.' },
-  { path: '/website/images', label: 'Images', icon: 'image', note: 'Photos for your site.', soon: 'Your photo library arrives in a later step. Then you can add photos here and use them on any page.' },
+  { path: '/website/images', label: 'Images', icon: 'image', note: 'Photos for your site.' },
   { path: '/website/settings/general', label: 'Settings', icon: 'settings', group: '/website/settings', children: [
-    { path: '/website/settings/general', label: 'General', soon: 'Site name, logo, announcement bar and contact details arrive in a later step.' },
-    { path: '/website/settings/seo', label: 'SEO', soon: 'How your site looks in search results and in shared links arrives in a later step.' },
+    { path: '/website/settings/general', label: 'General' },
+    { path: '/website/settings/seo', label: 'SEO' },
   ] },
   { path: '/forms', label: 'Forms', icon: 'external', hub: true },
 ];

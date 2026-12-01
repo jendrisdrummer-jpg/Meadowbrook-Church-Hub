@@ -1,5 +1,6 @@
 // App shell: sign-in check, navigation, campus switcher and a small hash router.
 import { clearSiteDrafts } from './website/saver.js';
+import { signOutRequest, loadDisablePush } from './signout.js';
 import { inSiteSpace, siteNav, siteSearchItems } from './website/space.js';
 import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
@@ -32,7 +33,7 @@ const NAV = [
     { path: '/attendance', label: 'Attendance', icon: 'chart', min: 'leader' },
     // For accounts with the Attendance switch who aren't leaders: the roll and headcount screens only.
     { path: '/take-attendance', label: 'Take attendance', short: 'Attendance', icon: 'chart', min: 'volunteer', attendanceOnly: true, mobile: true },
-    { path: '/checkin', label: 'Kids Check-in', short: 'Check-in', icon: 'checkin', min: 'leader', external: true },
+    { path: '/checkin', label: 'Kids check-in', icon: 'checkin', min: 'leader', checkin: true, external: true },
     { path: '/stations', label: 'Check-in iPads', icon: 'tablet', min: 'staff' },
   ] },
   { group: 'Grow', key: 'grow', icon: 'sprout', items: [
@@ -93,6 +94,7 @@ const ROUTES = [
   [/^\/services$/, 'services'],
   [/^\/services\/(\d+)$/, 'service'],
   [/^\/schedule$/, 'schedule'],
+  [/^\/away$/, 'away'],
   [/^\/songs$/, 'songs'],
   [/^\/events$/, 'events'],
   [/^\/events\/(new|\d+)(?:\/(signups))?$/, 'event'],
@@ -104,7 +106,7 @@ const ROUTES = [
   [/^\/forms(?:\/(new|\d+)(?:\/(responses))?)?$/, 'forms'],
   [/^\/announcements$/, 'announcements'],
   [/^\/stations$/, 'stations'],
-  [/^\/media(?:\/(published|skipped|hidden|setup|podcast))?$/, 'media'],
+  [/^\/media(?:\/(published|skipped|hidden|setup|podcast|stats))?$/, 'media'],
   [/^\/media\/(\d+)$/, 'media-item'],
   [/^\/app-builder$/, 'appbuilder'],
   [/^\/website(?:\/(\w+)(?:\/(\w+))?)?$/, 'website'],
@@ -113,7 +115,7 @@ const ROUTES = [
   [/^\/help$/, 'help'],
 ];
 
-export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '', prevPath: '', managesClasses: false };
+export const state = { me: null, campuses: [], settings: {}, campusId: null, lastPath: '', prevPath: '', managesClasses: false, teachesStudies: false };
 
 // The church's own logo (the app icon from Settings → Church) in the sidebar corner; the first letter
 // of the church name on the brand colour when no icon has been uploaded.
@@ -171,6 +173,8 @@ async function boot() {
   setCourseLabels(state.settings);
   // Below staff, the Courses page is for accounts with the Course managers switch (in /me), and for people named as a manager of one (asked once here).
   if (!can('staff') && !state.me.courses) state.managesClasses = (await get('/classes').catch(() => [])).length > 0;
+  // A teacher who isn't a coordinator still gets the Bible studies page (their own studies, and logging).
+  if (!can('staff') && !state.me.studies && state.me.personId) state.teachesStudies = Boolean((await get('/me/studies').catch(() => null))?.as_teacher?.some((x) => x.status !== 'finished'));
   const saved = Number(localStorage.getItem('mb.campus')) || null;
   state.campusId = visibleCampuses().some((c) => c.id === saved) ? saved : (visibleCampuses().length === 1 ? visibleCampuses()[0].id : null);
   $('[data-church]').textContent = state.settings.church_name;
@@ -202,17 +206,20 @@ async function boot() {
 // Counts on menu items: unread chat messages, and my tasks due today or late.
 const badgeCounts = {};
 const MORE_KINDS = ['tasks', 'forms', 'connect', 'media'];
+// In the More sheet a count says what it counts ("1 new" on Connect cards), so the dot on the More button has an answer.
+const SHEET_WORDS = { connect: 'new', forms: 'new', tasks: 'due', media: 'to review' };
+const badgeText = (b, n) => `${n > 99 ? '99+' : n}${b.dataset.words ? ` ${b.dataset.words}` : ''}`;
 function setBadge(kind, n) {
   badgeCounts[kind] = n;
   // The phone's More button carries the counts for pages that aren't on the bottom bar.
   if (MORE_KINDS.includes(kind)) setBadge('more', MORE_KINDS.reduce((sum, k) => sum + (badgeCounts[k] || 0), 0));
-  document.querySelectorAll(`[data-badge="${kind}"]`).forEach((b) => { b.textContent = n > 99 ? '99+' : n; b.classList.toggle('hidden', !n); });
+  document.querySelectorAll(`[data-badge="${kind}"]`).forEach((b) => { b.textContent = badgeText(b, n); b.classList.toggle('hidden', !n); });
   paintDots();
 }
 // Paint the last known counts onto badges that were just drawn (the More sheet is built on demand).
 const paintBadges = (root) => root.querySelectorAll('[data-badge]').forEach((b) => {
   const n = badgeCounts[b.dataset.badge] || 0;
-  b.textContent = n > 99 ? '99+' : n;
+  b.textContent = badgeText(b, n);
   b.classList.toggle('hidden', !n);
 });
 export async function refreshChatBadge() {
@@ -272,7 +279,7 @@ document.addEventListener('click', (e) => {
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
 const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...(state.me.siteEditor ? siteSearchItems() : []), ...HELP_LINKS.filter((n) => can(n.min))];
 const courseNav = (n) => (n.classes ? { ...n, label: courses() } : n);
-const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff')) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n)) })).filter((g) => g.items.length);
+const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.checkin || state.me.canCheckin) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff') || state.teachesStudies) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n.path === '/studies' && !state.me.studies && !can('staff') ? { ...n, label: 'My Bible studies' } : n)) })).filter((g) => g.items.length);
 
 // ---------------------------------------------------------------- sidebar: top level and area sub-menus
 const navLink = (n, label = n.label) => html`<a href="${n.external ? n.path : '#' + n.path}" data-path="${n.path}">${icon(n.icon)}<span>${label}</span>${n.badge ? html`<span class="nav-badge hidden" data-badge="${n.badge}"></span>` : ''}</a>`;
@@ -306,7 +313,10 @@ function drawNav(focus) {
     : html`<a href="${first(g).external ? first(g).path : '#' + first(g).path}" class="nav-area ${here === g.key ? 'on' : ''}" data-area="${g.key}">${icon(g.icon)}<span>${g.group}</span><span class="nav-dot hidden" data-dot="${g.items.map((n) => n.badge).filter(Boolean).join(' ')}"><span class="sr-only">Something new inside</span></span>${icon('forward', 'ic chev')}</a>`);
   mount($('[data-nav]'), open
     ? html`<div class="nav-pane">
-        <button type="button" class="nav-back" data-back aria-label="Back to the main menu">${icon('back')}${icon('grid')}<span>All</span></button>
+        <div class="nav-top">
+          <button type="button" class="nav-back" data-back aria-label="Back to the main menu">${icon('back')}${icon('grid')}<span>All</span></button>
+          <a class="nav-home" href="#/" data-path="/" aria-label="Home">${icon('home')}<span>Home</span></a>
+        </div>
         <h2 class="nav-title" data-nav-title tabindex="-1">${open.group}</h2>
         ${open.items.map((n) => navLink(n))}
       </div>`
@@ -388,7 +398,7 @@ function pickCampus(value) {
 // someone can see never changes), minus what already sits on the bottom bar.
 async function signOut() {
   try { clearSiteDrafts(window.localStorage); } catch { /* storage may be blocked */ }
-  await fetch('/auth/logout', { method: 'POST', headers: { 'x-mb': '1' } }).catch(() => {});
+  await signOutRequest({ disable: await loadDisablePush() });
   location.href = '/login';
 }
 function openMore() {
@@ -397,13 +407,18 @@ function openMore() {
   const onBar = new Set(visibleNav().flatMap((g) => g.items).filter((n) => n.mobile).map((n) => n.path));
   const footer = new Set(['/help', '/feedback']);
   const groups = visibleNav().map((g) => ({ ...g, items: g.items.filter((n) => !onBar.has(n.path) && !footer.has(n.path)) })).filter((g) => g.items.length);
-  const tile = (n) => html`<a class="sheet-tile ${here === n.path || (n.path !== '/' && here.startsWith(n.path)) ? 'on' : ''}" href="${n.external ? n.path : '#' + n.path}">${icon(n.icon)}<span>${n.short || n.label}</span>${n.badge ? html`<span class="nav-badge hidden" data-badge="${n.badge}"></span>` : ''}</a>`;
+  const tile = (n) => html`<a class="sheet-tile ${here === n.path || (n.path !== '/' && here.startsWith(n.path)) ? 'on' : ''}" href="${n.external ? n.path : '#' + n.path}">${icon(n.icon)}<span>${n.short || n.label}</span>${n.badge ? html`<span class="nav-badge hidden" data-badge="${n.badge}" data-words="${SHEET_WORDS[n.badge] || ''}"></span>` : ''}</a>`;
   const dlg = document.createElement('dialog');
   dlg.className = 'sheet';
   dlg.setAttribute('aria-labelledby', 'more-title');
   const camps = visibleCampuses();
   mount(dlg, html`<div class="sheet-body">
     <div class="sheet-head"><h2 id="more-title">More</h2><button type="button" class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
+    ${(() => {
+      const mine = profileLink();
+      const who = html`${avatar({ first_name: state.me.name, photo: state.me.photo })}<span class="sheet-me-text"><b>${state.me.name}</b><span class="muted small">${mine ? 'My profile' : NOT_LINKED_NOTE}</span></span>`;
+      return mine ? html`<a class="sheet-me" href="${mine}" data-profile>${who}${icon('forward', 'ic chev')}</a>` : html`<div class="sheet-me off">${who}</div>`;
+    })()}
     ${camps.length > 1 ? html`<label class="field">Campus<select data-campus></select></label>` : ''}
     ${groups.map((g) => html`<section aria-label="${g.group || 'Everyday'}"><div class="sheet-group">${g.group || 'Everyday'}</div><div class="sheet-tiles">${g.items.map(tile)}</div></section>`)}
     <div class="sheet-group">Appearance</div>
@@ -436,32 +451,59 @@ function openMore() {
   dlg.showModal();
 }
 
-// The signed-in person's menu: appearance and sign out.
+// Where "My profile" goes. Leaders and above open their own People page (GET /people/:id needs leader, and there is no
+// self-access on it, so below that we never point at it). Volunteers go to My info in the member app, where they
+// already edit their own details. An account with no linked person has nowhere to go yet (null).
+function profileLink() {
+  const id = state.me.personId;
+  if (!id) return null;
+  return can('leader') ? `#/people/${id}` : '/app/#/my-info';
+}
+const NOT_LINKED_NOTE = 'Your account isn’t linked to a person yet. The office can connect it.';
+
+// The signed-in person's menu: my profile, appearance and sign out.
 // On phones the sidebar is hidden, so the same menu also sits in the top bar.
-function drawMe(open = false, sel = '[data-me]') {
+function drawMe(open = false, sel = '[data-me]', focus = null) {
   if (sel === '[data-me]' && !open) drawMe(false, '[data-me-top]');
   const box = $(sel);
-  mount(box, html`${avatar({ first_name: state.me.name, photo: state.me.photo })}<span class="small">${state.me.name}<br><span class="muted">${state.me.role}</span></span>
-    ${open ? html`<div class="menu" role="menu">
-      <div class="menu-head">Appearance</div>
-      ${THEMES.map(([v, label]) => html`<button type="button" data-theme-pick="${v}" class="${state.me.theme === v ? 'on' : ''}">${state.me.theme === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
-      <hr><button type="button" data-logout>${icon('logout')} Sign out</button>
+  const mine = profileLink();
+  mount(box, html`<button type="button" class="me-btn" data-me-btn aria-haspopup="menu" aria-expanded="${String(open)}" aria-label="${state.me.name}, ${state.me.role}. Your menu">${avatar({ first_name: state.me.name, photo: state.me.photo })}<span class="small">${state.me.name}<br><span class="muted">${state.me.role}</span></span></button>
+    ${open ? html`<div class="menu" role="menu" aria-label="Your menu">
+      ${mine ? html`<a role="menuitem" href="${mine}" data-profile>${icon('user')} My profile</a>`
+        : html`<button type="button" role="menuitem" aria-disabled="true" data-profile-off aria-describedby="me-note">${icon('user')} My profile</button><p class="menu-note small muted" id="me-note">${NOT_LINKED_NOTE}</p>`}
+      <hr><div class="menu-head">Appearance</div>
+      ${THEMES.map(([v, label]) => html`<button type="button" role="menuitemradio" aria-checked="${String(state.me.theme === v)}" data-theme-pick="${v}" class="${state.me.theme === v ? 'on' : ''}">${state.me.theme === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
+      <hr><button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
     </div>` : ''}`);
+  const close = (refocus) => { drawMe(false, sel); if (refocus) $(sel).querySelector('[data-me-btn]')?.focus(); };
   box.onclick = async (e) => {
     // Keep the document listener below from closing the menu we're about to redraw.
     e.stopPropagation();
+    if (e.target.closest('[data-profile-off]')) return; // disabled: the note beside it says why
+    if (e.target.closest('[data-profile]')) return close(false); // the link itself navigates
     const pick = e.target.closest('[data-theme-pick]');
     if (pick) {
       state.me.theme = pick.dataset.themePick;
       applyTheme(state.me.theme, state.settings.brand_color);
       patch('/me', { theme: state.me.theme }).catch(fail);
-      return drawMe(true, sel);
+      return drawMe(true, sel, `[data-theme-pick="${state.me.theme}"]`);
     }
     if (e.target.closest('[data-logout]')) {
       return signOut();
     }
-    if (!e.target.closest('.menu')) drawMe(!open, sel);
+    if (e.target.closest('[data-me-btn]')) { if (open) close(true); else drawMe(true, sel, '[data-profile], [data-profile-off]'); }
   };
+  box.onkeydown = (e) => {
+    const items = [...box.querySelectorAll('.menu [role^="menuitem"]')];
+    if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); return close(true); }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) {
+      e.preventDefault();
+      const i = items.indexOf(document.activeElement);
+      items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    }
+    if (e.key === 'Tab' && open) setTimeout(() => { if (!box.contains(document.activeElement)) drawMe(false, sel); });
+  };
+  if (focus) box.querySelector(focus)?.focus();
   // Never let the menu run off the screen, whatever the layout puts the avatar next to.
   const menu = box.querySelector('.menu');
   if (menu) {
@@ -476,7 +518,22 @@ document.addEventListener('click', (e) => {
 
 // Pages whose forms must not open by URL for people the server would refuse anyway (the server guards
 // hold; this just shows the normal refusal instead of a form or an error).
-const PAGE_RULES = { studies: (me) => me.studies || can('staff'), 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, website: (me) => me.siteEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
+const PAGE_RULES = {
+  // The same minimums the server's guards use for each page's own data (the server still decides; this just shows the kind refusal first).
+  people: () => can('leader'), person: () => can('leader'), team: () => can('leader'), connect: () => can('leader'), schedule: () => can('leader'), attendance: () => can('leader'),
+  templates: () => can('leader'), template: () => can('leader'), events: () => can('staff'), event: () => can('staff'), forms: () => can('staff'), stations: () => can('staff'),
+  away: () => can('leader'), studies: (me) => me.studies || can('staff') || state.teachesStudies, 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, website: (me) => me.siteEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
+
+// The one "No access" screen, used for every page someone may not open (a typed address, an old link, or the server saying no).
+export function noAccessScreen(message = 'If you think you should, ask an admin.') {
+  return html`<div class="empty no-access" role="status">${icon('lock', 'ic no-access-ic')}<h2>You don’t have access to this page</h2><p>${message}</p><a class="btn" href="#/">${icon('home')} Back to Home</a></div>`;
+}
+function showNoAccess(content, page) {
+  setTitle('No access');
+  mount(content, noAccessScreen(page === 'giving'
+    ? (can('admin') ? 'Giving is private. It needs the Finance switch on your account (Settings → Sign-in & accounts). Admins don’t get it automatically.' : 'Giving is private. It needs the Finance switch on your account. Ask an admin if you think you should have it.')
+    : undefined));
+}
 
 let renderSeq = 0;
 async function route() {
@@ -505,13 +562,7 @@ async function route() {
   document.querySelector('[data-more]')?.classList.toggle('on', !document.querySelector('[data-bottomnav] a.on'));
   if (!hit) { setTitle('Not found'); mount(content, html`<div class="empty">That page doesn’t exist.</div>`); return; }
   const [m, page] = hit;
-  if (PAGE_RULES[page] && !PAGE_RULES[page](state.me)) {
-    setTitle('No access');
-    mount(content, page === 'giving'
-      ? html`<div class="empty">${can('admin') ? 'Giving is private. It needs the Finance switch on your account (Settings → Sign-in & accounts). Admins don’t get it automatically.' : 'Giving is private. It needs the Finance switch on your account. Ask an admin if you think you should have it.'}</div>`
-      : html`<div class="empty">You don’t have access to this page. If you think you should, ask an admin.</div>`);
-    return;
-  }
+  if (PAGE_RULES[page] && !PAGE_RULES[page](state.me)) { showNoAccess(content, page); return; }
   try {
     const mod = await import(`./pages/${page}.js`);
     if (seq !== renderSeq) return;
@@ -521,6 +572,8 @@ async function route() {
     await mod.default(pageEl, ...m.slice(1));
   } catch (e) {
     if (seq !== renderSeq) return;
+    // The server said no (a page the menu never offered this account): the same kind screen, not an error.
+    if (e.status === 403) { showNoAccess(content, page); return; }
     setTitle('Something went wrong');
     mount(content, html`<div class="alert bad">${e.message}</div>`);
     fail(e);

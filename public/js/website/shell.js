@@ -98,7 +98,7 @@ export const railHtml = (tab, S) => html`<nav class="se-rail" aria-label="Editor
 // The Blocks drawer: an icon grid in groups. A tile is 88 x 88 with a small icon and a word. `can(type)` says why a
 // block can't go in right now ('' when it can); that tile is dimmed (not removed) and the reason is in its tooltip
 // and read out by aria-describedby.
-export const BLOCK_TILES = { heading: 'heading', text: 'textlines', image: 'image', button: 'button', spacer: 'spacer', icon: 'star', divider: 'minus', columns: 'columns' };
+export const BLOCK_TILES = { heading: 'heading', text: 'textlines', image: 'image', gallery: 'grid', button: 'button', spacer: 'spacer', icon: 'star', divider: 'minus', columns: 'columns' };
 const BLOCK_GROUPS = [['basic', 'Basics'], ['layout', 'Extras']];
 export const blockTiles = (query = '', can = () => '') => {
   const q = query.trim().toLowerCase();

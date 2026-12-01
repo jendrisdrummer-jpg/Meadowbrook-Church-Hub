@@ -45,6 +45,9 @@ import formRoutes from './routes/forms.js';
 import meRoutes from './routes/me.js';
 import studyRoutes from './routes/studies.js';
 import websiteRoutes from './routes/website.js';
+import siteImageRoutes, { siteFileRoutes } from './routes/site-images.js';
+import siteSettingsRoutes from './routes/site-settings.js';
+import { settingsPhotoUse } from './site/settings.js';
 import previewRoutes from './site/preview.js';
 import classRoutes from './routes/classes.js';
 import { sendReminders } from './notify.js';
@@ -80,7 +83,12 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   // before the JSON parser and the app-header check.
   app.post('/stripe/webhook', express.raw({ type: () => true, limit: '1mb' }), stripeWebhook(db));
 
-  app.use(express.json({ limit: '2mb' }));
+  // Counting a video play takes a few bytes: a tiny limit, set before the general one.
+  app.use('/api/media/views', express.json({ limit: '1kb' }));
+  // The people import takes a spreadsheet up to 25 MB; its own route parses it, after the sign-in and admin guards.
+  // Everything else is held to 2 MB.
+  const smallJson = express.json({ limit: '2mb' });
+  app.use((req, res, next) => (req.path === '/api/import/people' ? next() : smallJson(req, res, next)));
   app.use(loadUser(db));
   app.use(requireAppHeader);
 
@@ -121,7 +129,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(searchRoutes(db));
   api.use(backupRoutes(db, { uploadDir }));
   api.use(checkRoutes(db, { codeCapHitAt: auth.codeCapHitAt }));
-  api.use(mediaRoutes(db));
+  api.use(mediaRoutes(db, { now }));
   api.use(announcementRoutes(db));
   api.use(chatRoutes(db, { uploadDir }));
   api.use(groupRoutes(db));
@@ -134,11 +142,16 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(studyRoutes(db, { now }));
   api.use(meRoutes(db));
   api.use(websiteRoutes(db));
+  api.use(siteImageRoutes(db, { uploadDir, settingsUse: () => settingsPhotoUse(db) }));
+  api.use(siteSettingsRoutes(db));
   api.use(classRoutes(db, { now }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
   // A page's draft as a real web page, for the website team (the Hub's own host only).
   app.use(previewRoutes(db));
+
+  // The website team's photos: their own guarded route (never the open folder below).
+  app.use('/uploads/site', siteFileRoutes(db, { uploadDir }));
 
   // Home screen pictures are part of the public app.
   app.use('/uploads/app', express.static(path.join(uploadDir, 'app'), { maxAge: '30d', fallthrough: false }));
@@ -148,7 +161,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   app.use('/uploads', (req, res, next) => {
     let p;
     try { p = path.posix.normalize(decodeURIComponent(req.path)); } catch { return res.status(404).end(); }
-    return /^\/*(chat|songs)(\/|$)/i.test(p) ? res.status(404).end() : next();
+    return /^\/*(chat|songs|site)(\/|$)/i.test(p) ? res.status(404).end() : next();
   });
   app.use('/uploads', requireRole('volunteer'), express.static(uploadDir, {
     cacheControl: false, fallthrough: false,
@@ -176,6 +189,8 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
       ],
     });
   });
+  // Browsers that ask for /favicon.ico anyway get the neutral one (a per-church icon can come later from settings).
+  app.get('/favicon.ico', (_req, res) => res.redirect(302, '/icons/favicon.svg'));
   // An uploaded icon if there is one, otherwise the default.
   app.get('/app-icon/:size.png', (req, res) => {
     const size = ['180', '192', '512'].includes(req.params.size) ? req.params.size : '512';
@@ -293,7 +308,7 @@ function startLive(port) {
     setInterval(() => syncCalls(db).catch((e) => console.error('Call sync failed:', e.message)), 60e3).unref();
     setInterval(() => sendDueAnnouncements(db), 60e3).unref();
     // Expired sessions and old sign-in codes, once a day (and shortly after start-up).
-    const tidy = () => { try { purgeStale(db); } catch (e) { console.error('Clean-up failed:', e.message); } };
+    const tidy = () => { try { purgeStale(db, new Date(), { uploadDir }); } catch (e) { console.error('Clean-up failed:', e.message); } };
     setTimeout(tidy, 5 * 60e3).unref();
     setInterval(tidy, 24 * 3600e3).unref();
     // Nightly backup (from 3 a.m. church time; see Settings → Backups).

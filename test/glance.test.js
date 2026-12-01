@@ -66,6 +66,7 @@ before(async () => {
   db.prepare('INSERT INTO groups (name, campus_id) VALUES (?, ?)').run('N2', 1);
   db.prepare('INSERT INTO groups (name, campus_id) VALUES (?, ?)').run('S1', 2);
   db.prepare('INSERT INTO groups (name, campus_id) VALUES (?, NULL)').run('Wide');
+  db.prepare('INSERT INTO groups (name, campus_id, archived) VALUES (?, ?, 1)').run('Old', 1); // archived: never counted
   const pid = (n) => db.prepare('SELECT id FROM people WHERE first_name = ?').get(n).id;
   const gid = (n) => db.prepare('SELECT id FROM groups WHERE name = ?').get(n).id;
   for (const [g, p] of [['N1', 'A'], ['N1', 'B'], ['N2', 'C'], ['S1', 'E'], ['S1', 'F'], ['Wide', 'D']]) db.prepare('INSERT INTO group_members (group_id, person_id) VALUES (?, ?)').run(gid(g), pid(p));
@@ -201,9 +202,9 @@ test('quick actions: at most three, and only ones this account can use', () => {
   const people = { key: 'people', new_30: 0, total: 0, by_status: {}, can_add: false };
   assert.deepEqual(glanceModel(people, ctx).actions.map((a) => a.label), ['All people', 'Guests']);
   assert.deepEqual(glanceModel({ ...people, can_add: true }, ctx).actions.map((a) => a.label), ['All people', 'Guests', 'Add a person']);
-  const online = { key: 'online', added_30: 2, total: 10, needs_look: 0, weeks: [], plays: null };
-  assert.deepEqual(glanceModel(online, ctx).actions.map((a) => a.label), ['Media']);
-  assert.deepEqual(glanceModel(online, { ...ctx, me: { appEditor: true, siteEditor: true } }).actions.map((a) => a.label), ['Media', 'App', 'Website']);
+  const online = { key: 'online', added_30: 2, total: 10, needs_look: 0, views_30: 0, days: [] };
+  assert.deepEqual(glanceModel(online, ctx).actions.map((a) => a.label), ['Media stats', 'Media']);
+  assert.deepEqual(glanceModel(online, { ...ctx, me: { appEditor: true, siteEditor: true } }).actions.map((a) => a.label), ['Media stats', 'Media', 'App']);
 });
 
 test('the church’s own words are used for groups and courses', () => {
@@ -214,9 +215,20 @@ test('the church’s own words are used for groups and courses', () => {
   assert.deepEqual(k.actions.map((a) => a.label), ['Classes', 'Add a class']);
 });
 
+test('groups card: the headline is the number of groups, with people from the Hub underneath', () => {
+  const m = glanceModel({ key: 'groups', people: 12, groups: 6, by_type: [], label: 'Life groups', can_add: false }, ctx);
+  assert.equal(m.big, '6');
+  assert.equal(m.label, 'life groups meeting');
+  assert.equal(m.secondary, '12 people from the Hub');
+  const one = glanceModel({ key: 'groups', people: 1, groups: 1, by_type: [], label: 'Life groups' }, ctx);
+  assert.equal(one.label, 'life group meeting');
+  assert.equal(one.secondary, '1 person from the Hub');
+  assert.equal(glanceModel({ key: 'groups', people: 0, groups: 2, by_type: [] }, ctx).secondary, '');
+});
+
 test('no empty filler: a card with nothing to say is dropped', () => {
   assert.equal(glanceModel({ key: 'sundays', latest: null, weeks: [], spots: { needed: 0, filled: 0 } }, ctx), null);
-  assert.equal(glanceModel({ key: 'online', added_30: 0, total: 0, needs_look: 0, weeks: [], plays: null }, ctx), null);
+  assert.equal(glanceModel({ key: 'online', added_30: 0, total: 0, needs_look: 0, views_30: 0, days: [] }, ctx), null);
   assert.equal(glanceModel({ key: 'groups', people: 0, groups: 0, by_type: [] }, ctx), null);
 });
 

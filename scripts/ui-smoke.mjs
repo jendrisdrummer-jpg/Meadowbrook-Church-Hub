@@ -22,8 +22,10 @@ import { fileURLToPath } from 'node:url';
 import { seedLongContent } from './ui-smoke-seed.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const step = (m) => { if (process.env.UI_SMOKE_STEPS) console.error(`[step ${new Date().toISOString().slice(11, 19)}] ${m}`); };
 const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
-const out = path.join(root, 'data', 'ui-smoke');
+// UI_SMOKE_OUT lets a run save its screenshots somewhere else (for review); --only=website runs just the Website checks (admin only).
+const out = process.env.UI_SMOKE_OUT || path.join(root, 'data', 'ui-smoke');
 
 function loadPlaywright() {
   const places = [root, process.env.PLAYWRIGHT_PATH, '/opt/node22/lib/node_modules'];
@@ -40,7 +42,7 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
@@ -54,7 +56,7 @@ const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
 const GROUPS = 'Life groups';
 const AREAS = [
   ['people', 'People', ['People', 'Teams', GROUPS, 'Connect cards']],
-  ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids Check-in', 'Check-in iPads']],
+  ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids check-in', 'Check-in iPads']],
   ['grow', 'Grow', ['Courses', 'Bible studies']],
   ['outreach', 'Outreach', ['Events', 'Announcements', 'Forms']],
   ['online', 'Online', ['Media', 'App', 'Website']],
@@ -71,9 +73,9 @@ const NAV_PAGES = {
   groupsteam: [GROUPS, 'Services'],
   // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
   siteeditor: [GROUPS, 'Services', 'Website'],
-  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
-  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
-  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids Check-in', 'Check-in iPads'],
+  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards'], // no Kids check-in: a leader needs an admin's tick for it
+  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids check-in', 'Check-in iPads'],
+  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids check-in', 'Check-in iPads'],
 };
 // What the top level should list for a role, and what each area with two or more pages should open to.
 function navWant(who) {
@@ -87,6 +89,8 @@ function navWant(who) {
   }
   return { top, opens };
 }
+let smokeLongPerson = 0; // the person with the very long name and email
+let smokeLongService = 0; // a service whose roll includes long unbroken names
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
 
@@ -123,10 +127,21 @@ async function main() {
     db.prepare("INSERT INTO study_completions (person_id, material_id, material_title, teacher_names, teacher_ids, completed_on, source) VALUES (?, ?, 'Foundations', 'A past teacher', ?, '2025-11-02', 'profile')").run(ppl[1], foundations, JSON.stringify([ppl[0]]));
     db.prepare("INSERT INTO study_requests (person_id, format, topic, times, share_contact) VALUES (?, 'one_on_one', ?, 'Weekday evenings', 1)").run(ppl[4], `Prayer and the life of a disciple ${'with very long words like supercalifragilisticexpialidocious '.repeat(3)}`.slice(0, 200));
     smokeStudyPerson = ppl[0];
+    // That person serves on every team in two positions each (7+ teams), one with a serving rule: the grouped Teams and serving list.
+    db.prepare('INSERT OR IGNORE INTO team_members (team_id, person_id, position_id, is_leader) SELECT team_id, ?, id, 0 FROM positions').run(ppl[0]);
+    const ruleTeam = db.prepare('SELECT team_id FROM team_members WHERE person_id = ? ORDER BY team_id LIMIT 1').get(ppl[0]);
+    if (ruleTeam) db.prepare("INSERT OR IGNORE INTO serving_rules (person_id, team_id, weeks) VALUES (?, ?, '3')").run(ppl[0], ruleTeam.team_id);
+    // Logged sessions over recent weeks (relative to the real clock), so the numbers, trend and list have something to show.
+    const sess = db.prepare("INSERT INTO study_sessions (study_id, held_on, material_id, material_title, lesson, students, logged_for) VALUES (?, date('now', ?), ?, 'Foundations', ?, ?, ?)");
+    for (const [days, lesson] of [[-1, 'Lesson 3, Who is God'], [-4, 'Lesson 2'], [-9, 'Lesson 1'], [-12, ''], [-16, ''], [-23, ''], [-30, ''], [-37, ''], [-44, '']]) {
+      sess.run(s1, `${days} days`, foundations, lesson, JSON.stringify([{ id: ppl[1], name: 'A student' }]), ppl[0]);
+    }
     // A paired check-in iPad, so the Stations page is checked with a real row (its table once ran off phones).
     db.prepare("INSERT INTO checkin_devices (name, campus_id, token_hash, device) VALUES ('Kids hallway iPad', (SELECT MIN(id) FROM campuses), 'ui-smoke-token-hash', 'iPad (10th generation)')").run();
     // Long names, titles and emails, and repeating services: layouts that only broke on real phones.
     seedLongContent(db);
+    smokeLongPerson = db.prepare("SELECT id FROM people WHERE first_name = 'Maximilian-Bartholomew' LIMIT 1").get()?.id || 0;
+    smokeLongService = db.prepare('SELECT s.id FROM services s WHERE s.campus_id = (SELECT campus_id FROM people WHERE id = ?) ORDER BY s.starts_at DESC LIMIT 1').get(smokeLongPerson)?.id || 0;
     // The leader is named a manager of the demo course: the Courses menu appears for managers (and only for them below staff).
     db.prepare("INSERT INTO class_managers (class_id, user_id) SELECT 1, id FROM users WHERE email = 'leader@meadowbrook.church'").run();
     db.close();
@@ -144,6 +159,7 @@ async function main() {
   const results = [];
   try {
     for (const [who, email] of ACCOUNTS) {
+      if (only === 'website' && who !== 'admin') continue;
       for (const [size, viewport] of SIZES) {
         const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch });
         const page = await ctx.newPage();
@@ -160,8 +176,8 @@ async function main() {
         await page.click('#dev button');
         await page.waitForURL(`${base}/`);
         const visits = [
-          ...(only === 'app' ? [] : HUB.map((p) => ['hub', p, `${base}/#${p}`])),
-          ...(only === 'hub' ? [] : APP.map((p) => ['app', p, `${base}/app/#${p}`])),
+          ...(only === 'app' || only === 'website' ? [] : HUB.map((p) => ['hub', p, `${base}/#${p}`])),
+          ...(only === 'hub' || only === 'website' ? [] : APP.map((p) => ['app', p, `${base}/app/#${p}`])),
         ];
         for (const [area, p, url] of visits) {
           problems = [];
@@ -189,6 +205,76 @@ async function main() {
           await page.screenshot({ path: path.join(out, name), fullPage: true });
           results.push({ area, page: p, who, size, ok: !problems.length, denied: state.broken && denied, problems, screenshot: name });
         }
+        // Home: sections in the right order for the role, "This week" cards one height, Away opens its page, Customise works.
+        if (only !== 'app' && ['admin', 'leader', 'volunteer'].includes(who)) {
+          problems = [];
+          await page.goto(`${base}/#/`);
+          await page.waitForSelector('.home-body');
+          await page.waitForTimeout(600);
+          const order = await page.$$eval('.home-body > .home-sec', (secs) => secs.map((x) => (x.querySelector('.glance') ? 'glance' : x.querySelector('.home-cards') ? 'cards' : x.querySelector('.attn, .attn-clear') ? 'attention' : 'other')));
+          const want = { admin: 'attention,glance,cards', leader: 'attention,cards,glance', volunteer: 'cards,glance' }[who];
+          // A role with no glance cards (a volunteer with no switches) just has the serving card.
+          if (!order.join(',').startsWith(want.replace(/,glance$/, '')) || (order.includes('glance') && order.join(',') !== want)) problems.push(`Home sections are [${order.join(', ')}], expected [${want}]`);
+          const boxes = await page.$$eval('.home-cards', (rows) => rows.map((r) => [...r.children].map((c) => { const b = c.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), w: Math.round(b.width) }; })));
+          for (const row of boxes) {
+            for (const c of row) if (size === 'phone' && c.w < 390 - 40) problems.push(`a Home card is only ${c.w}px wide on a phone`);
+            const tops = [...new Set(row.map((c) => c.top))];
+            for (const t of tops) { const hs = row.filter((c) => c.top === t).map((c) => c.h); if (hs.length > 1 && Math.max(...hs) - Math.min(...hs) > 1) problems.push(`cards in one Home row differ in height (${hs.join(', ')})`); }
+          }
+          if (who !== 'volunteer') {
+            if ((await page.locator('.home-card').count()) !== 3) problems.push('This week should show three cards');
+            const awayHref = await page.locator('.home-card-link[href="#/away"]').getAttribute('href');
+            if (awayHref !== '#/away') problems.push('the Away card does not link to the Away page');
+            await page.click('.home-card-link[href="#/away"]');
+            await page.waitForSelector('.away-bar');
+            if (!(await page.locator('.away-count, .empty').count())) problems.push('the Away page shows neither a list nor a kind empty message');
+            // On a phone the Away list is a stack of small cards: nothing scrolls inside the card, and the page doesn't either.
+            if (size === 'phone' && (await page.locator('.away-table').count())) {
+              const fit = await page.evaluate(() => { const c = document.querySelector('.away-table').closest('.card'); return { inner: c.scrollWidth - c.clientWidth, page: document.documentElement.scrollWidth - 390 }; });
+              if (fit.inner > 1) problems.push(`the Away card scrolls sideways inside itself by ${fit.inner}px on a phone`);
+              if (fit.page > 2) problems.push(`the Away page scrolls sideways by ${fit.page}px on a phone`);
+            }
+            await page.click('[data-shift="7"]');
+            await page.waitForTimeout(400);
+            if (!/Week of/.test(await page.locator('.away-range').textContent())) problems.push('the Away page did not move to the next week');
+            results.push({ area: 'hub', page: '/away', who, size, ok: !problems.length, problems: [...problems], screenshot: '' });
+            problems = [];
+          }
+          // A very long unbroken email (profile) and very long names (roll call) wrap inside their cards on a phone.
+          if (who === 'admin' && size === 'phone' && smokeLongPerson) {
+            for (const [label, hash, sel] of [['profile with a long email', `/people/${smokeLongPerson}`, '.person-info a[href^="mailto:"]'], ['roll call with long names', `/take-attendance/${smokeLongService}`, '.roll-name']]) {
+              await page.goto(`${base}/#${hash}`);
+              await page.waitForSelector(sel, { timeout: 5000 }).catch(() => problems.push(`${label}: nothing to measure`));
+              const o = await page.evaluate(() => ({ page: document.documentElement.scrollWidth - 390, wide: [...document.querySelectorAll('.card, .roll-family')].filter((c) => c.getBoundingClientRect().right > 391).length }));
+              if (o.page > 2) problems.push(`${label}: the page scrolls sideways by ${o.page}px on a phone`);
+              if (o.wide) problems.push(`${label}: ${o.wide} card(s) run past the phone's edge`);
+              results.push({ area: 'hub', page: `/ (${label})`, who, size, ok: !problems.length, problems: [...problems], screenshot: '' });
+              problems = [];
+            }
+          }
+          // Customise (admin, desktop): move a card down, save, see it move; Reset puts the standard Home back.
+          if (who === 'admin' && size === 'desktop') {
+            await page.goto(`${base}/#/`);
+            await page.waitForSelector('[data-customise]');
+            const titles = () => page.$$eval('.home-card .home-card-link', (as) => as.map((a) => a.textContent.trim()));
+            const before = (await titles()).join('|');
+            await page.click('[data-customise]');
+            await page.waitForSelector('.cust-row');
+            await page.click('.cust-row[data-id="serving"] [data-move="1"]');
+            if (!(await page.evaluate(() => document.activeElement?.matches('.cust-row[data-id="serving"] [data-move]')))) problems.push('after Move down, focus left the moved card');
+            await page.click('dialog button[type=submit], dialog .btn.primary');
+            await page.waitForTimeout(800);
+            const moved = (await titles()).join('|');
+            if (moved === before) problems.push('Customise: moving a card down changed nothing on Home');
+            await page.click('[data-customise]');
+            await page.waitForSelector('[data-reset]');
+            await page.click('[data-reset]');
+            await page.click('dialog button[type=submit], dialog .btn.primary');
+            await page.waitForTimeout(800);
+            if ((await titles()).join('|') !== before) problems.push('Customise: Reset to default did not restore the standard Home');
+          }
+          results.push({ area: 'hub', page: '/ (Home cards)', who, size, ok: !problems.length, problems, screenshot: '' });
+        }
         // The menu is the first thing people see: check the sidebar lists exactly what this role should.
         if (size === 'desktop' && only !== 'app') {
           problems = [];
@@ -205,7 +291,10 @@ async function main() {
             await page.click(`[data-nav] [data-area="${area.key}"]`);
             await page.waitForSelector('[data-nav-title]');
             const heading = await page.locator('[data-nav-title]').textContent();
-            const inside = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            const inside = await page.$$eval('[data-nav] a:not(.nav-home)', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            // Home sits beside "All" so one click goes home without going back first.
+            const homeLink = page.locator('[data-nav] .nav-home');
+            if ((await homeLink.count()) !== 1 || (await homeLink.getAttribute('href')) !== '#/') problems.push(`${area.name}: no Home link beside All in the sub-menu`);
             if (heading.trim() !== area.name) problems.push(`${area.name}: sub-menu heading is "${heading.trim()}"`);
             if (inside.join('|') !== area.items.join('|')) problems.push(`${area.name} shows [${inside.join(', ')}] but should show [${area.items.join(', ')}]`);
             const back = page.locator('[data-nav] [data-back]');
@@ -215,7 +304,7 @@ async function main() {
             const hashBefore = await page.evaluate(() => location.hash);
             await back.click();
             if ((await page.evaluate(() => location.hash)) !== hashBefore) problems.push(`${area.name}: Back changed the page`);
-            const afterBack = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            const afterBack = await page.$$eval('[data-nav] a:not(.nav-home)', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
             if (afterBack.join('|') !== top.join('|')) problems.push(`Back from ${area.name} did not return to the top menu`);
             if (!(await page.evaluate((k) => document.activeElement?.dataset.area === k, area.key))) problems.push(`${area.name}: after Back, focus did not return to the area entry`);
           }
@@ -228,11 +317,42 @@ async function main() {
               await page.reload();
               await page.waitForSelector('[data-nav-title]', { timeout: 4000 }).catch(() => problems.push(`reloading ${path} did not open the ${deep.name} sub-menu`));
               if ((await page.locator('[data-nav-title]').textContent().catch(() => '')).trim() !== deep.name) problems.push(`reloading ${path} landed in the wrong menu`);
+              // Home inside the sub-menu: one click goes Home and the sidebar returns to the top level.
+              await page.locator('[data-nav] .nav-home').click();
+              await page.waitForSelector('[data-nav] [data-area], [data-nav] a[data-path="/tasks"]');
+              if ((await page.evaluate(() => location.hash)) !== '#/' || (await page.locator('[data-nav-title]').count())) problems.push('Home in the sub-menu did not go Home and back to the top menu');
+              await page.goto(`${base}/#${path}`);
+              await page.waitForSelector('[data-nav-title]', { timeout: 4000 }).catch(() => {});
               // Moving to a page outside any area (Home) goes back to the top level by itself.
               await page.locator('[data-nav] [data-back]').click();
               await page.locator('[data-nav] a[data-path="/"]').click();
               await page.waitForSelector('[data-nav] [data-area], [data-nav] a[data-path="/tasks"]');
               if (await page.locator('[data-nav-title]').count()) problems.push('still inside an area after going Home');
+            }
+          }
+          // The name in the corner is a button that opens a menu with My profile, Appearance and Sign out.
+          {
+            const btn = page.locator('[data-me] [data-me-btn]');
+            if ((await btn.getAttribute('aria-expanded')) !== 'false') problems.push('the name button should start closed (aria-expanded=false)');
+            await btn.click();
+            if ((await btn.getAttribute('aria-expanded')) !== 'true' || !(await page.locator('[data-me] .menu').isVisible())) problems.push('the name button did not open the account menu');
+            const mine = page.locator('[data-me] .menu [data-profile]');
+            const linkedPerson = await page.evaluate(() => fetch('/api/me').then((r) => r.json()).then((m) => m.personId));
+            if (linkedPerson) {
+              const want = ['admin', 'staff', 'leader'].includes(who) ? `#/people/${linkedPerson}` : '/app/#/my-info';
+              if ((await mine.getAttribute('href').catch(() => null)) !== want) problems.push(`My profile should go to ${want}`);
+            } else if (!(await page.locator('[data-me] .menu [data-profile-off]').count())) problems.push('an unlinked account should see My profile disabled with a note');
+            if (!(await page.locator('[data-me] .menu [data-logout]').count()) || !(await page.locator('[data-me] .menu [data-theme-pick]').count())) problems.push('Appearance or Sign out went missing from the account menu');
+            if (who === 'admin') { await page.screenshot({ path: path.join(out, 'hub-admin-desktop-profile-menu.png') }); }
+            await page.keyboard.press('Escape');
+            if ((await btn.getAttribute('aria-expanded')) !== 'false' || (await page.locator('[data-me] .menu').count())) problems.push('Escape did not close the account menu');
+            if (!(await page.evaluate(() => document.activeElement?.matches('[data-me-btn]')))) problems.push('after Escape, focus did not return to the name button');
+            if (linkedPerson && ['admin', 'staff', 'leader'].includes(who)) {
+              await btn.click();
+              await mine.click();
+              await page.waitForSelector('.profile, h1', { timeout: 4000 }).catch(() => {});
+              if (!new RegExp(`#/people/${linkedPerson}$`).test(await page.evaluate(() => location.hash))) problems.push('My profile did not open the signed-in person’s page');
+              if (await page.locator('[data-me] .menu').count()) problems.push('the account menu stayed open after choosing My profile');
             }
           }
           const wantLinks = who === 'admin' ? 'Settings|Help|Feedback' : 'Help|Feedback';
@@ -252,6 +372,33 @@ async function main() {
           results.push({ area: 'hub', page: '/ (sidebar menu)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
         // The Website space (R1): the menu replaces the sidebar, Overview draws the page twice and offers one edit button.
+        // Media stats: Home's Online card shows the 30-day views and opens the stats page, which draws its chart,
+        // the live/recorded and place splits and the most-watched table (the demo seed counts some views).
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/`);
+          await page.waitForSelector('.g-card');
+          const card = page.locator('.g-card', { has: page.locator('h3', { hasText: 'Online' }) });
+          const label = ((await card.locator('.g-num').textContent().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
+          if (!/^[\d,]+ ?views?$/.test(label)) problems.push(`the Online card says "${label}", not a number of views`);
+          if (!(await card.locator('.g-spark svg').count())) problems.push('the Online card has no daily sparkline');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-home-online-card.png`) });
+          await card.locator('a[href="#/media/stats"]').click();
+          await page.waitForSelector('.ms-chart');
+          const stat = await page.evaluate((vw) => ({
+            tiles: document.querySelectorAll('.stats .stat').length, bars: document.querySelectorAll('.ms-col').length, rows: document.querySelectorAll('.ms-rows li').length,
+            top: document.querySelectorAll('table.list tbody tr').length, overflow: document.documentElement.scrollWidth - vw, hash: location.hash,
+          }), viewport.width);
+          if (stat.hash !== '#/media/stats') problems.push(`the card opened ${stat.hash}`);
+          if (stat.tiles !== 3 || stat.bars !== 30 || stat.rows !== 4 || stat.top < 1) problems.push(`Media stats looks wrong: ${JSON.stringify(stat)}`);
+          if (size === 'phone' && stat.overflow > 2) problems.push(`Media stats scrolls sideways by ${stat.overflow}px`);
+          await page.click('[data-days="90"]');
+          await page.waitForFunction(() => document.querySelectorAll('.ms-col').length === 90);
+          await page.click('[data-days="30"]');
+          await page.waitForFunction(() => document.querySelectorAll('.ms-col').length === 30);
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-media-stats.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/media/stats (Online card and stats page)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-media-stats.png` });
+        }
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website`);
@@ -890,6 +1037,345 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/website/edit/<id> (full-screen editor)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'hub-admin-phone-website-edit-text.png' : 'hub-admin-desktop-website-editor-heading.png' });
         }
+        // Website → Images (R6): upload many photos (made here as plain abstract pictures, in the page), what is refused, the grid and its
+        // filters, the photo drawer (description required, focus point, crop), then the same photos on a page: a Picture block, a Gallery and a
+        // section background, in the editor and in the preview. Photos are saved by the server without their original or any metadata.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          const uploads = path.join(env.MB_UPLOADS, 'site');
+          const shown = (sel) => page.locator(sel).first().isVisible().catch(() => false);
+          const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+          const shot = async (name, theme = true) => {
+            await page.screenshot({ path: path.join(out, `${name}-light.png`) });
+            if (theme) { await dark(true); await page.screenshot({ path: path.join(out, `${name}-dark.png`) }); await dark(false); }
+          };
+          // Abstract pictures only (shapes and colour, nothing of people), drawn in the page and sent as JPEG files.
+          const makePhotos = (specs) => page.evaluate(async (list) => Promise.all(list.map(async ([name, w, h, hue]) => {
+            const c = document.createElement('canvas'); c.width = w; c.height = h;
+            const g = c.getContext('2d');
+            const grad = g.createLinearGradient(0, 0, w, h); grad.addColorStop(0, `hsl(${hue} 70% 55%)`); grad.addColorStop(1, `hsl(${(hue + 70) % 360} 65% 30%)`);
+            g.fillStyle = grad; g.fillRect(0, 0, w, h);
+            g.fillStyle = `hsla(${(hue + 150) % 360} 80% 75% / .85)`; g.beginPath(); g.arc(w * 0.7, h * 0.35, Math.min(w, h) * 0.22, 0, 7); g.fill();
+            g.fillStyle = `hsla(${(hue + 210) % 360} 60% 20% / .7)`; g.fillRect(w * 0.1, h * 0.62, w * 0.5, h * 0.12);
+            g.fillStyle = `hsla(${(hue + 30) % 360} 90% 85% / .9)`; g.fillRect(w * 0.1, h * 0.8, w * 0.3, h * 0.05);
+            const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+            const buf = new Uint8Array(await blob.arrayBuffer()); let bin = ''; for (const b of buf) bin += String.fromCharCode(b);
+            return { name, mimeType: 'image/jpeg', b64: btoa(bin) };
+          })), specs).then((l) => l.map((f) => ({ name: f.name, mimeType: f.mimeType, buffer: Buffer.from(f.b64, 'base64') })));
+          const files = await makePhotos([['stage-lights-IMG_4021.jpg', 3200, 2000, 210], ['sunrise-IMG_4022.jpg', 2400, 1600, 20], ['portrait-IMG_4023.jpg', 1500, 2000, 130], ['banner-IMG_4024.jpg', 2400, 900, 280]]);
+          const mine = '#/website/images';
+          await page.goto(`${base}/${mine}`);
+          await page.waitForSelector('.im');
+          const countCards = () => page.locator('.im-card').count();
+          if (size === 'desktop') {
+            // Empty library: a kind note, an Add photos button, and the meter at 0.
+            if (!/No photos yet/.test(await page.locator('.im-empty').textContent().catch(() => ''))) problems.push('the empty Images screen has no kind note');
+            if (!/0 of 500 photos/.test(await page.locator('[data-meter]').textContent())) problems.push('the meter does not start at 0 of 500');
+            await shot('r6-images-empty-desktop');
+            // What is refused is said kindly, and nothing is added.
+            await page.setInputFiles('[data-file]', [{ name: 'notes.jpg', mimeType: 'text/plain', buffer: Buffer.from('hello') }]);
+            await page.waitForFunction(() => /isn’t a photo we can use/.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('a text file was not refused with a kind message'));
+            await page.setInputFiles('[data-file]', [{ name: 'huge.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 1) }]);
+            await page.waitForFunction(() => /bigger than 10 MB/.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('an 11 MB file was not refused with a kind message'));
+            await page.waitForTimeout(300);
+            if (await countCards()) problems.push('a refused file was added');
+            // Four photos at once.
+            await page.setInputFiles('[data-file]', files);
+            await page.waitForFunction(() => document.querySelectorAll('.im-card').length === 4, null, { timeout: 20000 }).catch(() => problems.push('four uploaded photos did not appear'));
+            if (!/4 of 500 photos/.test(await page.locator('[data-meter]').textContent())) problems.push('the meter did not say 4 of 500');
+            if ((await page.locator('.im-card .im-pill.needs').count()) !== 4) problems.push('new photos should each say “Needs a description”');
+            if ((await page.locator('[data-filter=needs] .im-n').textContent()).trim() !== '4') problems.push('the Needs a description chip does not count 4');
+            // The disk holds the two resized copies of each photo under random names: never the original, never the file name.
+            const onDisk = fs.existsSync(uploads) ? fs.readdirSync(uploads).sort() : [];
+            if (onDisk.length !== 8) problems.push(`expected 8 files on disk (two sizes of four photos), found ${onDisk.length}`);
+            if (onDisk.some((f) => !/^[0-9a-f]{18}-(800|1920)\.(webp|jpg)$/.test(f))) problems.push(`stored file names are not random: ${onDisk.join(', ')}`);
+            const biggest = Math.max(...onDisk.map((f) => fs.statSync(path.join(uploads, f)).size));
+            if (biggest > 1.5 * 1024 * 1024) problems.push(`a stored copy is ${Math.round(biggest / 1024)} KB, which is larger than expected for a 1920 px photo`);
+            for (const f of onDisk) { const b = fs.readFileSync(path.join(uploads, f)); if (b.includes('Exif') || b.includes('IMG_402')) problems.push(`${f} holds metadata or the original name`); }
+            // The grid shows real pictures (the guarded route sends them with the signed-in cookie).
+            const loaded = await page.$$eval('.im-card img', (imgs) => imgs.filter((i) => i.complete && i.naturalWidth > 0).length);
+            if (loaded !== 4) problems.push(`${loaded} of 4 thumbnails loaded`);
+            await shot('r6-images-grid-desktop');
+            // The photo drawer: needs words, a focus point and a crop; saved, the card says Described.
+            await page.locator('.im-card').first().click();
+            await page.waitForSelector('dialog.im-drawer[open]');
+            await page.screenshot({ path: path.join(out, 'r6-photo-drawer-desktop-light.png') });
+            await page.click('dialog.im-drawer button[type=submit]');
+            if (!/describe the photo/i.test(await page.locator('.im-ferr').textContent())) problems.push('saving with no description did not ask for one');
+            await page.fill('textarea[name=description]', 'Colourful light shapes over a dark stage');
+            if (!/40 of 200 characters/.test(await page.locator('[data-counter]').textContent())) problems.push('the description counter is wrong');
+            const box = await page.locator('[data-crop]').boundingBox();
+            await page.mouse.click(box.x + box.width * 0.26, box.y + box.height * 0.74);
+            const fx = Number(await page.inputValue('input[name=fx]')); const fy = Number(await page.inputValue('input[name=fy]'));
+            if (fx !== 25 || fy !== 75) problems.push(`clicking the picture set the focus point to ${fx},${fy} (wanted 25,75)`);
+            await page.selectOption('select[name=crop]', '16-9');
+            await page.screenshot({ path: path.join(out, 'r6-photo-drawer-filled-desktop-light.png') });
+            await dark(true); await page.screenshot({ path: path.join(out, 'r6-photo-drawer-filled-desktop-dark.png') }); await dark(false);
+            await page.click('dialog.im-drawer button[type=submit]');
+            await page.waitForSelector('dialog.im-drawer', { state: 'detached', timeout: 4000 }).catch(() => problems.push('the photo drawer did not close after Save'));
+            await page.waitForFunction(() => document.querySelectorAll('.im-pill.needs').length === 3, null, { timeout: 4000 }).catch(() => problems.push('after describing one photo, three should still need it'));
+            // Filters, and a photo in use can't be deleted.
+            await page.click('[data-filter=needs]');
+            if ((await countCards()) !== 3) problems.push('the Needs a description filter did not show 3');
+            await page.click('[data-filter=unused]');
+            if ((await countCards()) !== 4) problems.push('the Not used filter did not show all 4');
+            await page.click('[data-filter=all]');
+            // Describe the others quickly through the API (the form is tested above), then use them on a page.
+            const ids = await page.evaluate(async () => (await (await fetch('/api/site/images')).json()).items.map((i) => i.id));
+            for (const [n, id] of ids.entries()) await page.evaluate(async ([i, d]) => { await fetch(`/api/site/images/${i}`, { method: 'PATCH', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ description: d }) }); }, [id, `Abstract picture ${n + 1}`]);
+            // The editor: choose a photo for a Picture block, build a Gallery, add a background photo.
+            await page.goto(`${base}/#/website/pages`);
+            await page.waitForSelector('.pg-item[data-kind=page]');
+            const homeId = await page.getAttribute('.pg-item[data-kind=page]', 'data-id');
+            await page.evaluate((h) => { location.hash = h; }, `#/website/edit/${homeId}`);
+            await page.waitForSelector('.site-ed .se-bar');
+            const fr = page.frameLocator('[data-frame]');
+            await fr.locator('[data-sid]').first().waitFor();
+            await page.waitForTimeout(3300);
+            const spot = fr.locator('.img-spot').first();
+            if (!(await spot.count())) problems.push('the empty Picture block shows no labelled photo spot in the editor');
+            else if (!/Add your photo/.test(await spot.textContent())) problems.push('the photo spot is not labelled');
+            await spot.scrollIntoViewIfNeeded();
+            await spot.click();
+            await page.click('[data-rail=edit]');
+            await page.waitForSelector('[data-act=pick-photo]');
+            await page.screenshot({ path: path.join(out, 'r6-editor-picture-panel-desktop-light.png') });
+            await page.click('[data-act=pick-photo]');
+            await page.waitForSelector('dialog .im-pick-card');
+            await page.screenshot({ path: path.join(out, 'r6-picker-desktop-light.png') });
+            await dark(true); await page.screenshot({ path: path.join(out, 'r6-picker-desktop-dark.png') }); await dark(false);
+            await page.locator('dialog .im-pick-card').nth(1).click();
+            await page.click('dialog button[type=submit]');
+            await page.waitForFunction(() => { const d = document.querySelector('[data-frame]'); return Boolean(d); });
+            await fr.locator('.b-image img').first().waitFor({ timeout: 6000 }).catch(() => problems.push('the chosen photo did not appear on the page'));
+            const okImg = await fr.locator('.b-image img').first().evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false);
+            if (!okImg) problems.push('the photo on the page did not load in the editor’s frame');
+            if (await fr.locator('.img-spot').count()) { /* other empty spots may remain on the page: fine */ }
+            await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('choosing a photo did not save'));
+            await page.screenshot({ path: path.join(out, 'r6-editor-picture-desktop-light.png') });
+            // A Gallery block with three photos.
+            await page.click('[data-rail=blocks]');
+            await page.click('[data-act=add-block-tile][data-type=gallery]');
+            if (!(await page.locator('[data-act=gal-add]').isVisible())) await page.click('[data-rail=edit]');
+            await page.click('[data-act=gal-add]');
+            await page.waitForSelector('dialog .im-pick-card');
+            for (const n of [0, 2, 3]) await page.locator('dialog .im-pick-card').nth(n).click();
+            await page.screenshot({ path: path.join(out, 'r6-picker-multiple-desktop-light.png') });
+            await page.click('dialog button[type=submit]');
+            await fr.locator('.b-gallery li').nth(2).waitFor({ timeout: 6000 }).catch(() => problems.push('the gallery did not show three photos'));
+            await fr.locator('.b-gallery').evaluate((el) => el.scrollIntoView({ block: 'center' })); // (not Playwright's own scroll: the editor is scrolling the frame smoothly too)
+            await page.waitForTimeout(1200); // photos below the fold load when they come near the screen
+            const galLoaded = await fr.locator('.b-gallery img').evaluateAll((imgs) => imgs.filter((i) => i.complete && i.naturalWidth > 0).length);
+            if (galLoaded !== 3) problems.push(`${galLoaded} of 3 gallery photos loaded`);
+            await page.click('[data-act=gal-down][data-i="0"]');
+            if (!(await page.evaluate(() => document.activeElement?.dataset?.act === 'gal-down' || document.activeElement?.dataset?.act === 'gal-up'))) problems.push('after moving a gallery photo, the keyboard left the buttons');
+            await fr.locator('.b-gallery').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+            await page.waitForTimeout(700);
+            await page.screenshot({ path: path.join(out, 'r6-editor-gallery-desktop-light.png') });
+            // A section background on the first (hero) section: the cover colour turns the words light.
+            await fr.locator('[data-sid]').first().click({ position: { x: 4, y: 4 } });
+            if (!(await page.locator('[data-act=bg-pick]').isVisible())) await page.click('[data-rail=edit]'); // the panel may already be open
+            await page.click('[data-act=bg-pick]');
+            await page.waitForSelector('dialog .im-pick-card');
+            await page.locator('dialog .im-pick-card').first().click();
+            await page.click('dialog button[type=submit]');
+            await fr.locator('.sec-bg img').first().waitFor({ timeout: 6000 }).catch(() => problems.push('the background photo did not appear'));
+            await page.selectOption('[data-f="bg:tone"]', 'black');
+            await page.selectOption('[data-f="bg:opacity"]', '60');
+            await page.waitForTimeout(400);
+            if (!(await fr.locator('[data-sid].bg-black .sec-ov.ov-60').count())) problems.push('the dark cover did not apply to the section');
+            await fr.locator('[data-sid]').first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+            await page.waitForTimeout(700);
+            await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-light.png') });
+            await dark(true); await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-dark.png') }); await dark(false);
+            step('bg saved wait');
+            await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the background did not save'));
+            // The editor frame is told nothing new: its sandbox is unchanged, and nothing in the page uses an inline style.
+            if ((await page.getAttribute('[data-frame]', 'sandbox')) !== 'allow-scripts') problems.push('the canvas frame lost its sandbox');
+            step('styled count');
+            const styled = await fr.locator('[style]').count();
+            if (styled) problems.push(`${styled} elements in the editor's frame carry an inline style attribute`);
+            // The preview, as a visitor-style page: the same photos, no inline style, nothing broken.
+            step('preview page');
+            const pv = await ctx.newPage();
+            await pv.bringToFront(); // a page in a background tab has its timers held back, which would stall the scroll below
+            await pv.goto(`${base}/site-preview/`);
+            await pv.waitForSelector('.sec-bg img');
+            // Scroll down in steps from here (timers inside a second tab can be held back, so the pauses are ours), then back up.
+            for (let y = 0; y < 3200; y += 400) { await pv.evaluate((v) => window.scrollTo(0, v), y); await pv.waitForTimeout(80); }
+            await pv.evaluate(() => window.scrollTo(0, 0));
+            await pv.$$eval('img', (imgs) => imgs.forEach((i) => { i.loading = 'eager'; })); // make sure photos far down the page are asked for too
+            await pv.waitForTimeout(1500);
+            await pv.waitForTimeout(800);
+            step('preview bad imgs');
+            const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => `${i.currentSrc.replace(/\?.*/, '').slice(-24)} (${i.complete ? 'broken' : 'still loading'}, ${i.loading})`));
+            if (bad.length) {
+              const srcs = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => i.currentSrc));
+              const why = [];
+              for (const u of srcs) { const r = await ctx.request.get(u); why.push(`${r.status()} ${r.headers()['content-type']} ${(await r.body()).length}B`); } // (the page's own policy forbids fetch, so ask from outside)
+              problems.push(`${bad.length} pictures in the preview did not load: ${bad.join(', ')} [${why.join('; ')}]`);
+            }
+            if (await pv.locator('[style]').count()) problems.push('the preview holds an inline style attribute');
+            if (await pv.locator('.img-spot').count()) problems.push('the preview draws an empty photo spot (editor-only)');
+            step('preview shot');
+            await pv.screenshot({ path: path.join(out, 'r6-preview-desktop-light.png'), fullPage: true });
+            await pv.close();
+            // A used photo can't be deleted, and the message says where.
+            await page.goto(`${base}/${mine}`);
+            await page.waitForSelector('.im-card');
+            await page.locator('.im-card').nth(0).click();
+            await page.waitForSelector('dialog.im-drawer[open]');
+            if ((await page.locator('[data-delete]').getAttribute('aria-disabled')) !== 'true' || !/Used on/.test(await page.locator('[data-delnote]').textContent())) problems.push('Delete is available for a photo that is in use, or does not say where it is used');
+            if (!(await page.locator('.im-uses a').count())) problems.push('the drawer does not say where the photo is used');
+            await page.screenshot({ path: path.join(out, 'r6-photo-drawer-used-desktop-light.png') });
+            await page.keyboard.press('Escape');
+          } else {
+            // Phone: the same screen, the meter, a two-column grid, the drawer as a full-width sheet, an upload from the chooser.
+            await page.waitForSelector('.im-card');
+            if (!/of 500 photos/.test(await page.locator('[data-meter]').textContent())) problems.push('no meter on the phone');
+            const w = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+            if (w > 2) problems.push(`the Images screen scrolls sideways by ${w}px on a phone`);
+            const cols = await page.$$eval('.im-grid > li', (lis) => new Set(lis.map((l) => Math.round(l.getBoundingClientRect().left))).size);
+            if (cols !== 2) problems.push(`the phone grid has ${cols} columns, wanted 2`);
+            const addBtn = await page.locator('.im-actions label.btn, .im-actions button').first().boundingBox();
+            if (!addBtn || addBtn.height < 44) problems.push('the Add photos button is under 44px tall');
+            await shot('r6-images-grid-phone');
+            await page.setInputFiles('[data-file]', [files[1]]);
+            await page.waitForSelector('dialog.im-drawer[open]', { timeout: 15000 }).catch(() => problems.push('adding one photo on a phone did not open its settings'));
+            await page.screenshot({ path: path.join(out, 'r6-photo-drawer-phone-light.png') });
+            await dark(true); await page.screenshot({ path: path.join(out, 'r6-photo-drawer-phone-dark.png') }); await dark(false);
+            const dw = await page.evaluate(() => { const r = document.querySelector('dialog.im-drawer').getBoundingClientRect(); return [Math.round(r.width), window.innerWidth]; });
+            if (dw[0] !== dw[1]) problems.push(`the phone photo drawer is ${dw[0]}px wide in a ${dw[1]}px window`);
+            const fs16 = await page.$$eval('dialog.im-drawer input, dialog.im-drawer textarea, dialog.im-drawer select', (els) => els.filter((e) => e.type !== 'range' && e.type !== 'checkbox' && e.type !== 'file' && parseFloat(getComputedStyle(e).fontSize) < 16).length);
+            if (fs16) problems.push('fields in the phone photo drawer are under 16px, so iOS would zoom in');
+            await page.keyboard.press('Escape');
+            await page.waitForTimeout(200);
+            if (await page.locator('dialog:has(.md-panel-head) [data-cancel]').count()) await page.locator('dialog.im-drawer [data-cancel]').first().click().catch(() => {});
+            await page.waitForTimeout(300);
+            const meter = await page.locator('[data-meter]').textContent();
+            if (!/^\s*5 of 500 photos/.test(meter)) problems.push(`expected “5 of 500 photos” after the phone upload, the meter says “${meter.trim().slice(0, 40)}”`);
+          }
+          results.push({ area: 'hub', page: '/website/images (upload, drawer, editor use)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'r6-images-grid-phone-light.png' : 'r6-images-grid-desktop-light.png' });
+        }
+        // Website → Settings (R7): General (name, logo, announcement bar with its live strip, contact, social, app links) and SEO (title
+        // pattern, description, share picture and preview, hide from search). Saved, checked kindly, shown on the preview page, and the
+        // announcement bar is escaped and closes with no script.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+          const shot = async (name) => { await page.screenshot({ path: path.join(out, `${name}-light.png`), fullPage: true }); await dark(true); await page.screenshot({ path: path.join(out, `${name}-dark.png`), fullPage: true }); await dark(false); };
+          const toastText = () => page.locator('.toast').allTextContents().then((t) => t.join(' '));
+          await page.goto(`${base}/#/website/settings/general`);
+          await page.waitForSelector('.st [name=name]');
+          if (!(await page.locator('.st-tabs a[aria-current=page]').textContent()).includes('General')) problems.push('the General tab is not marked as the current one');
+          if (!(await page.locator('.st-ann-fields').isHidden())) problems.push('the announcement fields show while the bar is off');
+          await shot(`r7-general-empty-${size}`);
+          await page.fill('[name=name]', 'Grace & Peace Church');
+          await page.check('[name=ann_on]');
+          await page.fill('[name=ann_text]', '<b>Services</b> move to 10 am this week');
+          await page.fill('[name=ann_link]', '/plan-your-visit');
+          const strip = await page.locator('[data-strip]').textContent();
+          if (!strip.includes('<b>Services</b> move to 10 am this week') || !strip.includes('Learn more')) problems.push(`the live strip says “${strip.trim()}”`);
+          if (await page.locator('[data-strip] b').count()) problems.push('the live strip turned announcement text into markup');
+          if (!/39 of 120/.test(await page.locator('[data-ann-count]').textContent())) problems.push(`the announcement counter says “${await page.locator('[data-ann-count]').textContent()}”`);
+          const revBefore = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()).rev);
+          await page.fill('[name=phone]', '(555) 010-2030');
+          await page.fill('[name=email]', 'office@example.org');
+          await page.fill('[name=social_facebook]', 'https://facebook.com/example');
+          await page.fill('[name=apps_ios]', 'https://apps.apple.com/app/example');
+          // A bad link and a bad address are refused kindly, and nothing is saved.
+          await page.fill('[name=ann_link]', 'javascript:alert(1)');
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForSelector('.st-err');
+          if (!/won’t work/.test(await page.locator('.st-err').first().textContent())) problems.push('a javascript: link was not refused kindly');
+          if (!(await page.locator('[name=ann_link][aria-invalid=true]').count())) problems.push('the bad link field is not marked invalid');
+          const revBad = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()).rev);
+          if (revBad !== revBefore) problems.push('a refused save still changed the settings');
+          await page.fill('[name=ann_link]', '/plan-your-visit');
+          await page.fill('[name=email]', 'not an email');
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForFunction(() => /email address/.test(document.body.textContent), null, { timeout: 3000 }).catch(() => problems.push('a bad email was not refused kindly'));
+          await page.fill('[name=email]', 'office@example.org');
+          await shot(`r7-general-filled-${size}`);
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForFunction(() => /Saved\./.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('General did not say Saved'));
+          await page.reload();
+          await page.waitForSelector('.st [name=name]');
+          if ((await page.inputValue('[name=name]')) !== 'Grace & Peace Church' || !(await page.isChecked('[name=ann_on]')) || (await page.inputValue('[name=social_facebook]')) !== 'https://facebook.com/example') problems.push('General did not survive a reload');
+          const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+          if (size === 'phone' && wide > 2) problems.push(`Settings scrolls sideways by ${wide}px on a phone`);
+          if (size === 'phone') {
+            const small = await page.$$eval('.st input:not([type=checkbox]), .st textarea', (els) => els.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).length);
+            if (small) problems.push('Settings fields on the phone are under 16px, so iOS would zoom in');
+            const sw = await page.$$eval('.st .switch, .st-foot .btn', (els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.height < 44 && e.classList.contains('btn'); }).length);
+            if (sw) problems.push('a Settings button is under 44px tall on a phone');
+          }
+          // The logo comes from the photo chooser, then the preview page shows the bar (escaped), closes it with no script and brings it back.
+          if (size === 'desktop') {
+            await page.click('[data-pick=logo]');
+            await page.waitForSelector('dialog .im-pick-card');
+            await page.locator('dialog .im-pick-card').first().click();
+            await page.click('dialog button[type=submit]');
+            await page.waitForSelector('[data-clear=logo]');
+            await page.click('.st-foot button[type=submit]');
+            await page.waitForFunction(() => /Saved\./.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('choosing a logo did not save'));
+            const pv = await ctx.newPage();
+            await pv.bringToFront();
+            await pv.goto(`${base}/site-preview/`);
+            await pv.waitForSelector('.ann-bar');
+            if (!(await pv.locator('.ann-bar').textContent()).includes('<b>Services</b> move to 10 am this week')) problems.push('the preview’s announcement bar did not show the words as typed');
+            if (await pv.locator('.ann-bar b').count()) problems.push('the preview’s announcement bar made markup from the text');
+            if (!(await pv.title()).startsWith('Grace & Peace Church')) problems.push(`the preview title is “${await pv.title()}”`);
+            await pv.screenshot({ path: path.join(out, 'r7-preview-announcement-desktop-light.png') });
+            const closeLabel = pv.locator('.ann-close');
+            const box = await closeLabel.boundingBox();
+            if (!box || box.width < 44 || box.height < 44) problems.push('the announcement close control is smaller than 44px');
+            await pv.keyboard.press('Tab'); await pv.keyboard.press('Tab'); // the skip link, then the bar's close box (it comes before the page)
+            const focusOnClose = await pv.evaluate(() => document.activeElement?.id === 'ann-x');
+            if (!focusOnClose) problems.push('the keyboard did not reach the announcement’s close box');
+            await pv.keyboard.press('Space');
+            if (await pv.locator('.ann-bar').isVisible()) problems.push('Space on the close box did not hide the announcement bar');
+            await pv.reload();
+            if (!(await pv.locator('.ann-bar').isVisible())) problems.push('the announcement bar did not come back on the next visit');
+            await pv.close();
+          }
+          // SEO.
+          await page.goto(`${base}/#/website/settings/seo`);
+          await page.waitForSelector('.st [name=title_pattern]');
+          await page.fill('[name=title_pattern]', 'Welcome');
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForFunction(() => /include \{page\}/.test(document.body.textContent), null, { timeout: 3000 }).catch(() => problems.push('a title pattern without {page} was not refused'));
+          await page.fill('[name=title_pattern]', '{church} | {page}');
+          const ex = await page.locator('[data-example]').textContent();
+          if (!/Grace & Peace Church \| Plan your visit/.test(ex)) problems.push(`the title example says “${ex.trim()}”`);
+          await page.fill('[name=description]', 'A friendly church on the north side. Everyone is welcome, and there is a seat for you this Sunday.');
+          if (!/A good length|characters/.test(await page.locator('[data-desc-n]').textContent())) problems.push('the description counter is missing');
+          if (size === 'desktop') {
+            await page.click('[data-pick=share_image]');
+            await page.waitForSelector('dialog .im-pick-card');
+            await page.locator('dialog .im-pick-card').nth(1).click();
+            await page.click('dialog button[type=submit]');
+            await page.waitForSelector('.st-share img');
+          }
+          await page.check('[name=noindex]');
+          await shot(`r7-seo-${size}`);
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForFunction(() => /Saved\./.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('SEO did not say Saved'));
+          const saved = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()));
+          if (saved.seo.title_pattern !== '{church} | {page}' || !saved.seo.noindex) problems.push('SEO values were not saved');
+          if (saved.general.name !== 'Grace & Peace Church') problems.push('saving SEO changed General');
+          if (size === 'phone' && (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) > 2) problems.push('SEO scrolls sideways on a phone');
+          // A photo used for the logo can't be deleted, and the Images screen says where.
+          if (size === 'desktop') {
+            await page.goto(`${base}/#/website/images`);
+            await page.waitForSelector('.im-card');
+            const usedLogo = await page.evaluate(async () => (await (await fetch('/api/site/images')).json()).items.some((i) => i.used_on.some((u) => u.title === 'the site logo')));
+            if (!usedLogo) problems.push('the library does not say the logo photo is used by the site logo');
+          }
+          // Put the site back the way it was for the checks after this one.
+          await page.evaluate(async () => { const s = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: s.rev, general: { announce: { on: false } }, seo: { noindex: false } }) }); });
+          results.push({ area: 'hub', page: '/website/settings (General and SEO)', who, size, ok: !problems.length, problems, screenshot: `r7-general-filled-${size}-light.png` });
+        }
         // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
         if (who === 'groupsteam' && only !== 'app') {
           problems = [];
@@ -908,18 +1394,57 @@ async function main() {
         // The Bible studies page: tiles and tabs for coordinators and staff, and the card on a teacher's page.
         if (['admin', 'staff', 'coordinator'].includes(who) && only !== 'app') {
           problems = [];
+          // Leaving a page while its data is still loading must not let it rewrite the next page's title and buttons
+          // (this once removed "Log a session" from the header when the machine was busy). Hold the class request back, leave, wait.
+          await page.route('**/api/classes/2', async (r) => { await new Promise((x) => setTimeout(x, 1500)); await r.continue().catch(() => {}); });
+          await page.goto(`${base}/#/classes/2/people`);
+          await page.goto(`${base}/#/studies`);
+          await page.waitForSelector('[data-log]', { timeout: 4000 }).catch(() => problems.push('Log a session did not appear in the header'));
+          await page.waitForTimeout(2000);
+          if (!(await page.locator('[data-log]').count()) || (await page.locator('[data-title]').textContent()) !== 'Bible studies') problems.push('A page that was left while loading changed the Bible studies header');
+          await page.unroute('**/api/classes/2');
           await page.goto(`${base}/#/studies`);
           await page.waitForSelector('.stats .stat', { timeout: 4000 }).catch(() => problems.push('Bible studies tiles did not appear'));
           const tiles = await page.$$eval('.stats .stat span', (s) => s.map((x) => x.textContent.trim()));
           if (tiles.join('|') !== 'Active studies|Paused|Finished this year|Waiting for a match') problems.push(`tiles show [${tiles.join(', ')}]`);
           const tabs = await page.$$eval('[role=tab]', (s) => s.map((x) => x.textContent.trim().replace(/\s+\d+$/, '')));
-          if (tabs.join('|') !== 'Waiting|Studies|Teachers|Materials|People') problems.push(`tabs show [${tabs.join(', ')}]`);
+          if (tabs.join('|') !== 'Waiting|Studies|Sessions|Teachers|Materials|People') problems.push(`tabs show [${tabs.join(', ')}]`);
           await page.click('[data-tab=waiting]');
           await page.waitForSelector('[data-start]', { timeout: 3000 }).catch(() => problems.push('The waiting request did not show'));
           // A 200-character topic must wrap, not push the page sideways.
           const over = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
           if (size === 'phone' && over > 2) problems.push(`The Waiting tab scrolls sideways by ${over}px on a phone`);
           await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-waiting.png`), fullPage: true });
+          // Sessions: the headline number, the recent list, the chat setting, and the log form.
+          if (!(await page.locator('.sess-week .att-spark').count())) problems.push('The last-week number and trend did not show');
+          await page.click('[data-tab=sessions]');
+          await page.waitForSelector('[data-recent] table', { timeout: 3000 }).catch(() => problems.push('The recent sessions did not show'));
+          const overS = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+          if (size === 'phone' && overS > 2) problems.push(`The Sessions tab scrolls sideways by ${overS}px on a phone`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-sessions.png`), fullPage: true });
+          await page.click('[data-log]');
+          await page.waitForSelector('dialog[open] [name=held_on]', { timeout: 3000 }).catch(() => problems.push('The Log a session form did not open'));
+          await page.selectOption('dialog[open] [name=study_id]', { index: 1 }).catch(() => {});
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-log-form.png`) });
+          await page.keyboard.press('Escape');
+          // Share a summary: for the coordinator and an all-campus admin only (staff without the switch don't see it).
+          const shareCount = await page.locator('[data-share]').count();
+          if (who === 'staff' && shareCount) problems.push('Staff without the coordinator switch see Share a summary');
+          if (who !== 'staff') {
+            if (!shareCount) problems.push('Share a summary button is missing');
+            else {
+              await page.click('[data-share]');
+              await page.waitForSelector('dialog[open] [data-sheet] .stat', { timeout: 4000 }).catch(() => problems.push('The Share a summary numbers did not appear'));
+              if (!(await page.locator('dialog[open] [data-download][href*="sheet.csv"]').count())) problems.push('The Download CSV link is missing');
+              const overD = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+              if (size === 'phone' && overD > 2) problems.push(`Share a summary scrolls sideways by ${overD}px on a phone`);
+              await page.selectOption('dialog[open] [name=period]', 'custom');
+              if (!(await page.locator('dialog[open] [name=from]').isVisible())) problems.push('Choosing dates did not show the date boxes');
+              await page.screenshot({ path: path.join(out, `hub-${who}-${size}-studies-share.png`) });
+              await page.keyboard.press('Escape');
+              if (await page.locator('dialog[open]').count()) problems.push('Escape did not close Share a summary');
+            }
+          }
           await page.click('[data-tab=materials]');
           await page.waitForSelector('[data-add-material]', { timeout: 3000 }).catch(() => problems.push('The materials tab did not open'));
           await page.click('[data-tab=studies]');
@@ -944,6 +1469,44 @@ async function main() {
             await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-studies-card.png`), fullPage: true });
           }
           results.push({ area: 'hub', page: '/studies (tiles, tabs, a study, the person card)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-studies-list.png` });
+        }
+        // Teams and serving: one row per team, a rule line only where one is set, and the long list folds after five.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/people/${smokeStudyPerson}`);
+          await page.waitForSelector('[data-team-list]', { timeout: 4000 }).catch(() => problems.push('The Teams and serving list did not appear'));
+          const info = await page.evaluate(() => {
+            const rows = [...document.querySelectorAll('.person-team')];
+            const ids = rows.map((r) => r.querySelector('a[href^="#/teams/"]')?.getAttribute('href'));
+            return { rows: rows.length, unique: new Set(ids).size, shown: rows.filter((r) => r.offsetParent).length, rules: document.querySelectorAll('.rule-line').length, any: /Any week/.test(document.querySelector('[data-team-list]')?.textContent || ''), over: document.documentElement.scrollWidth - innerWidth };
+          });
+          if (info.rows !== info.unique) problems.push('A team appears on more than one row');
+          if (info.any) problems.push('“Any week” is shown on the Teams and serving list');
+          if (info.rules !== 1) problems.push(`Expected one serving rule line, saw ${info.rules}`);
+          if (info.rows > 5) {
+            if (info.shown !== 5) problems.push(`Expected 5 teams before “Show all”, saw ${info.shown}`);
+            await page.click('[data-teams-all]');
+            if (await page.getAttribute('[data-teams-all]', 'aria-expanded') !== 'true') problems.push('Show all did not set aria-expanded');
+            if ((await page.evaluate(() => [...document.querySelectorAll('.person-team')].filter((r) => r.offsetParent).length)) !== info.rows) problems.push('Show all did not reveal every team');
+          }
+          // No per-team Set buttons: only the rule line's Change (one rule is set) plus one Serving rules button in the header.
+          const perRow = await page.locator('[data-team-list] [data-rule]').count();
+          if (perRow !== 1) problems.push(`Expected one Change button in the team list (the team with a rule), saw ${perRow}`);
+          if (await page.locator('[data-team-list]').getByText('Set a serving rule').count()) problems.push('Teams with no rule still show a Set a serving rule button');
+          if (await page.locator('[data-rules]').count() !== 1) problems.push('The Serving rules header button is missing');
+          else {
+            await page.click('[data-rules]');
+            await page.waitForSelector('dialog[open] .rule-pick li', { timeout: 3000 }).catch(() => problems.push('Serving rules did not open a list of teams'));
+            const listed = await page.locator('dialog[open] .rule-pick li').count();
+            if (listed !== info.rows) problems.push(`Serving rules listed ${listed} teams, expected ${info.rows}`);
+            await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-rules-sheet.png`) });
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 2000 }).catch(() => problems.push('The Serving rules list did not close'));
+            if (!(await page.evaluate(() => document.activeElement?.matches('[data-rules]')))) problems.push('Focus did not return to the Serving rules button');
+          }
+          if (size === 'phone' && info.over > 2) problems.push(`The person page scrolls sideways by ${info.over}px on a phone`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-person-teams.png`), fullPage: true });
+          results.push({ area: 'hub', page: '/people/:id (Teams and serving, grouped by team)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-person-teams.png` });
         }
         // A course with nine steps: the finish column sits after Name, so "Mark finished" is in view without scrolling sideways.
         if (who === 'admin' && only !== 'app') {
@@ -999,6 +1562,17 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/people (add person, save and add another)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
+        // Member app: the header avatar and the name on More both open My info (the person's own details).
+        if (size === 'phone' && only !== 'hub') {
+          problems = [];
+          await page.goto(`${base}/app/#/more`);
+          await page.waitForSelector('.m-me-btn', { timeout: 5000 }).catch(() => problems.push('no profile avatar in the app header'));
+          if (!(await page.locator('.m-me-row[href="#/my-info"]').count())) problems.push('the name on More does not open My info');
+          await page.screenshot({ path: path.join(out, `app-${who}-phone-more-profile.png`) });
+          await page.click('.m-me-btn');
+          await page.waitForFunction(() => location.hash === '#/my-info', null, { timeout: 3000 }).catch(() => problems.push('the header avatar did not open My info'));
+          results.push({ area: 'app', page: '/more (profile avatar and name)', who, size, ok: !problems.length, problems, screenshot: `app-${who}-phone-more-profile.png` });
+        }
         // The phone's More sheet and the account menu: both must open and stay fully on screen.
         if (size === 'phone' && only !== 'app') {
           problems = [];
@@ -1015,6 +1589,8 @@ async function main() {
             if (!inView(await rect('dialog.sheet [data-logout]'))) problems.push('Sign out is outside the screen in the More sheet');
           }
           if (!(await page.locator('dialog.sheet [data-theme-pick]').count())) problems.push('Appearance choices missing from the More sheet');
+          // The person's own row is the first thing in the sheet after its heading.
+          if (!(await page.evaluate(() => document.querySelector('dialog.sheet .sheet-body > .sheet-me') === document.querySelector('dialog.sheet .sheet-body > .sheet-head').nextElementSibling))) problems.push('the More sheet does not start with the person’s own row');
           await page.screenshot({ path: path.join(out, `hub-${who}-phone-more-sheet.png`) });
           await page.keyboard.press('Escape');
           await page.waitForTimeout(300);
@@ -1023,6 +1599,7 @@ async function main() {
           await page.waitForSelector('[data-me-top] .menu', { timeout: 3000 }).catch(() => problems.push('Account menu did not open'));
           if (!inView(await rect('[data-me-top] .menu'))) problems.push('Account menu runs off the screen');
           if (!inView(await rect('[data-me-top] .menu [data-logout]'))) problems.push('Sign out in the account menu is off the screen');
+          if (!(await page.locator('[data-me-top] .menu [data-profile], [data-me-top] .menu [data-profile-off]').count())) problems.push('My profile is missing from the phone account menu');
           await page.screenshot({ path: path.join(out, `hub-${who}-phone-account-menu.png`) });
           results.push({ area: 'hub', page: '/ (More sheet and account menu)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-phone-more-sheet.png` });
         }
@@ -1052,8 +1629,100 @@ async function main() {
           } else if (await page.locator('[data-merge]').count()) problems.push('Merge duplicate is shown to someone who is not an admin');
           results.push({ area: 'hub', page: '/people (phone filters, call link, Merge menu)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
+        // Phone touch targets: the controls the audit named are each at least 44px both ways (a hidden ::after counts as the target).
+        if (size === 'phone' && only !== 'app' && who === 'admin') {
+          problems = [];
+          const sid = await page.evaluate(async () => (await (await fetch('/api/services?from=2000-01-01&to=2100-01-01')).json())[0]?.id);
+          const targets = '.search-btn, .icon-btn, .me-btn, .chip.link, .seg button, .seg a, .tabs button, .tabs a, .btn.small, .home-card-link, .notify-options > summary';
+          for (const p of ['/', '/my', '/people', '/connect', '/announcements', '/tasks', '/services', `/services/${sid}`]) {
+            await page.goto(`${base}/#${p}`);
+            await page.waitForTimeout(700);
+            if (p.startsWith('/services/')) { await page.click('[data-tab=people]'); await page.waitForTimeout(400); }
+            if (p === '/my') await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
+            const small = await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden'; }).map((e) => {
+              const r = e.getBoundingClientRect(); const a = getComputedStyle(e, '::after');
+              const px = (v) => (a.position === 'absolute' && a.content !== 'none' ? parseFloat(v) || 0 : 0);
+              return { n: `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} “${(e.getAttribute('aria-label') || e.textContent).trim().slice(0, 22)}”`, w: Math.max(r.width, px(a.width)), h: Math.max(r.height, px(a.height)) };
+            }).filter((x) => x.w < 43.5 || x.h < 43.5), targets);
+            for (const x of small.slice(0, 3)) problems.push(`${p}: ${x.n} is ${Math.round(x.w)}x${Math.round(x.h)}px (needs 44)`);
+          }
+          // Tick boxes in the My schedule notice list are 22px.
+          await page.goto(`${base}/#/my`);
+          await page.waitForTimeout(700);
+          await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
+          const boxes = await page.$$eval('.toggle-row input[type=checkbox]', (as) => as.map((a) => Math.round(a.getBoundingClientRect().width)));
+          if (boxes.some((w) => w < 22)) problems.push(`notice tick boxes are ${Math.min(...boxes)}px wide (needs 22)`);
+          results.push({ area: 'hub', page: '/ (phone touch targets)', who, size, ok: !problems.length, problems, screenshot: '' });
+          // A dialog never outlives its page: open "Positions needed", move by the bottom bar, then by the address.
+          problems = [];
+          for (const how of ['bar', 'hash']) {
+            await page.goto(`${base}/#/services/${sid}`);
+            await page.waitForSelector('[data-tab=people]');
+            await page.click('[data-tab=people]');
+            await page.click('[data-needs]');
+            await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Positions needed did not open'));
+            if (how === 'bar') await page.evaluate(() => document.querySelector('[data-bottomnav] a[href="#/chat"]').click()); // a modal covers the bar for a finger; a link, the back button or a keyboard still moves the page
+            else await page.evaluate(() => { location.hash = '#/tasks'; });
+            await page.waitForTimeout(500);
+            if (await page.locator('dialog[open]').count()) problems.push(`a dialog stayed open after moving by the ${how === 'bar' ? 'bottom bar' : 'address'}`);
+          }
+          // The same refusal shown twice is one toast.
+          await page.evaluate(async () => { const { toast } = await import('/js/lib.js'); toast('Same words', 'bad'); toast('Same words', 'bad'); });
+          if ((await page.locator('.toast:has-text("Same words")').count()) !== 1) problems.push('an identical toast was shown twice');
+          results.push({ area: 'hub', page: '/services (dialog closes on page change, toast dedupe)', who, size, ok: !problems.length, problems, screenshot: '' });
+        }
+        // Pages someone may not open show the same "No access" screen, with no toast and no empty frame.
+        if (size === 'phone' && only !== 'app' && who === 'volunteer') {
+          problems = [];
+          for (const p of ['/people', '/people/1', '/connect', '/schedule', '/attendance', '/templates', '/events', '/forms', '/stations', '/teams/1', '/giving', '/settings']) {
+            await page.goto(`${base}/#${p}`);
+            await page.waitForTimeout(600);
+            if (!(await page.locator('[data-content] .no-access').count())) problems.push(`${p}: no "No access" screen`);
+            if ((await page.locator('.toast').count()) > 0) problems.push(`${p}: a toast appeared over the No access screen`);
+            await page.evaluate(() => document.querySelector('.toasts')?.replaceChildren());
+          }
+          await page.goto(`${base}/#/people`);
+          await page.waitForTimeout(500);
+          await page.screenshot({ path: path.join(out, 'hub-volunteer-phone-no-access.png') });
+          results.push({ area: 'hub', page: '(No access screen on denied pages)', who, size, ok: !problems.length, problems, screenshot: 'hub-volunteer-phone-no-access.png' });
+        }
         await ctx.close();
       }
+    }
+    // Signing out takes this device off push first (a pretend push subscription stands in for a real one), then ends
+    // the session, in the hub and in the member app.
+    for (const [area, who, email] of [['hub', 'volunteer', 'volunteer@meadowbrook.church'], ['app', 'volunteer', 'volunteer@meadowbrook.church']]) {
+      if (only && only !== area) continue;
+      const problems = [];
+      const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+      const page = await ctx.newPage();
+      const seen = [];
+      page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+      page.on('request', (r) => { if (r.method() !== 'GET' && r.url().startsWith(base)) seen.push(`${r.method()} ${r.url().slice(base.length)}`); });
+      await page.addInitScript(() => {
+        const sub = { endpoint: 'https://push.example/smoke', unsubscribe: async () => true };
+        try { Object.defineProperty(navigator.serviceWorker, 'ready', { value: Promise.resolve({ pushManager: { getSubscription: async () => sub } }) }); } catch { /* the check below says so */ }
+      });
+      await page.goto(`${base}/login`);
+      await page.fill('#dev input[name=email]', email);
+      await page.click('#dev button');
+      await page.waitForURL(`${base}/`);
+      seen.length = 0;
+      if (area === 'hub') {
+        await page.goto(`${base}/#/`);
+        await page.click('[data-me] [data-me-btn]');
+        await page.click('[data-me] .menu [data-logout]');
+      } else {
+        await page.goto(`${base}/app/#/more`);
+        await page.click('[data-logout]');
+      }
+      await page.waitForURL(area === 'hub' ? `${base}/login` : `${base}/app/`, { timeout: 8000 }).catch(() => problems.push('sign out did not finish'));
+      const del = seen.findIndex((x) => x === 'DELETE /api/push/subscriptions');
+      const out = seen.findIndex((x) => x === 'POST /auth/logout');
+      if (del < 0) problems.push(`sign out did not remove this device's push subscription (${seen.join(', ') || 'no requests'})`);
+      else if (out < 0 || del > out) problems.push('the push subscription must be removed before /auth/logout');
+      results.push({ area, page: '(sign out removes this device from push)', who, size: 'desktop', ok: !problems.length, problems, screenshot: '' });
+      await ctx.close();
     }
   } finally {
     await browser.close();

@@ -45,6 +45,7 @@ header, `html`/`mount`, icons, dialogs, toasts, dates, `chips`, `pickPerson`), `
 | `notify.js` / `push.js` / `mail.js` | Inbox notifications, Web Push (own VAPID keys, no paid service), SMTP email. |
 | `stripe.js` | Stripe calls (giving, event payments) and webhook verification. |
 | `daily.js` / `live.js` | Video calls in chats (Daily), live chat updates (server-sent events). |
+| `media-views.js` | Media stats: counts a play (`recordView`, anonymous daily totals in `media_views`) and builds the numbers for the Media stats page, each video’s count and Home’s Online card. |
 | `media.js` / `mux.js` / `podcast.js` | YouTube sync (channel or messages playlist; each new video placed In the app / Not in the app / Needs a look) and live detection. `mux.js` and `podcast.js` are dormant (the church doesn’t use Mux; no staff screen). |
 | `backup.js` | Encrypted nightly backups to the disk and Google Drive. |
 | `classes.js` | Rules for Classes that need no request: marking a quiz, whether a make-up is open, how fast video credit may grow, question checks. Pure, so tests use fixed dates. |
@@ -64,6 +65,13 @@ header, `html`/`mount`, icons, dialogs, toasts, dates, `chips`, `pickPerson`), `
 - **Append-only record.** A table whose rows must outlive what they mention uses triggers that refuse `UPDATE`/`DELETE`, plain
   ids and name snapshots instead of foreign keys, and a single writer module (`checkin-events.js`). See
   [database.md](database.md#append-only-tables).
+
+- **Pages must not write shared chrome after an `await` unless they are still on screen.** The page title and header
+  buttons are shared (`setTitle`). A page left while its data loads would otherwise replace the header of the page the
+  person moved to (this once removed "Log a session" from Bible studies). After the last `await` and before `setTitle(`,
+  a page returns early with `if (!el.isConnected) return;` (`el` is the page's own root element, replaced on every
+  navigation). `test/page-chrome.test.js` scans the page sources for the pattern, and `scripts/ui-smoke.mjs` checks the Bible
+  studies header after a slow Classes load.
 
 ## A request, end to end
 

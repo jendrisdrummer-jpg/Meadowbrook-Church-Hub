@@ -1,7 +1,7 @@
 // The Home page: what needs attention this week, at the campuses you can see.
 import { Router } from 'express';
 import { requireRole, campusFilter, canCampus, rank } from '../auth.js';
-import { int, localNow, forbidden } from '../http.js';
+import { int, localNow, forbidden, bad } from '../http.js';
 import { ensureServices } from './series.js';
 import { ledTeamIds, ledPositionsClause } from '../team-scope.js';
 import { missingPeople } from '../attendance-missing.js';
@@ -151,6 +151,37 @@ export default function dashboardRoutes(db, { now = () => new Date() } = {}) {
     });
   }
 
+  // Who is away in the seven days starting at `from`, for the people this account may see: campus scoping always,
+  // and for a leader who isn't staff only people on teams they lead (the same rule as the Home card always had).
+  // One row per away date; `count` and `names` are per person. `teamId` narrows to one team's members.
+  function away(user, { from, campusId = null, teamId = null }) {
+    const to = addDays(from, 6);
+    const led = ledTeamIds(db, user);
+    const cf = campusFilter(user, 'p.campus_id');
+    const args = [to, from, ...cf.args];
+    let extra = '';
+    if (led) { extra += ' AND b.person_id IN (SELECT tm.person_id FROM team_members tm WHERE tm.team_id IN (SELECT team_id FROM team_members WHERE person_id = ? AND is_leader = 1))'; args.push(user.personId ?? -1); }
+    if (campusId) { extra += ' AND p.campus_id = ?'; args.push(campusId); }
+    if (teamId) { extra += ' AND b.person_id IN (SELECT person_id FROM team_members WHERE team_id = ?)'; args.push(teamId); }
+    const rows = db.prepare(`SELECT b.id, b.person_id, b.start_date, b.end_date, b.reason, p.first_name, p.last_name, p.nickname
+      FROM blockouts b JOIN people p ON p.id = b.person_id
+      WHERE b.start_date <= ? AND b.end_date >= ? AND p.archived = 0 AND ${cf.sql}${extra}
+      ORDER BY b.start_date, p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE LIMIT 500`).all(...args);
+    const seen = new Set();
+    const names = [];
+    const people = [];
+    for (const b of rows) if (!seen.has(b.person_id)) { seen.add(b.person_id); names.push(b.nickname || b.first_name); people.push({ name: b.nickname || b.first_name, start_date: b.start_date, end_date: b.end_date }); }
+    return { from, to, rows, count: seen.size, names, people };
+  }
+
+  // The teams someone may filter Away by: every team at their campuses for staff, the teams they lead for a leader.
+  function awayTeams(user) {
+    const led = ledTeamIds(db, user);
+    const cf = campusFilter(user, 't.campus_id');
+    const rows = db.prepare(`SELECT t.id, t.name, t.color FROM teams t WHERE t.archived = 0 AND ${cf.sql} ORDER BY t.name COLLATE NOCASE`).all(...cf.args);
+    return led ? rows.filter((t) => led.has(t.id)) : rows;
+  }
+
   // For the menu badges: light, so the app can ask often.
   r.get('/attention', requireRole('volunteer'), (req, res) => {
     const a = attention(req.user, int(req.query.campus_id));
@@ -201,13 +232,10 @@ export default function dashboardRoutes(db, { now = () => new Date() } = {}) {
         SUM(status = 'member') members, SUM(status = 'regular') regulars, SUM(status = 'guest') guests,
         SUM(status = 'guest' AND created_at >= date(?, '-30 days')) new_guests, COUNT(*) total
       FROM people WHERE archived = 0 AND ${pf.sql}`).get(today, ...pf.args);
-    // Away dates: for a leader who isn't staff, only people on teams they lead.
-    const led = ledTeamIds(db, req.user);
-    const awayLimit = led ? ' AND b.person_id IN (SELECT tm.person_id FROM team_members tm WHERE tm.team_id IN (SELECT team_id FROM team_members WHERE person_id = ? AND is_leader = 1))' : '';
-    out.blockouts_this_week = db.prepare(`SELECT b.start_date, b.end_date, b.reason, p.first_name, p.last_name, p.nickname
-      FROM blockouts b JOIN people p ON p.id = b.person_id
-      WHERE b.start_date <= ? AND b.end_date >= ? AND ${campusFilter(req.user, 'p.campus_id').sql}${awayLimit}
-      ORDER BY b.start_date LIMIT 20`).all(addDays(today, 7), today, ...pf.args, ...(led ? [req.user.personId ?? -1] : []));
+    // Away dates this week (today and the six days after): for a leader who isn't staff, only people on teams they lead.
+    const awayNow = away(req.user, { from: today, campusId });
+    out.blockouts_this_week = awayNow.rows.slice(0, 20);
+    out.away = { count: awayNow.count, names: awayNow.names.slice(0, 3), people: awayNow.people.slice(0, 4) }; // first names and each person's first away dates, for the card's short list
     out.attention = attention(req.user, campusId);
     out.my_teams = myTeams(req.user, campusId);
     res.json(out);
@@ -231,6 +259,26 @@ export default function dashboardRoutes(db, { now = () => new Date() } = {}) {
     };
     const today = scopeToday(req.user, campusId);
     res.json({ today, cards: buildGlance(db, req.user, { campusId, today, at: now(), spots }) });
+  });
+
+  // The Away page: everyone away in the seven days starting at ?from= (default today), for the people this
+  // account may see (see away()). ?team_id= narrows to one team the account can filter by.
+  r.get('/away', requireRole('leader'), (req, res) => {
+    const campusId = int(req.query.campus_id);
+    if (campusId != null && !canCampus(req.user, campusId)) throw forbidden();
+    const raw = req.query.from;
+    if (raw != null && (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(Date.parse(`${raw}T12:00:00Z`)) || addDays(raw, 0) !== raw)) throw bad('Please pick a real date.');
+    const today = scopeToday(req.user, campusId);
+    const teams = awayTeams(req.user);
+    const teamId = int(req.query.team_id);
+    if (teamId != null && !teams.some((t) => t.id === teamId)) throw forbidden();
+    const w = away(req.user, { from: raw || today, campusId, teamId });
+    const teamsOf = db.prepare('SELECT t.id, t.name FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE tm.person_id = ? AND t.archived = 0 ORDER BY t.name COLLATE NOCASE');
+    const mine = new Set(teams.map((t) => t.id));
+    res.json({
+      today, from: w.from, to: w.to, count: w.count, teams,
+      away: w.rows.map(({ id, ...b }) => ({ id, ...b, teams: [...new Set(teamsOf.all(b.person_id).filter((t) => mine.has(t.id)).map((t) => t.name))] })),
+    });
   });
 
   return r;

@@ -7,9 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { requireRole, canCampus, rank } from '../auth.js';
-import { tx } from '../db.js';
+import { tx, getSetting, setSetting } from '../db.js';
 import { groupLabels, lower } from '../group-label.js';
-import { bad, notFound, forbidden, int, str, required, audit } from '../http.js';
+import { bad, notFound, forbidden, int, str, required, chatText, audit, HttpError } from '../http.js';
+import { createLimiter } from '../ratelimit.js';
 import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 import { pushOnly } from '../notify.js';
 import { streams, send, hooks, closeStreams } from '../live.js';
@@ -25,6 +26,7 @@ const personName = (p) => (p.first_name ? `${p.nickname || p.first_name} ${p.las
 export default function chatRoutes(db, { uploadDir }) {
   const r = Router();
   const fileDir = path.join(uploadDir, 'chat');
+  const limits = createLimiter();
 
   // ---------------------------------------------------------------- live updates
   // Each open chat page holds a stream; `viewing` is the chat on screen (they get no push for it).
@@ -166,7 +168,7 @@ export default function chatRoutes(db, { uploadDir }) {
         call: m.kind === 'call' ? calls.get(m.call_id) || null : undefined,
         user_id: m.user_id,
         person_id: m.person_id,
-        name: personName(m),
+        name: m.kind === 'study' ? 'Bible studies' : personName(m),
         photo: m.photo,
         body: gone ? '' : m.body,
         mentions: gone ? [] : JSON.parse(m.mentions || '[]'),
@@ -197,6 +199,8 @@ export default function chatRoutes(db, { uploadDir }) {
       color: c.team_color || null,
       member: a.member,
       manage: a.manage,
+      // Who is in a group is for leaders and above to change; a volunteer who runs a group can't.
+      manage_members: a.manage && rank(req.user.role) >= rank('leader'),
       muted: Boolean(read.muted),
       unread: a.member ? unread(c.id, req.user.id, read.last_read_id) : 0,
       last: last ? { name: personName(last), body: last.kind === 'task' ? `New task: ${db.prepare('SELECT title FROM tasks WHERE id = ?').get(last.task_id)?.title || '(deleted)'}`
@@ -267,7 +271,7 @@ export default function chatRoutes(db, { uploadDir }) {
   r.post('/chats/:id/messages', requireRole('volunteer'), (req, res) => {
     const { c } = chat(req, req.params.id);
     const b = req.body || {};
-    const body = str(b.body, 4000);
+    const body = chatText(b.body);
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).slice(0, 10).map((x) => int(x, 'file'));
     const files = fileIds.length ? db.prepare(`SELECT id FROM message_files WHERE chat_id = ? AND user_id = ? AND message_id IS NULL AND id IN (${fileIds.map(() => '?').join(',')})`).all(c.id, req.user.id, ...fileIds) : [];
     if (!body && !files.length) throw bad('Type a message.');
@@ -298,7 +302,7 @@ export default function chatRoutes(db, { uploadDir }) {
     const name = chatName(c);
     // Small-group chats carry prayer and pastoral news: keep their text off lock screens.
     const preview = c.kind === 'smallgroup' ? 'New message. Open the chat to read it.' : msg.task ? `New task: ${msg.task.title}${msg.task.assignee ? ` → ${msg.task.assignee.nickname || msg.task.assignee.first_name}` : ''}`
-      : msg.body ? msg.body.slice(0, 140) : msg.files.some((f) => f.mime.startsWith('image/')) ? 'Sent a photo' : 'Sent a file';
+      : msg.kind === 'study' ? 'A Bible study session was logged.' : msg.body ? msg.body.slice(0, 140) : msg.files.some((f) => f.mime.startsWith('image/')) ? 'Sent a photo' : 'Sent a file';
     const quiet = new Set(db.prepare('SELECT user_id FROM chat_reads WHERE chat_id = ? AND muted = 1').all(c.id).map((x) => x.user_id));
     const to = memberUserIds(c).filter((u) => u !== msg.user_id && !watching.has(u) && !skip.has(u));
     const base = { kind: 'chat', url: `/#/chat/${c.id}`, app_url: `/app/#/chat/${c.id}`, tag: `chat-${c.id}`, renotify: true, data: { chat_id: c.id } };
@@ -316,7 +320,7 @@ export default function chatRoutes(db, { uploadDir }) {
   r.patch('/messages/:id', requireRole('volunteer'), (req, res) => {
     const { m, c } = ownMessage(req, req.params.id);
     if (m.user_id !== req.user.id || m.deleted_at) throw forbidden();
-    const body = str(req.body?.body, 4000);
+    const body = chatText(req.body?.body);
     if (!body && !db.prepare('SELECT 1 FROM message_files WHERE message_id = ?').get(m.id)) throw bad('Type a message.');
     db.prepare("UPDATE messages SET body = ?, edited_at = datetime('now') WHERE id = ?").run(body, m.id);
     const msg = message(m.id);
@@ -365,8 +369,16 @@ export default function chatRoutes(db, { uploadDir }) {
     // Sent as octet-stream (so no body parser touches it); the real type comes in its own header.
     const type = (req.get('x-file-type') || '').toLowerCase();
     const mime = /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream';
+    // A cap per account (60 files or 500 MB an hour), so the disk can't be filled from one sign-in.
+    if (!limits.allowed(`chatfile:${req.user.id}`, 60, 3600e3) || !limits.allowed(`chatbytes:${req.user.id}`, 500, 3600e3)) {
+      throw new HttpError(429, 'That’s a lot of files in an hour. Please try again a little later.');
+    }
     const ext = (path.extname(name).toLowerCase().match(/^\.[a-z0-9]{1,8}$/) || [''])[0];
     const file = `${crypto.randomBytes(16).toString('hex')}${ext}`;
+    // Bytes are counted in whole megabytes (rounded up) against the 500 MB hourly allowance.
+    limits.record(`chatfile:${req.user.id}`, 60, 3600e3);
+    const mb = Math.ceil(req.body.length / 1048576);
+    for (let i = 0; i < mb; i++) limits.record(`chatbytes:${req.user.id}`, 500, 3600e3);
     fs.mkdirSync(fileDir, { recursive: true });
     fs.writeFileSync(path.join(fileDir, file), req.body);
     const info = db.prepare('INSERT INTO message_files (chat_id, user_id, name, mime, size, file) VALUES (?, ?, ?, ?, ?, ?)').run(c.id, req.user.id, name, mime, req.body.length, file);
@@ -436,6 +448,55 @@ export default function chatRoutes(db, { uploadDir }) {
     announce(c, message(id));
     return viewers(c.id);
   };
+  // Bible studies: the team and group chats this account can open, to choose where session posts go.
+  // (Small-group chats stay private to their roster, so they are never offered.)
+  hooks.studyChats = (req) => {
+    ensureTeamChats();
+    return db.prepare(`${CHAT_SELECT} WHERE (c.kind = 'group' OR (c.kind = 'team' AND t.archived = 0))`).all()
+      .map((c) => ({ c, a: access(req, c) })).filter((x) => x.a).map(({ c, a }) => ({ id: c.id, name: chatName(c), kind: c.kind, member: Boolean(a.member) }))
+      .sort((x, y) => x.name.localeCompare(y.name));
+  };
+  hooks.studyChatName = (chatId) => { const c = chatId && getChat(chatId); return c && ['team', 'group'].includes(c.kind) ? chatName(c) : ''; };
+  // Posts a session note in a team or group chat. As the teacher when they are in the chat themselves,
+  // otherwise from "Bible studies" (no account behind it). Returns false when there is nowhere to post.
+  hooks.studyPosted = (chatId, body, asUserId = null) => {
+    const c = chatId && getChat(chatId);
+    if (!c || !['team', 'group'].includes(c.kind) || c.team_archived) return false;
+    const asTeacher = asUserId && memberUserIds(c).includes(asUserId) ? asUserId : null;
+    const id = Number(db.prepare('INSERT INTO messages (chat_id, user_id, kind, body) VALUES (?, ?, ?, ?)').run(c.id, asTeacher, asTeacher ? '' : 'study', body).lastInsertRowid);
+    db.prepare("UPDATE chats SET last_message_at = datetime('now') WHERE id = ?").run(c.id);
+    if (asTeacher) markRead(c.id, asTeacher, id);
+    const msg = message(id);
+    announce(c, msg);
+    // Lock screens get no names: the push only says a session was logged.
+    const quiet = { ...msg, kind: 'study', body: '', mentions: [], files: [], task: undefined };
+    notifyMembers(c, quiet, members(c));
+    return true;
+  };
+  // Bible studies "Share a summary": a message from the person with the summary sheet attached, stored like any
+  // other chat file (so only the chat's members can open it). In the public demo (no files) the message goes alone.
+  hooks.chatPostFile = (req, chatId, body, file) => {
+    const c = chatId && getChat(chatId);
+    if (!c || !['team', 'group'].includes(c.kind) || c.team_archived || c.group_archived || !access(req, c)?.member) return { posted: false, file: false };
+    const attach = Boolean(file) && !publicDemoOn();
+    const stored = attach ? `${crypto.randomBytes(16).toString('hex')}.csv` : null;
+    if (stored) { fs.mkdirSync(fileDir, { recursive: true }); fs.writeFileSync(path.join(fileDir, stored), file.data); }
+    let id;
+    try {
+      id = tx(db, () => {
+        const mid = Number(db.prepare('INSERT INTO messages (chat_id, user_id, body) VALUES (?, ?, ?)').run(c.id, req.user.id, body).lastInsertRowid);
+        if (stored) db.prepare('INSERT INTO message_files (chat_id, user_id, message_id, name, mime, size, file) VALUES (?, ?, ?, ?, ?, ?, ?)').run(c.id, req.user.id, mid, file.name, file.mime, file.data.length, stored);
+        db.prepare("UPDATE chats SET last_message_at = datetime('now') WHERE id = ?").run(c.id);
+        markRead(c.id, req.user.id, mid);
+        return mid;
+      });
+    } catch (e) { if (stored) fs.rmSync(path.join(fileDir, stored), { force: true }); throw e; } // no orphan file
+    const msg = message(id);
+    announce(c, msg);
+    // Lock screens get no sheet or names: the push is the usual message preview, without files.
+    notifyMembers(c, { ...msg, files: [] }, members(c));
+    return { posted: true, file: attach };
+  };
   // A call started, ended or changed: its cards update everywhere.
   hooks.callChanged = (callId) => {
     for (const { id } of db.prepare('SELECT id FROM messages WHERE call_id = ?').all(callId)) {
@@ -502,11 +563,17 @@ export default function chatRoutes(db, { uploadDir }) {
     res.json({ ok: true });
   });
 
+  // Who is in a group chat is decided by leaders and above (and still only by someone who runs the group);
+  // no volunteer, even a group admin, adds, removes or promotes people. Anyone can still leave.
+  const leaderOnly = (req, a) => { if (!a.manage || rank(req.user.role) < rank('leader')) throw forbidden(); };
+
   r.post('/chats/:id/members', requireRole('volunteer'), (req, res) => {
     const { c, a } = group(req, req.params.id);
-    if (!a.manage) throw forbidden();
+    leaderOnly(req, a);
     const ins = db.prepare('INSERT OR IGNORE INTO chat_members (chat_id, person_id) VALUES (?, ?)');
-    for (const p of personIds(req, req.body?.person_ids)) ins.run(c.id, p);
+    let added = 0;
+    for (const p of personIds(req, req.body?.person_ids)) added += Number(ins.run(c.id, p).changes);
+    audit(db, req, 'chat.members.add', { chat: c.id, added });
     send(memberUserIds(c), c.id, { type: 'chats' });
     res.json({ members: members(c) });
   });
@@ -514,17 +581,20 @@ export default function chatRoutes(db, { uploadDir }) {
   // Run the group to remove anyone (or make them an admin too); anyone can leave.
   r.patch('/chats/:id/members/:personId', requireRole('volunteer'), (req, res) => {
     const { c, a } = group(req, req.params.id);
-    if (!a.manage) throw forbidden();
-    db.prepare('UPDATE chat_members SET is_admin = ? WHERE chat_id = ? AND person_id = ?').run(req.body?.is_admin ? 1 : 0, c.id, int(req.params.personId));
+    leaderOnly(req, a);
+    const pid = int(req.params.personId);
+    const on = req.body?.is_admin ? 1 : 0;
+    if (db.prepare('UPDATE chat_members SET is_admin = ? WHERE chat_id = ? AND person_id = ?').run(on, c.id, pid).changes) audit(db, req, 'chat.member.admin', { chat: c.id, person: pid, admin: Boolean(on) });
     res.json({ members: members(c) });
   });
 
   r.delete('/chats/:id/members/:personId', requireRole('volunteer'), (req, res) => {
     const { c, a } = group(req, req.params.id);
     const pid = int(req.params.personId);
-    if (!a.manage && pid !== req.user.personId) throw forbidden();
+    if (pid !== req.user.personId) leaderOnly(req, a);
     const before = memberUserIds(c);
-    db.prepare('DELETE FROM chat_members WHERE chat_id = ? AND person_id = ?').run(c.id, pid);
+    const removed = Number(db.prepare('DELETE FROM chat_members WHERE chat_id = ? AND person_id = ?').run(c.id, pid).changes);
+    audit(db, req, 'chat.members.remove', { chat: c.id, removed, self: pid === req.user.personId });
     // A group is never left without someone to run it.
     if (!db.prepare('SELECT 1 FROM chat_members WHERE chat_id = ? AND is_admin = 1').get(c.id)) {
       db.prepare('UPDATE chat_members SET is_admin = 1 WHERE rowid = (SELECT rowid FROM chat_members WHERE chat_id = ? ORDER BY added_at LIMIT 1)').run(c.id);
@@ -539,6 +609,8 @@ export default function chatRoutes(db, { uploadDir }) {
     const before = memberUserIds(c);
     const files = db.prepare('SELECT file FROM message_files WHERE chat_id = ?').all(c.id);
     db.prepare('DELETE FROM chats WHERE id = ?').run(c.id);
+    // Bible study posts must never follow a reused id into a different chat: forget it and turn posting off.
+    if (getSetting(db, 'study_chat_id', null) === c.id) { setSetting(db, 'study_chat_id', null); setSetting(db, 'study_chat_post', false); }
     for (const f of files) fs.rm(path.join(fileDir, f.file), { force: true }, () => {});
     audit(db, req, 'chat.group.delete', c.name);
     send(before, c.id, { type: 'chats' });

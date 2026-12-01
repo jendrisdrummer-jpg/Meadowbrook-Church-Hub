@@ -81,6 +81,7 @@ export async function taskList(el, { setTitle, q, base = '#/tasks', onChange = (
     const [kind, id] = place.split(':');
     return `${base}/new?${kind === 'chat' ? 'group' : 'team'}=${id}`;
   };
+  if (!el.isConnected) return;
   setTitle('Tasks', html`<a class="btn primary small" href="${newHref()}">${icon('plus')} New task</a>`);
 
   async function draw() {
@@ -123,6 +124,7 @@ export async function taskPage(el, id, { setTitle, q, base = '#/tasks', showBack
   const placeKey = () => (t.chat_id ? `chat:${t.chat_id}` : t.team_id ? `team:${t.team_id}` : '');
   const placeOf = () => teams.find((x) => x.key === placeKey());
   if (isNew && placeKey() && !placeOf()) Object.assign(t, { team_id: null, chat_id: null, assignee_id: me });
+  if (!el.isConnected) return;
   setTitle(isNew ? 'New task' : 'Task', showBack ? html`<a class="btn small ghost" href="${base}">${icon('back')} Tasks</a>` : '');
   let services = [];
 

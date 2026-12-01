@@ -7,6 +7,7 @@ import { lowerLabel } from '../lib.js';
 export default async function group(el, id) {
   const g = await get(`/groups/${id}`);
   const { one, many } = groupWords();
+  if (!el.isConnected) return;
   setTitle(g.name, html`${g.chat_id ? html`<a class="btn" href="#/chat/${g.chat_id}">${icon('chat')} ${one} chat</a>` : ''}
     ${g.can_staff ? html`<button class="btn" data-edit>${icon('edit')} Edit ${lowerLabel(one)}</button>` : ''}`);
   const types = state.settings.group_types || [];

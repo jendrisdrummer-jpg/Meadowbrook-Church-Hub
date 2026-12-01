@@ -31,6 +31,7 @@ export default async function editText(el, pageId) {
 
   const off = new AbortController();
   const alive = () => { if (!el.isConnected) { off.abort(); return false; } return true; };
+  if (!alive()) return;
   setTitle(`Edit text: ${page.title}`);
   const S = { doc: tidy(page.draft), view: 'list', id: null, problems: new Set() };
   const back = closeTarget(state.prevPath);

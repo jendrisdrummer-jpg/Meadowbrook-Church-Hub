@@ -1,5 +1,5 @@
 // One person's profile: details, household, teams, schedule and check-in history.
-import { get, post, patch, del, api, html, mount, icon, avatar, displayName, dialog, formData, exclusiveCampusBoxes, options, toast, fail, fmtDate, fmtTime, confirm, pickPerson, pickFamily, shrinkImage, fmtUtcDate, familyName, STATUS_LABEL } from '../lib.js';
+import { get, post, patch, del, api, html, mount, icon, avatar, displayName, dialog, formData, exclusiveCampusBoxes, options, toast, toastAction, fail, fmtDate, fmtTime, confirm, pickPerson, pickFamily, shrinkImage, fmtUtcDate, familyName, STATUS_LABEL } from '../lib.js';
 import { state, can, setTitle, go, campusName, visibleCampuses, groupWords } from '../app.js';
 import { gradeLabel, ageLabel } from '../checkin-rules.js';
 import { course, coursesLc } from '../labels.js';
@@ -17,6 +17,7 @@ const ROLE_HELP = {
   admin: 'Everything, including settings and accounts',
 };
 
+const TEAMS_SHOWN = 5;
 const GRADES = [{ value: -1, label: 'Pre-K' }, { value: 0, label: 'Kindergarten' }, ...Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: gradeLabel(i + 1) }))];
 
 // Plain wording for where someone can serve (see server/eligibility.js for the rules).
@@ -29,11 +30,28 @@ export default async function person(el, id) {
   const [p, att] = await Promise.all([get(`/people/${id}`), get(`/people/${id}/attendance`)]);
   const staff = can('staff');
   // Back to the People list, which reopens at the same search, filters and place.
+  if (!el.isConnected) return;
   setTitle(displayName(p), html`<a class="btn ghost" href="#/people" data-back-people>${icon('back')} People</a>${staff ? html`<button class="btn" data-edit>${icon('edit')} Edit</button>` : ''}
     ${can('admin') ? html`<span class="kebab"><button class="icon-btn" data-kebab aria-label="More actions" aria-haspopup="menu" aria-expanded="false">${icon('dots')}</button>
       <div class="kebab-menu hidden" role="menu"><button type="button" role="menuitem" data-merge title="Merge a duplicate record into this one">${icon('copy')} Merge duplicate</button></div></span>` : ''}`);
   const now = new Date().toLocaleDateString('en-CA');
   const h = p.household;
+  // One row per team (the server sends one per position): positions joined, and the serving rule once, since rules are per team.
+  const teamRows = [];
+  for (const t of p.teams) {
+    const row = teamRows.find((r) => r.id === t.id);
+    if (!row) teamRows.push({ ...t, positions: t.position ? [t.position] : [] });
+    else { if (t.position && !row.positions.includes(t.position)) row.positions.push(t.position); row.is_leader ||= t.is_leader; }
+  }
+  // Teams whose serving rule the viewer may set (same per-team check as before; the server enforces it too).
+  const ruleTeams = teamRows.filter((t) => t.can_set_rule);
+  const teamRow = (t, hidden) => html`<div class="person-team ${hidden ? 'team-extra hidden' : ''}">
+    <div class="row person-team-main"><a class="person-team-name" href="#/teams/${t.id}"><span class="dot" style="background:${t.color}"></span><span>${t.name}${t.positions.length ? html` <span class="muted">· ${t.positions.join(', ')}</span>` : ''}</span></a>
+      ${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}</div>
+    ${t.rule?.restrictive ? html`<div class="rule-line small" data-rule-line="${t.id}"><span>${ruleText(t.rule)}</span>
+      ${t.rule.note ? html`<span class="muted">“${t.rule.note}”</span>` : ''}
+      ${setBy(t.rule) ? html`<span class="muted">${setBy(t.rule)}</span>` : ''}
+      ${t.can_set_rule ? html`<button type="button" class="btn small ghost" data-rule="${t.id}" aria-label="Change when ${displayName(p)} serves with ${t.name}">Change</button>` : ''}</div>` : ''}</div>`;
 
   mount(el, html`
     ${p.archived ? html`<div class="alert" style="margin-bottom:14px">This person is archived. ${staff ? html`<button class="btn small" data-unarchive>Restore</button>` : ''}</div>` : ''}
@@ -43,7 +61,7 @@ export default async function person(el, id) {
           <div class="row" style="align-items:flex-start;gap:16px">
             <label style="cursor:${staff ? 'pointer' : 'default'}" title="${staff ? 'Change photo' : ''}">${avatar(p, 'lg')}
               ${staff ? html`<input type="file" accept="image/*" data-photo hidden>` : ''}</label>
-            <div class="stack" style="gap:4px">
+            <div class="stack person-info" style="gap:4px">
               <div class="row"><span class="pill">${STATUS_LABEL[p.status] || p.status}</span>${p.household_role === 'child' ? html`<span class="pill">Child</span>` : ''}
                 ${p.campus_id ? html`<span class="campus-tag">${campusName(p.campus_id)}</span>` : ''}</div>
               ${p.email ? html`<a href="mailto:${p.email}">${p.email}</a>` : ''}
@@ -81,13 +99,9 @@ export default async function person(el, id) {
       </div>
 
       <div class="stack">
-        <div class="card"><div class="card-head"><h2>Teams and serving</h2>${staff ? html`<button class="btn small" data-serves>${icon('edit')} Edit</button>` : ''}</div>
-          ${p.teams.length ? p.teams.map((t) => html`<a class="row" href="#/teams/${t.id}" style="padding:4px 0;color:inherit"><span class="dot" style="background:${t.color}"></span>${t.name}
-            ${t.position ? html`<span class="muted">· ${t.position}</span>` : ''}${t.is_leader ? html`<span class="pill info">Leader</span>` : ''}</a>
-            <div class="rule-line small" data-rule-line="${t.id}"><span class="${t.rule?.restrictive ? '' : 'muted'}">${ruleText(t.rule)}</span>
-              ${t.rule?.note ? html`<span class="muted">“${t.rule.note}”</span>` : ''}
-              ${setBy(t.rule) ? html`<span class="muted">${setBy(t.rule)}</span>` : ''}
-              ${t.can_set_rule ? html`<button type="button" class="btn small ghost" data-rule="${t.id}" aria-label="Change when ${displayName(p)} serves with ${t.name}">Change</button>` : ''}</div>`) : html`<p class="muted">Not on a team.</p>`}
+        <div class="card"><div class="card-head"><h2>Teams and serving</h2>${ruleTeams.length ? html`<button class="btn small" data-rules aria-haspopup="dialog">Serving rules</button>` : ''}${staff ? html`<button class="btn small" data-serves>${icon('edit')} Edit</button>` : ''}</div>
+          ${teamRows.length ? html`<div data-team-list>${teamRows.map((t, i) => teamRow(t, i >= TEAMS_SHOWN))}</div>
+            ${teamRows.length > TEAMS_SHOWN ? html`<button type="button" class="btn small ghost" data-teams-all aria-expanded="false" style="margin-top:6px">Show all ${teamRows.length} teams</button>` : ''}` : html`<p class="muted">Not on a team.</p>`}
           <h3 style="margin-top:12px">Scheduled to serve</h3>
           ${p.upcoming.length ? html`<table class="list stack-sm"><tbody>${p.upcoming.map((a) => html`<tr class="click" data-href="#/services/${a.service_id}">
             <td>${fmtDate(a.starts_at)} <span class="muted small">${fmtTime(a.starts_at)} ${a.campus}</span></td><td>${a.position}</td>
@@ -135,6 +149,25 @@ export default async function person(el, id) {
     });
   }
 
+  // One header button instead of a button per team: a short list of the teams they may set, each with its rule.
+  el.querySelector('[data-rules]')?.addEventListener('click', async (e) => {
+    const opener = e.currentTarget;
+    for (;;) {
+      const teamId = await dialog({
+        title: `Serving rules for ${p.nickname || p.first_name}`, submit: null, cancel: 'Close',
+        body: html`<p class="muted small" style="margin-top:0">Choose a team to set or change when ${p.nickname || p.first_name} is suggested for it.</p>
+          <ul class="rule-pick">${ruleTeams.map((t) => html`<li><span class="dot" style="background:${t.color}"></span>
+            <span class="rule-pick-name">${t.name}<span class="small ${t.rule?.restrictive ? '' : 'muted'}">${ruleText(t.rule)}</span></span>
+            <button type="button" class="btn small" data-pick="${t.id}" aria-label="${t.rule?.restrictive ? 'Change' : 'Set'} the serving rule for ${t.name}">${t.rule?.restrictive ? 'Change' : 'Set'}</button></li>`)}</ul>`,
+        onOpen: (d, close) => { d.querySelectorAll('[data-pick]').forEach((b) => { b.onclick = () => close(Number(b.dataset.pick)); }); },
+      });
+      if (!teamId) break;
+      const t = ruleTeams.find((x) => x.id === teamId);
+      if (await editRule({ personId: p.id, team: t, rule: t.rule, who: p.nickname || p.first_name })) return reload();
+    }
+    opener.focus();
+  });
+
   el.querySelector('[data-serves]')?.addEventListener('click', async () => {
     const camps = visibleCampuses();
     // Campuses this person serves at that this staff member can't see stay as they are.
@@ -170,6 +203,11 @@ export default async function person(el, id) {
     const b = e.target.closest('button');
     if (!b) return;
     try {
+      if (b.matches('[data-teams-all]')) {
+        const open = b.getAttribute('aria-expanded') !== 'true';
+        el.querySelectorAll('.team-extra').forEach((r) => r.classList.toggle('hidden', !open));
+        b.setAttribute('aria-expanded', open); b.textContent = open ? 'Show fewer' : `Show all ${teamRows.length} teams`;
+      }
       if (b.matches('[data-att-all]')) { el.querySelectorAll('.att-extra').forEach((r) => r.classList.remove('hidden')); b.remove(); }
       if (b.matches('[data-archive]') && await confirm('Archive this person?', 'They’ll be hidden from lists and check-in. You can restore them later.', 'Archive')) {
         await patch(`/people/${p.id}`, { archived: true }); go('/people');
@@ -355,7 +393,13 @@ export async function personDialog(p = {}) {
         if (goThere === 'open') { go(`/people/${dup.id}`); return true; }
         saved = await create({ force: true });
       }
-      if (!wantsAnother || editing) { toast(editing ? 'Saved.' : 'Added.'); return true; }
+      if (saved.warning) {
+        // Added, but another person has the same email: say so, and (for staff) offer to look at them.
+        const m = saved.email_match;
+        if (m) toastAction(`Added. ${saved.warning}`, `Open ${displayName(m)}`, () => go(`/people/${m.id}`), 10000);
+        else toast(`Added. ${saved.warning}`);
+      } else if (!wantsAnother || editing) toast(editing ? 'Saved.' : 'Added.');
+      if (!wantsAnother || editing) return true;
       // Stay open for the next person: they join the same family (the one just started, if new).
       toast(`Added ${displayName(saved)}. Add the next person.`);
       fam = { id: saved.household_id, name: `${saved.last_name || saved.first_name} family`, hasAdult: saved.household_role === 'adult' ? true : (fam ? fam.hasAdult : false) };

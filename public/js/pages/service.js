@@ -11,25 +11,35 @@ const taken = (s, positionId) => new Set(s.positions.find((p) => p.id === positi
 export default async function service(el, id) {
   const s = await get(`/services/${id}`);
   const staff = can('staff');
-  const title = `${fmtDate(s.starts_at, { weekday: 'long', month: 'long', day: 'numeric' })} · ${fmtTime(s.starts_at)}`;
+  // A phone has little room beside the search, bell and avatar: a short date, and the time kept together on the second line.
+  const phone = window.matchMedia('(max-width: 820px)');
+  const titleText = () => (phone.matches
+    ? `${fmtDate(s.starts_at, { weekday: 'short', month: 'short', day: 'numeric' }).replace(/ (\d+)$/, '\u00a0$1')} at\u00a0${fmtTime(s.starts_at).replace(/\s/g, '\u00a0')}`
+    : `${fmtDate(s.starts_at, { weekday: 'long', month: 'long', day: 'numeric' })} · ${fmtTime(s.starts_at)}`);
   const canEdit = staff && (!s.locked || can('admin'));
   const lockTip = s.locked ? 'Let people edit the plan and schedule again' : 'Stop changes to the plan and schedule (admins can still edit)';
   const lockLabel = s.locked ? 'Unlock' : 'Lock';
-  // On phones the two buttons share one "…" menu so the top bar stays on one row.
-  const phone = window.matchMedia('(max-width: 820px)');
+  // On phones the two buttons share one "…" menu. It sits at the end of the line under the title (not in the top bar,
+  // where it would sit alone on a row of its own).
   let menuOpen = false;
   const drawActions = () => {
+    if (!el.isConnected) return; // the page was left while it loaded or while the screen was resized
+    const title = titleText();
+    const host = el.querySelector('[data-svc-menu-host]');
     if (!phone.matches) {
+      host?.replaceChildren();
       setTitle(title, html`${s.can_lock ? html`<button class="btn" data-lock title="${lockTip}">${icon(s.locked ? 'unlock' : 'lock')} ${lockLabel}</button>` : ''}
         ${canEdit ? html`<button class="btn" data-edit>${icon('edit')} Details</button>` : ''}`);
     } else if (s.can_lock || canEdit) {
-      setTitle(title, html`<span style="position:relative"><button class="icon-btn" data-svc-menu aria-label="More for this service" aria-haspopup="menu" aria-expanded="${String(menuOpen)}">${icon('dots')}</button>
-        ${menuOpen ? html`<div class="menu" role="menu" style="top:calc(100% + 6px);bottom:auto;left:0;right:auto;width:200px">
+      setTitle(title);
+      if (host) mount(host, html`<span style="position:relative"><button class="icon-btn" data-svc-menu aria-label="More for this service" aria-haspopup="menu" aria-expanded="${String(menuOpen)}">${icon('dots')}</button>
+        ${menuOpen ? html`<div class="menu" role="menu" style="top:calc(100% + 6px);bottom:auto;left:auto;right:0;width:200px">
           ${s.can_lock ? html`<button type="button" role="menuitem" data-lock>${icon(s.locked ? 'unlock' : 'lock')} ${lockLabel}</button>` : ''}
           ${canEdit ? html`<button type="button" role="menuitem" data-edit>${icon('edit')} Details</button>` : ''}</div>` : ''}</span>`);
     } else setTitle(title);
   };
-  drawActions();
+  if (!el.isConnected) return; // left while loading: don't write the header of the page they moved to
+  setTitle(titleText()); // the title now; the buttons are drawn once the page below exists
   phone.onchange = () => { if (el.isConnected) { menuOpen = false; drawActions(); } };
   const onLock = async () => {
     try {
@@ -44,29 +54,32 @@ export default async function service(el, id) {
     else if (r) service(el, id);
   };
   const actions = document.querySelector('[data-actions]');
-  actions.onclick = (e) => {
+  const onAction = (e) => {
     if (!el.isConnected) return;
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.matches('[data-svc-menu]')) { menuOpen = !menuOpen; drawActions(); actions.querySelector('[data-svc-menu]')?.focus(); return; }
+    if (b.matches('[data-svc-menu]')) { menuOpen = !menuOpen; drawActions(); el.querySelector('[data-svc-menu]')?.focus(); return; }
     const was = menuOpen;
     menuOpen = false;
     if (was) drawActions();
     if (b.matches('[data-lock]')) onLock();
     if (b.matches('[data-edit]')) onEdit();
   };
+  actions.onclick = onAction;
+  el.onclick = onAction; // the phone's "…" menu lives in the page, under the title
   // Tap anywhere else (or press Escape) to close the menu.
   const closeMenu = (e) => {
     if (!el.isConnected) { document.removeEventListener('click', closeMenu, true); document.removeEventListener('keydown', closeMenu); return; }
-    if (menuOpen && (e.type === 'keydown' ? e.key === 'Escape' : !e.target.closest('[data-actions]'))) { menuOpen = false; drawActions(); }
+    if (menuOpen && (e.type === 'keydown' ? e.key === 'Escape' : !e.target.closest('[data-actions], [data-svc-menu-host]'))) { menuOpen = false; drawActions(); }
   };
   document.addEventListener('click', closeMenu, true);
   document.addEventListener('keydown', closeMenu);
   const tab = sessionStorage.getItem('mb.service.tab') || 'plan';
 
   mount(el, html`
-    <div class="row muted" style="margin:-6px 0 12px"><span class="campus-tag"><span class="dot" style="background:${s.campus.color}"></span>${s.campus.name}</span>
-      ${s.type ? html`<span title="Repeating service">· ${icon('calendar', 'ic small-ic')} ${repeatLabel(s.type)}</span>` : ''}${s.series ? html`<span title="Series">· Series: ${s.series}</span>` : ''}${s.title ? html`<span>· ${s.title}</span>` : ''}</div>
+    <div class="row muted svc-meta"><span class="campus-tag"><span class="dot" style="background:${s.campus.color}"></span>${s.campus.name}</span>
+      ${s.type ? html`<span title="Repeating service">${icon('calendar', 'ic small-ic')} ${repeatLabel(s.type)}</span>` : ''}${s.series ? html`<span title="Series">Series: ${s.series}</span>` : ''}${s.title ? html`<span>${s.title}</span>` : ''}
+      ${s.can_lock || canEdit ? html`<span class="svc-menu-host" data-svc-menu-host></span>` : ''}</div>
     ${s.locked ? html`<div class="alert" style="margin-bottom:12px">${icon('lock', 'ic small-ic')} This service is locked, so its order of service and schedule can’t be changed${can('admin') ? ' (you can still edit as an admin)' : ''}.</div>` : ''}
     ${s.notes ? html`<div class="alert info" style="margin-bottom:12px;white-space:pre-wrap">${s.notes}</div>` : ''}
     <style>@media (max-width: 520px) { .svc-tabs button { padding: 10px 9px; font-size: 13.5px; } }</style>
@@ -76,6 +89,7 @@ export default async function service(el, id) {
       ${can('leader') ? html`<button data-tab="counts" class="${tab === 'counts' ? 'on' : ''}">Attendance</button>` : ''}
     </div>
     <div data-panel></div>`);
+  drawActions();
   const panel = el.querySelector('[data-panel]');
   const show = (name) => {
     sessionStorage.setItem('mb.service.tab', name);

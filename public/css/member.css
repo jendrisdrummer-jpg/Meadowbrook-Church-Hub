@@ -292,6 +292,10 @@ body.member { overscroll-behavior-x: none; }
 body.member .m-back-text { display: inline; font-weight: 600; }
 body.member .chat-back { text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding-right: 10px; color: var(--accent-text); font-size: 1rem; }
 .m-top .icon-btn { width: 44px; height: 44px; border-radius: 12px; }
+.m-top .m-me-btn { width: 44px; display: grid; place-items: center; }
+.m-top .m-me-btn .avatar { width: 32px; height: 32px; font-size: .8125rem; }
+.m-me-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; color: inherit; text-decoration: none; }
+.m-me-text { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .m-top .icon-btn .ic { width: 22px; height: 22px; }
 .m-tabs a, .m-top .icon-btn, .m-back, body.member .btn, body.member button { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 @media (pointer: coarse) {
@@ -338,3 +342,11 @@ fieldset.q legend { padding: 0; margin-bottom: 6px; }
 .q-opt { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
 .q-opt input { margin-top: 3px; }
 .m-list .meter { display: block; margin: 6px 0 0; }
+
+/* Events calendar on a phone: seven days across must each be at least 44px wide, so the card and the gaps are tighter. The gap between days is a transparent border (the tap target stays full width). */
+@media (max-width: 520px) {
+  .m-cal-card { padding-inline: 8px; }
+  .m-cal { gap: 2px 0; }
+  .m-cal .day { aspect-ratio: auto; min-height: 44px; border: 2px solid transparent; background-clip: padding-box; }
+  .m-cal .day.today { outline-offset: -2px; }
+}

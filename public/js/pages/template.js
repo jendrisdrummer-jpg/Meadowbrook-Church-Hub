@@ -7,6 +7,7 @@ import { needsPicker } from '../service-forms.js';
 export default async function template(el, id) {
   const t = await get(`/templates/${id}`);
   const edit = t.can_edit;
+  if (!el.isConnected) return;
   setTitle(t.name, edit ? html`<button class="btn" data-edit>${icon('edit')} Details</button>` : '');
 
   mount(el, html`

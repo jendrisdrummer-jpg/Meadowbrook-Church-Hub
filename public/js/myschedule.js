@@ -62,7 +62,7 @@ export async function drawSchedule(el, { planHref, decline: askDecline, notifyCa
   mount(el, html`<div class="grid two">
     <div class="stack">
       ${waiting.length ? html`<h2 data-please-reply>Please reply</h2>
-        <p class="muted small" style="margin:-6px 0 0">${waiting.length === 1 ? 'Someone is waiting to hear if you can serve.' : 'Your team is waiting to hear if you can serve.'}</p>
+        <p class="muted small" style="margin:-6px 0 0">Your team is waiting to hear if you can serve.</p>
         ${waiting.map(card)}` : ''}
       <h2>Coming up</h2>
       ${rest.length ? rest.map(card) : html`<div class="card empty">${waiting.length ? 'Nothing else yet. Once you reply, it shows up here.' : 'Nothing scheduled yet.'}</div>`}

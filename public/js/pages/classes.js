@@ -52,10 +52,14 @@ function editClass(c) {
 // ---------------------------------------------------------------- one class
 async function classPage(el, id, tab, stepId) {
   let c;
+  // The page can be left while this loads. A page that is no longer on screen must not touch the shared header
+  // (title and buttons) of the page that replaced it.
   try { c = await get(`/classes/${id}`); } catch {
+    if (!el.isConnected) return;
     setTitle(courses());
     return mount(el, html`<div class="card empty">That ${courseLc()} isn’t one you can open. <a href="#/classes">See your ${coursesLc()}</a>.</div>`);
   }
+  if (!el.isConnected) return;
   const tabs = c.can_manage ? [['roster', 'Roster'], ['steps', 'Steps'], ['people', 'People'], ['managers', 'Managers'], ['details', 'Details']] : [['roster', 'Roster']];
   if (!tabs.some(([k]) => k === tab) && tab !== 'attendance') tab = 'roster';
   setTitle(c.title, html`<a class="btn ghost" href="#/classes">All ${coursesLc()}</a>`);
@@ -119,6 +123,7 @@ async function rosterTab(el, c, frame, redraw) {
 // ---------------------------------------------------------------- attendance
 async function attendance(el, c, stepId, frame) {
   const r = await get(`/classes/${c.id}/roster`);
+  if (!el.isConnected) return;
   const step = r.steps.find((s) => s.id === stepId && s.kind === 'session');
   if (!step) return mount(el, frame(html`<div class="card empty">Pick a session on the roster to take attendance.</div>`));
   const was = Object.fromEntries(r.people.map((p) => [p.person_id, p.steps[step.id]?.method === 'attended' ? true : p.steps[step.id]?.method === 'absent' ? false : null]));

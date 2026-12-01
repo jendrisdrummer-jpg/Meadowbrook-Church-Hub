@@ -16,7 +16,7 @@ export default async function schedule(el) {
   let picked = null; // person id chosen in the side panel
   let grid;
 
-  setTitle('Volunteer schedule', html`<button class="btn primary hidden" data-send></button><button class="btn hidden" data-remind></button><button class="btn" data-fill>${icon('wand')} Fill the month</button>`);
+  setTitle('Volunteer schedule', html`<button class="btn primary hidden" data-send></button><button class="btn hidden" data-remind></button><button class="btn" data-fill>${icon('wand')} Fill the month</button><span class="muted small fill-hint" data-fill-hint>Pick a team first</span>`);
   const sendBtn = document.querySelector('[data-actions] [data-send]');
   const remindBtn = document.querySelector('[data-actions] [data-remind]');
   const [allSeries, allTeams] = await Promise.all([get('/series'), get('/teams')]);
@@ -79,8 +79,9 @@ export default async function schedule(el) {
     const fillBtn = document.querySelector('[data-actions] [data-fill]');
     if (fillBtn) {
       const t = teams.find((x) => x.id === teamId);
-      fillBtn.disabled = !t;
-      fillBtn.title = t ? `Fill every open spot for ${t.name} this month` : 'Pick a team to fill';
+      // Always tappable: with no team it takes you to the team picker, with a word beside it saying why.
+      fillBtn.title = t ? `Fill every open spot for ${t.name} this month` : 'Pick a team first, then fill the month';
+      document.querySelector('[data-actions] [data-fill-hint]')?.classList.toggle('hidden', Boolean(t));
       mount(fillBtn, html`${icon('wand')} ${t ? html`Fill the month <span class="fill-team">· ${t.name}</span>` : 'Fill the month'}`);
     }
     // Asked but not replied, for the chosen team, in services still to come.
@@ -291,7 +292,12 @@ export default async function schedule(el) {
 
   document.querySelector('[data-actions] [data-fill]').addEventListener('click', async () => {
     const team = teams.find((t) => t.id === teamId);
-    if (!team) return toast('Choose a team to fill.');
+    if (!team) {
+      const pick = document.querySelector('[data-team]');
+      pick?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
+      pick?.focus({ preventScroll: true });
+      return toast('Pick a team first, then you can fill the month.');
+    }
     const ids = grid.services.map((s) => s.id);
     if (!ids.length) return toast('No services this month.');
     const ok = await dialog({

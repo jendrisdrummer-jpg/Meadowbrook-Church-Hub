@@ -33,6 +33,24 @@ const spark = (title, values, fmt = num) => (values.filter((v) => v > 0).length 
 const an = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
 const STATUS = [['member', 'Members'], ['regular', 'Regulars'], ['guest', 'Guests'], ['inactive', 'Inactive']];
 
+// The Bible studies card: last week's sessions are the headline (the latest complete week, as on the Bible studies page).
+function studiesCard(c, ctx, act) {
+  const { courses: k, studies: s } = c;
+  const w = s.sessions.last_week;
+  const going = `${num(s.sessions.active)} ${plural(s.sessions.active, 'study', 'studies')} going`;
+  const inCourses = k?.in_courses ? `${num(k.in_courses)} ${plural(k.in_courses, 'person', 'people')} in ${k.running} ${plural(k.running, lc(ctx.courseOne), lc(ctx.courseMany))}` : '';
+  const o = { key: c.key, scope: '', title: 'Bible studies', icon: 'book', chart: null,
+    actions: [act('Bible studies', '#/studies?tab=sessions', 'book'), k && act(ctx.courseMany, '#/classes', 'cap'), k?.can_add && act(`Add ${an(ctx.courseOne)} ${lc(ctx.courseOne)}`, '#/classes', 'plus', { add: true })].filter(Boolean).slice(0, 3) };
+  const wk = s.sessions.weeks.map((x) => x.n);
+  if (!w.count) {
+    // Nothing logged last week: say so kindly and lead with the studies that are going, never a big 0.
+    if (!s.sessions.active) return { ...o, sentence: 'No Bible study sessions were logged last week.', secondary: inCourses, chip: 'Last week' };
+    return { ...o, big: num(s.sessions.active), label: `Bible ${plural(s.sessions.active, 'study', 'studies')} going`, chip: 'Right now', secondary: ['No sessions logged last week', inCourses].filter(Boolean).join(' · ') };
+  }
+  return { ...o, big: num(w.count), label: `${plural(w.count, 'session', 'sessions')} · ${num(w.people)} ${plural(w.people, 'person', 'people')} last week`, chip: 'Last week',
+    chart: spark('Bible study sessions per week', wk), secondary: [going, inCourses].filter(Boolean).join(' · ') };
+}
+
 // ctx: { me ({ appEditor, siteEditor }), groupOne, groupMany, courseOne, courseMany, fmtDate(day) }
 // Returns null when there is nothing worth a card.
 export function glanceModel(c, ctx) {
@@ -71,6 +89,8 @@ export function glanceModel(c, ctx) {
 
     case 'grow': {
       const { courses: k, studies: s } = c;
+      // Anyone who can open Bible studies gets that card, led by last week's sessions; courses stay as a small link and a line.
+      if (s?.sessions) return studiesCard(c, ctx, act);
       if (!k && !(s && (s.active || s.finished_30))) return null;
       const inCourses = k?.in_courses ? { big: num(k.in_courses), label: `${plural(k.in_courses, 'person', 'people')} in ${k.running} ${plural(k.running, lc(ctx.courseOne), lc(ctx.courseMany))}` } : null;
       const studies = s?.active ? { big: num(s.active), label: `Bible ${plural(s.active, 'study', 'studies')} going` } : null;
@@ -89,8 +109,9 @@ export function glanceModel(c, ctx) {
       const o = { title: many, icon: 'groups', chip: 'Right now', actions: [act(`All ${lc(many)}`, '#/groups', 'groups'), c.can_add && act(`Add ${an(ctx.groupOne)} ${lc(ctx.groupOne)}`, '#/groups', 'plus', { add: true })] };
       // The donut counts groups by type (what the server counts), and its caption says so.
       const chart = donut(`${many} by type`, c.by_type, `${num(c.groups)} ${plural(c.groups, 'group', 'groups')} by type`);
-      if (!c.people) return card({ ...o, big: num(c.groups), label: plural(c.groups, lc(ctx.groupOne), lc(many)), chart: chart && { ...chart, caption: 'By type' } });
-      return card({ ...o, big: num(c.people), label: `${plural(c.people, 'person', 'people')} in ${lc(many)}`, chart });
+      // The headline is how many groups are meeting; the people in them (people on the Hub, not a head count) sit quietly under it.
+      return card({ ...o, big: num(c.groups), label: `${plural(c.groups, lc(ctx.groupOne), lc(many))} meeting`, chart: chart && (c.people ? chart : { ...chart, caption: 'By type' }),
+        secondary: c.people ? `${num(c.people)} ${plural(c.people, 'person', 'people')} from the Hub` : '' });
     }
 
     case 'outreach': {
@@ -109,20 +130,18 @@ export function glanceModel(c, ctx) {
     }
 
     case 'online': {
-      // The Hub doesn't count plays, so this is what was added; `plays` is where a real count would go.
-      if (!c.total && c.plays == null) return null;
-      const plays = c.plays != null;
-      const big = plays ? c.plays : c.added_30;
-      const o = { title: 'Online', icon: 'play', actions: [act('Media', '#/media', 'play'), ctx.me?.appEditor && act('App', '#/app-builder', 'phone'), ctx.me?.siteEditor && act('Website', '#/website', 'globe')] };
+      // Views are counted by the Hub itself when a video starts playing; before any, it says what was published.
+      if (!c.total && !c.views_30) return null;
+      const o = { title: 'Online', icon: 'play', actions: [act('Media stats', '#/media/stats', 'chart'), act('Media', '#/media', 'play'), ctx.me?.appEditor && act('App', '#/app-builder', 'phone'), ctx.me?.siteEditor && act('Website', '#/website', 'globe')] };
       const look = c.needs_look ? `${c.needs_look} to look at` : '';
-      if (!big) {
-        return c.total ? card({ ...o, big: num(c.total), label: `${plural(c.total, 'video', 'videos')} published`, chip: 'Right now', chart: null, secondary: look })
-          : plain({ ...o, chip: 'Last 30 days' }, 'No media plays in the last 30 days.');
+      const published = `${num(c.total)} ${plural(c.total, 'video', 'videos')} published`;
+      if (!c.views_30) {
+        return card({ ...o, big: num(c.total), label: plural(c.total, 'video', 'videos') + ' published', chip: 'Right now', chart: null, secondary: look || 'No views counted in the last 30 days.' });
       }
       return card({
-        ...o, big: num(big), label: plays ? 'media plays' : `${plural(c.added_30, 'video', 'videos')} added`, chip: 'Last 30 days',
-        chart: spark('Videos added each week', c.weeks.map((w) => w.n)),
-        secondary: `${num(c.total)} published${look ? ` · ${look}` : ''}`,
+        ...o, big: num(c.views_30), label: plural(c.views_30, 'view', 'views'), chip: 'Last 30 days',
+        chart: spark('Views each day', c.days),
+        secondary: [published, look].filter(Boolean).join(' · '),
       });
     }
 

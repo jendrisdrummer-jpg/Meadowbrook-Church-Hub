@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (49 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (52 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -81,6 +81,11 @@ Personal studies, mostly one-on-one. Their own small module: nothing here is a s
 | `study_completions` → people, study_materials | What profiles read; **outlives the study** (`study_id` is `SET NULL`). `material_title`, `teacher_names` and `teacher_ids` (JSON) are snapshots; `source` (`teacher`, `coordinator`, `profile`, `import`); `revoked_at` / `revoked_by` make an undo soft and audited. A partial unique index allows one live completion per `(study_id, person_id)` |
 | `study_requests` → people | The interest queue from the app: always the signed-in person's own record, `format`, `material_id` or `topic`, `times`, `share_contact`, `status` (`waiting`, `matched`, `closed`), `close_reason` (a short list), `study_id`, `handled_by`, `handled_at` |
 
+| `study_sessions` → studies, people, users | **Session logging (migration 50).** One row per meeting: `held_on` (the church's local date), `material_id` / `material_title` (the study's material, saved as text), `lesson` (optional, up to 120), `note` (optional, up to 280), `students` (JSON `[{id, name}]` snapshot of who took part), `logged_for` (the teacher, a person who may have no account), `logged_by` (the account that typed it in), `created_at`, `updated_at`. Cascades with its study (an admin can't delete a study that has sessions, so it only happens by hand). Indexes on `held_on`, `(study_id, held_on)` and `(logged_for, held_on)`. Weekly numbers are counted from `held_on` |
+
+Where a logged session is posted in chat is two settings, not columns: `study_chat_post` (default on), `study_chat_id` and `study_chat_campuses` (the campus list of whoever last saved it; null = all) (a team or group chat; no name is built in). A post is a `messages` row with `kind = 'study'` and no user (shown as "Bible studies"), or an ordinary message from the teacher when they are in that chat. Merging two people moves `study_sessions.logged_for` too. Migration 50, after serving rules (49).
+**Share a summary** (Bible studies) adds no table or column: the sheet is built from `study_sessions` on request, and a posted one is an ordinary `messages` row with a `message_files` row (stored under the chat uploads folder like any chat file, so it is in the nightly backup and goes when the chat or message is deleted).
+
 Merging two people moves their `study_people`, `study_completions` (and the teacher ids inside them) and `study_requests`.
 
 ### Communication
@@ -113,7 +118,9 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 |---|---|
 | `site_pages` → campuses (SET NULL), users (SET NULL) | One row per page: `slug` (UNIQUE; `''` is the home page; lower-case a-z0-9 and `-`, one `/` at most; first segments such as `api`, `app`, `uploads` are reserved in code), `title`, optional `campus_id`, small JSON `nav` and `seo`, `draft` (the page document, JSON, rebuilt by `cleanDoc` on every save, 300 KB at most), `draft_rev` (bumped on each save; an older copy can’t overwrite), `published` and `published_at` (empty until the Publish step), `deleted_at` (soft delete; the address stays taken). |
 | `site_publishes` → users (SET NULL) | What each Publish replaced, so a publish can be rolled back. Empty until the Publish step. |
-| `site_assets` → users (SET NULL) | The picture library (name, size, description). Empty until the pictures step; a page can only name a picture that has a row here. |
+| `site_assets` → users (SET NULL) | The photo library (R6, migration **52** adds most columns). `name` is random (18 hex characters, never the uploaded file name) and is how pages name a photo; `width`/`height`/`bytes` and `ext` (`jpg`, `png` or `webp`) describe the big copy, `small_ext`/`small_bytes` the 800 px copy (`''` until it is uploaded); `alt` is the photo’s description (up to 200 characters), `decorative` says it needs none, `title` is the name shown on the Images screen (never on the site), `focal_x`/`focal_y` (0 to 100, steps of 5) and `crop` (`''`, `square`, `4-3`, `16-9`, `3-4`), and `rev` (bumped when the file is replaced, so browsers fetch the new one). At most 500 rows (checked in code with the insert, not by the database). Files are `<uploads>/site/<name>-1920.<ext>` and `-800.<ext>`: only the resized copies, never the original. A page can only name a photo that has a row here; deleting is refused while a page, gallery or background uses it. |
+
+**Website settings (R7)** are not a table: they are one JSON document in `settings` under the key `site_settings` (`{ v: 1, rev, general, seo }`, see `public/js/site/site-settings.js` for the fields and limits). They are not in `SETTINGS`, so `GET/PATCH /settings` never touch them; `GET/PUT /site/settings` do. No migration.
 
 ### Giving (Finance permission only)
 | Table | Purpose |
@@ -134,6 +141,8 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 | Table | Purpose |
 |---|---|
 | `media` | The library: YouTube or Mux source, the app's own title/picture/trim/tags, upload state, trimmed copy (`clip_*`), podcast audio (`audio_*`), `status` published / hidden / skipped (left out by a rule) / **review** (“Needs a look”: `skip_reason` holds why). `status` is free text, so adding `review` needed no migration. The playlist, skip words and minimum length are keys inside the `media` settings value (`playlist_id`, `playlist_input`, `playlist_title`, `skip_words`, `min_minutes`). |
+| `media_views` | **Media stats** (migration 51): anonymous daily play counts. Primary key `(media_id, day, source, live)`, plus `count`. `media_id` is the library video (0 for a live stream that isn’t a library video), `day` the church’s own date, `source` `app` or `website` (CHECK), `live` 0 or 1. Counted by an upsert; **no person, address, device or time of day is stored**. Index `media_views_day`. Migration 51 also writes the setting `media_views_since` (the day counting began, shown on an empty Media stats page). Numbering: 51 because Bible study sessions (#194) took 50; the held Mux archive PR (#163) must renumber after this. The number is written once, in the migration’s comment, and in the undo lists in `test/app-choices-migration.test.js` and `test/courses.test.js`. |
+| `settings` `church_name` | No default in code. Read through `churchName(db)`: the saved name, else the organisation name in `statement_info` (giving statements), else the neutral word “Church”. Settings → Checks warns while no name is saved. |
 
 ### Operations
 | Table | Purpose |

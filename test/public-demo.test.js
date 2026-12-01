@@ -167,6 +167,9 @@ test('which routes are shut is a closed list', () => {
   assert.equal(blockedInDemo('GET', '/api/people'), false);
   assert.equal(blockedInDemo('PATCH', '/api/people/3'), false);
   assert.equal(blockedInDemo('POST', '/api/people/3/photo'), true);
+  assert.equal(blockedInDemo('POST', '/api/site/images'), true, 'website photo uploads');
+  assert.equal(blockedInDemo('POST', '/API/Site/Images/'), true, 'case and a trailing slash make no difference');
+  assert.equal(blockedInDemo('GET', '/api/site/images'), false);
 });
 
 // ------------------------------------------------------------------ safe start

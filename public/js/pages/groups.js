@@ -8,6 +8,7 @@ export default async function groups(el) {
   const showArchived = location.hash.includes('archived=1');
   const d = await get(`/groups${showArchived ? '?archived=1' : ''}`);
   const staff = d.can_create; // staff, admins, or the small groups team: the server decides
+  if (!el.isConnected) return;
   setTitle(many, staff ? html`<button class="btn primary" data-add>${icon('plus')} New ${lowerLabel(one)}</button>` : '');
   const types = state.settings.group_types || [];
   const intro = state.settings.group_intro;
