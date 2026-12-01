@@ -107,6 +107,7 @@ export default async function appBuilder(el) {
   const appUrl = settings.app_url.startsWith('http') ? settings.app_url : new URL(settings.app_url, location.origin).href;
   const frameSrc = () => `/app/?preview=${previewAs === 'guest' ? 'guest' : '1'}&edit=1`;
 
+  if (!el.isConnected) return;
   setTitle('App Builder', html`<a class="btn ghost b-wide-only" href="${appUrl}" target="_blank" rel="noopener">${icon('external')} Open the app</a><button class="btn b-narrow-only" data-preview-open>${icon('phone')} Preview</button><button class="btn primary" data-save>Save changes</button>`);
   mount(el, html`<p class="muted" style="margin-top:-6px">Your church app is at <a href="${appUrl}" target="_blank" rel="noopener"><b>${appUrl.replace(/^https?:\/\//, '')}</b></a>. Anyone can use it; signing in adds serving schedules and notifications. Changes show in the preview straight away and reach everyone when you save.</p>
     <div class="b-tools"><span class="muted small" data-state></span><span class="grow"></span>

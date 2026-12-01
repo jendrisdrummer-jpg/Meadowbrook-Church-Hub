@@ -47,6 +47,7 @@ export default async function editor(el, pageId) {
 
   const off = new AbortController();
   const alive = () => { if (!el.isConnected) { off.abort(); return false; } return true; };
+  if (!alive()) return;
   setTitle(`Editing: ${page.title}`);
   let want = 'desktop';
   try { const w = session?.getItem('mb-site-screen'); if (w && Object.hasOwn(SCREENS, w)) want = w; } catch { /* fine */ }
@@ -1056,7 +1057,7 @@ export default async function editor(el, pageId) {
     $b('.se-pagebtn').title = page.title;
     $b('[data-stage]').setAttribute('aria-label', `${page.title} page, editing`);
     frame.title = `${page.title} page, editing`;
-    setTitle(`Editing: ${page.title}`);
+    if (el.isConnected) setTitle(`Editing: ${page.title}`);
     announce('Page settings saved.');
   }
 

@@ -51,6 +51,7 @@ async function editor(el, e) {
   const editable = !e || e.can_manage;
   let staff = await loadStaff(f.campus_id);
   let dirty = false;
+  if (!el.isConnected) return;
   setTitle(e ? e.title : 'New form', html`${e?.active ? html`<button class="btn ghost" data-copy-link>${icon('copy')} Copy link</button>` : ''}${e && e.can_manage ? html`<a class="btn ghost" href="#/forms/${e.id}/responses">Responses</a>` : ''}${editable ? html`<button class="btn primary" data-save>${e ? 'Save' : 'Create form'}</button>` : ''}`);
 
   function draw() {
@@ -137,6 +138,7 @@ async function responses(el, f) {
   let status = 'new';
   const { rows: all, form } = await get(`/admin/forms/${f.id}/responses`);
   let rows = all;
+  if (!el.isConnected) return;
   setTitle(form.title, html`<a class="btn ghost" href="#/forms/${f.id}">Edit form</a><a class="btn" href="/api/admin/forms/${f.id}/responses.csv" download>${icon('download')} CSV</a>`);
 
   const answer = (q, v) => (Array.isArray(v) ? v.join(', ') : v);
