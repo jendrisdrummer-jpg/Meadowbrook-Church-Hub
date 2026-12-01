@@ -199,6 +199,8 @@ export default function chatRoutes(db, { uploadDir }) {
       color: c.team_color || null,
       member: a.member,
       manage: a.manage,
+      // Who is in a group is for leaders and above to change; a volunteer who runs a group can't.
+      manage_members: a.manage && rank(req.user.role) >= rank('leader'),
       muted: Boolean(read.muted),
       unread: a.member ? unread(c.id, req.user.id, read.last_read_id) : 0,
       last: last ? { name: personName(last), body: last.kind === 'task' ? `New task: ${db.prepare('SELECT title FROM tasks WHERE id = ?').get(last.task_id)?.title || '(deleted)'}`
@@ -561,9 +563,13 @@ export default function chatRoutes(db, { uploadDir }) {
     res.json({ ok: true });
   });
 
+  // Who is in a group chat is decided by leaders and above (and still only by someone who runs the group);
+  // no volunteer, even a group admin, adds, removes or promotes people. Anyone can still leave.
+  const leaderOnly = (req, a) => { if (!a.manage || rank(req.user.role) < rank('leader')) throw forbidden(); };
+
   r.post('/chats/:id/members', requireRole('volunteer'), (req, res) => {
     const { c, a } = group(req, req.params.id);
-    if (!a.manage) throw forbidden();
+    leaderOnly(req, a);
     const ins = db.prepare('INSERT OR IGNORE INTO chat_members (chat_id, person_id) VALUES (?, ?)');
     let added = 0;
     for (const p of personIds(req, req.body?.person_ids)) added += Number(ins.run(c.id, p).changes);
@@ -575,15 +581,17 @@ export default function chatRoutes(db, { uploadDir }) {
   // Run the group to remove anyone (or make them an admin too); anyone can leave.
   r.patch('/chats/:id/members/:personId', requireRole('volunteer'), (req, res) => {
     const { c, a } = group(req, req.params.id);
-    if (!a.manage) throw forbidden();
-    db.prepare('UPDATE chat_members SET is_admin = ? WHERE chat_id = ? AND person_id = ?').run(req.body?.is_admin ? 1 : 0, c.id, int(req.params.personId));
+    leaderOnly(req, a);
+    const pid = int(req.params.personId);
+    const on = req.body?.is_admin ? 1 : 0;
+    if (db.prepare('UPDATE chat_members SET is_admin = ? WHERE chat_id = ? AND person_id = ?').run(on, c.id, pid).changes) audit(db, req, 'chat.member.admin', { chat: c.id, person: pid, admin: Boolean(on) });
     res.json({ members: members(c) });
   });
 
   r.delete('/chats/:id/members/:personId', requireRole('volunteer'), (req, res) => {
     const { c, a } = group(req, req.params.id);
     const pid = int(req.params.personId);
-    if (!a.manage && pid !== req.user.personId) throw forbidden();
+    if (pid !== req.user.personId) leaderOnly(req, a);
     const before = memberUserIds(c);
     const removed = Number(db.prepare('DELETE FROM chat_members WHERE chat_id = ? AND person_id = ?').run(c.id, pid).changes);
     audit(db, req, 'chat.members.remove', { chat: c.id, removed, self: pid === req.user.personId });

@@ -621,10 +621,11 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
       submit: null,
       cancel: 'Close',
       body: html`${group && c.manage ? html`<form class="row" data-rename style="margin-bottom:12px"><input type="text" name="name" value="${c.name}" maxlength="80" aria-label="Group name" style="flex:1"><button class="btn small">Rename</button></form>` : ''}
-        <div class="row" style="margin-bottom:6px"><b>${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}</b><span class="spacer"></span>${group && c.manage ? html`<button type="button" class="btn small" data-add>${icon('plus')} Add people</button>` : ''}</div>
+        <div class="row" style="margin-bottom:6px"><b>${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}</b><span class="spacer"></span>${group && c.manage_members ? html`<button type="button" class="btn small" data-add>${icon('plus')} Add people</button>` : ''}</div>
         <div class="chat-members">${c.members.map((x) => html`<div class="row">${avatar(x)}<span class="grow">${displayName(x)}${x.person_id === S.list.person_id ? ' (you)' : ''}
             ${x.is_admin ? html` <span class="pill info">${group ? 'Admin' : 'Leader'}</span>` : ''}${x.user_id ? '' : html`<br><span class="muted small">Not on the app yet, so they won’t see messages</span>`}</span>
-          ${group && c.manage && x.person_id !== S.list.person_id ? html`<button type="button" class="icon-btn" data-remove="${x.person_id}" title="Remove from group" aria-label="Remove">${icon('x')}</button>` : ''}</div>`)}</div>
+          ${group && c.manage_members && x.person_id !== S.list.person_id ? html`<button type="button" class="icon-btn" data-remove="${x.person_id}" title="Remove from group" aria-label="Remove">${icon('x')}</button>` : ''}</div>`)}</div>
+        ${group && !c.manage_members ? html`<p class="muted small">Ask a leader to change who’s in this chat.</p>` : ''}
         ${group ? '' : html`<p class="muted small">This chat follows the team roster: people added to the team join it, and people taken off leave it.</p>`}
         ${group ? html`<div class="row" style="margin-top:14px">${inIt ? html`<button type="button" class="btn small ghost" data-leave>${icon('logout')} Leave group</button>` : ''}<span class="spacer"></span>${c.manage ? html`<button type="button" class="btn small danger" data-delete-group>${icon('trash')} Delete group</button>` : ''}</div>` : ''}`,
       onOpen: (d, close) => {
