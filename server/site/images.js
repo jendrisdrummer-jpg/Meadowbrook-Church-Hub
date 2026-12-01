@@ -8,7 +8,7 @@
 // Pure functions of a Buffer, no files and no clock, so tests can build hostile files and look at exactly what comes out.
 import zlib from 'node:zlib';
 
-// What a stored picture may be. Longest edge 2560 px (the browser sends 1920 and 800), at most 7 million pixels.
+// What a stored picture may be. Longest edge 2560 px (the browser sends 1920 and 800), at most 6 million pixels.
 export const IMAGE_LIMITS = { maxEdge: 2560, minEdge: 8, maxPixels: 6_000_000, smallMaxEdge: 1000, largeBytes: 4 * 1024 * 1024, smallBytes: 1536 * 1024, uploadBytes: 10 * 1024 * 1024 };
 export const IMAGE_TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 

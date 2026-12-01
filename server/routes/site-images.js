@@ -31,26 +31,34 @@ export const shapeAsset = (a, used = [], token = '') => ({
   used_on: used, token,
 });
 
-// Where each photo is used: the live pages' drafts (picture blocks, galleries, section backgrounds) and, from R7, the site
-// settings (logo, favicon, share picture). Returns Map(name -> [{ id, title }]) (pages) and Map(name -> [labels]) (settings).
+// Where each photo is used: the pages' drafts (picture blocks, galleries, section backgrounds), the published copy of a page
+// (a photo a visitor can see must not be deleted just because the draft moved on), the drafts of deleted pages (they can be
+// brought back), and, from R7, the site settings (logo, favicon, share picture). Returns Map(name -> [{ id, title, note? }])
+// (pages; note is 'published' or 'deleted' when that is the only place it is) and Map(name -> [labels]) (settings).
+// Rollback snapshots (site_publishes) are not counted yet; R12 decides how they hold photos.
 export function assetUsage(db, settingsUse = {}) {
   const pages = new Map();
-  const add = (name, p) => {
+  const add = (name, p, note) => {
     if (typeof name !== 'string' || !name) return;
     if (!pages.has(name)) pages.set(name, []);
     const list = pages.get(name);
-    if (!list.some((x) => x.id === p.id) && list.length < WHERE_LIMIT) list.push({ id: p.id, title: p.title });
+    const was = list.find((x) => x.id === p.id);
+    if (was) { if (was.note && (!note || was.note === 'deleted')) delete was.note; return; } // a draft use beats a note
+    if (list.length < WHERE_LIMIT) list.push(note ? { id: p.id, title: p.title, note } : { id: p.id, title: p.title });
   };
-  for (const p of db.prepare('SELECT id, title, draft FROM site_pages WHERE deleted_at IS NULL LIMIT 200').all()) {
-    const doc = parse(p.draft, { sections: [] });
+  const scan = (raw, p, note) => {
+    const doc = parse(raw, { sections: [] });
     const walk = (blocks) => {
       for (const b of Array.isArray(blocks) ? blocks : []) {
-        if (b?.type === 'image') add(b.props?.asset, p);
-        else if (b?.type === 'gallery') for (const ph of Array.isArray(b.props?.photos) ? b.props.photos : []) add(ph?.asset, p);
+        if (b?.type === 'image') add(b.props?.asset, p, note);
+        else if (b?.type === 'gallery') for (const ph of Array.isArray(b.props?.photos) ? b.props.photos : []) add(ph?.asset, p, note);
         else if (b?.type === 'columns') for (const c of Array.isArray(b.props?.cols) ? b.props.cols : []) walk(c);
       }
     };
-    for (const s of Array.isArray(doc.sections) ? doc.sections : []) { add(s?.bg?.asset, p); walk(s?.blocks); }
+    for (const s of Array.isArray(doc?.sections) ? doc.sections : []) { add(s?.bg?.asset, p, note); walk(s?.blocks); }
+  };
+  for (const p of db.prepare('SELECT id, title, draft, published, deleted_at FROM site_pages LIMIT 400').all()) {
+    if (p.deleted_at == null) { scan(p.draft, p); if (p.published) scan(p.published, p, 'published'); } else scan(p.draft, p, 'deleted');
   }
   for (const list of pages.values()) list.sort((a, b) => a.title.localeCompare(b.title) || a.id - b.id);
   const site = new Map();
@@ -58,9 +66,10 @@ export function assetUsage(db, settingsUse = {}) {
   return { pages, site };
 }
 
+export const NOTES = { published: ' (the published page)', deleted: ' (a deleted page)' };
 // "Used on Kids and Home." for the refusal to delete.
 export function usedSentence(pages, site = []) {
-  const names = [...pages.map((p) => `“${p.title}”`), ...site];
+  const names = [...pages.map((p) => `“${p.title}”${NOTES[p.note] || ''}`), ...site];
   const shown = names.slice(0, 3);
   const more = names.length - shown.length;
   const list = shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
@@ -86,8 +95,7 @@ export default function siteImageRoutes(db, { uploadDir, settingsUse = () => ({}
   const write = (file, buf) => {
     fs.mkdirSync(dir, { recursive: true });
     const tmp = `${file}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    fs.writeFileSync(tmp, buf);
-    fs.renameSync(tmp, file);
+    try { fs.writeFileSync(tmp, buf); fs.renameSync(tmp, file); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
   };
   const withUse = (rows) => {
     const { pages, site } = assetUsage(db, settingsUse());
@@ -132,6 +140,7 @@ export default function siteImageRoutes(db, { uploadDir, settingsUse = () => ({}
       write(fileOf(row.name, 800, info.ext), info.clean);
       if (row.small_ext && row.small_ext !== info.ext) rm(row.name, 800, row.small_ext);
       db.prepare('UPDATE site_assets SET small_ext = ?, small_bytes = ? WHERE id = ?').run(info.ext, info.clean.length, row.id);
+      audit(db, req, 'site.image', { action: 'small', id: row.id, name: row.name, bytes: info.clean.length });
       return res.json(withUse([get(row.id)])[0]);
     }
 

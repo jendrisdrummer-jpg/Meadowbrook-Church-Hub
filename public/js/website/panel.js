@@ -126,7 +126,8 @@ const galleryList = (photos, assets) => html`<fieldset class="se-group se-gal"><
 
 // A section's background photo: the photo, a cover over it (so words stay readable) and where to keep in view.
 const COVER_TONES = { scheme: 'The section’s own colour', black: 'Dark', white: 'Light' };
-const COVER_STRENGTH = { 0: 'None (photo as it is)', 20: 'Light', 40: 'Medium', 60: 'Strong', 80: 'Very strong' };
+// No "None" or "Light": words on a busy photo are hard to read. Strong is the starting point.
+const COVER_STRENGTH = { 40: 'Medium', 60: 'Strong', 80: 'Very strong' };
 const sectionBackground = (s, assets) => {
   const bg = s.bg || null;
   const a = bg ? assets[bg.asset] : null;
@@ -134,7 +135,7 @@ const sectionBackground = (s, assets) => {
     ${photoRow(a, bg?.asset, { choose: 'bg-pick', remove: 'bg-remove', what: 'a photo for behind the words' })}
     ${bg ? html`<label class="field">Cover over the photo<select data-f="bg:tone">${Object.entries(COVER_TONES).map(([v, l]) => html`<option value="${v}" ${bg.overlay.tone === v ? 'selected' : ''}>${l}</option>`)}</select>
         <span class="muted small">A cover keeps the words easy to read. A dark cover turns the words light.</span></label>
-      <label class="field">Cover strength<select data-f="bg:opacity">${Object.entries(COVER_STRENGTH).map(([v, l]) => html`<option value="${v}" ${Math.round(bg.overlay.opacity / 20) * 20 === Number(v) ? 'selected' : ''}>${l}</option>`)}</select></label>
+      <label class="field">Cover strength<select data-f="bg:opacity" aria-describedby="bg-cover-help">${Object.entries(COVER_STRENGTH).map(([v, l]) => html`<option value="${v}" ${Math.min(80, Math.max(40, Math.round(bg.overlay.opacity / 20) * 20)) === Number(v) ? 'selected' : ''}>${l}</option>`)}</select><span class="muted small" id="bg-cover-help">Words can be hard to read on a busy photo. Pick Strong if unsure.</span></label>
       <fieldset class="field im-focus"><legend>Keep in view</legend>
         <label class="im-range">Left to right <input type="range" data-f="bg:fx" min="0" max="100" step="5" value="${bg.focal[0]}"></label>
         <label class="im-range">Top to bottom <input type="range" data-f="bg:fy" min="0" max="100" step="5" value="${bg.focal[1]}"></label></fieldset>` : ''}</fieldset>`;
