@@ -1748,7 +1748,7 @@ async function main() {
         await page.fill('#dev input[name=email]', wemail);
         await page.click('#dev button');
         await page.waitForURL(`${base}/**`);
-        await page.goto(`${base}/`);
+        await page.goto(`${base}/`).catch(() => {}); // the Hub redirects a waiting account to the app, which can abort this navigation
         await page.waitForURL(`${base}/app/**`, { timeout: 8000 }).catch(() => problems.push('the Hub did not send a waiting account to the app'));
         const locked = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.tabs.filter((t) => ['serve', 'chat', 'tasks'].includes(t.type)).map((t) => t.id));
         for (const [name, hash] of [['home', '/'], ['more', '/more'], ['serve', '/serve'], ['chat', '/chat'], ['tasks', '/tasks'], ['events', '/events'], ['watch', '/watch']]) {
