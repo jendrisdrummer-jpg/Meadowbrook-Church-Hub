@@ -59,7 +59,7 @@ export function endSession(db, req, res) {
 
 export function loadUser(db) {
   const find = db.prepare(`
-    SELECT u.*, p.first_name, p.last_name, p.nickname, p.photo
+    SELECT u.*, p.first_name, p.last_name, p.nickname, p.photo, p.status AS person_status, p.signed_up_at AS person_signed_up_at
     FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN people p ON p.id = u.person_id
     WHERE s.token = ? AND s.expires_at > ? AND u.active = 1`);
   return (req, _res, next) => {
@@ -71,6 +71,13 @@ export function loadUser(db) {
     next();
   };
 }
+
+// People statuses that mean the church has confirmed someone (People page: guest | regular | member | inactive).
+export const CONFIRMED_STATUSES = ['regular', 'member'];
+// The same rule as `limited` in toUser, for counting and listing in SQL (u = users, p = people).
+export const WAITING_SQL = `u.active = 1 AND u.role = 'volunteer' AND u.finance = 0 AND u.attendance = 0 AND u.studies = 0 AND u.life_groups = 0
+  AND u.courses = 0 AND u.announce = 0 AND u.app_editor = 0 AND u.site_editor = 0
+  AND (u.person_id IS NULL OR (p.signed_up_at IS NOT NULL AND p.status NOT IN ('regular', 'member')))`;
 
 function toUser(row) {
   return {
@@ -92,10 +99,14 @@ function toUser(row) {
     // Admins who cover every campus always can; a campus-limited admin needs the switch like anyone else (owner decision, 29 Nov 2026).
     siteEditor: Boolean(row.site_editor) || (row.role === 'admin' && !row.campus_ids),
     homeLayout: parseLayout(row.home_layout),
-    // Waiting to be linked (audit M4): a plain volunteer account with no person in People and no
-    // switch an admin turned on. It sees only what a visitor sees until an admin links it.
-    limited: row.role === 'volunteer' && !row.person_id
-      && !(row.finance || row.attendance || row.studies || row.life_groups || row.courses || row.announce || row.app_editor || row.site_editor),
+    // Waiting (audit M4, owner decision 1 Dec 2026): a plain volunteer account with no admin-given switch
+    // that has no person in People, or whose person is an unconfirmed self sign-up (signed_up_at set and
+    // status not regular/member; NOT IN so "inactive" doesn't open access). Until staff confirm them (set
+    // the status) or an admin links it, it sees only what a visitor sees. A guest staff added by hand has no
+    // signed_up_at and is not waiting. welcomed_at is not used: leaders set it and it only means "we said hi".
+    limited: row.role === 'volunteer'
+      && !(row.finance || row.attendance || row.studies || row.life_groups || row.courses || row.announce || row.app_editor || row.site_editor)
+      && (!row.person_id || (Boolean(row.person_signed_up_at) && !CONFIRMED_STATUSES.includes(row.person_status))),
   };
 }
 
@@ -160,7 +171,6 @@ export function limitUnlinked(req, res, next) {
   if (!req.user?.limited) return next();
   if (OWN_ROUTES.has(`${req.method} ${req.path.replace(/\/+$/, '') || '/'}`)) return next();
   if (VISITOR_ROUTES.some(([m, re]) => m === req.method && re.test(req.path))) {
-    req.account = req.user;
     req.user = null;
     return next();
   }
@@ -360,7 +370,8 @@ export function userForEmail(db, email, profile = {}) {
     });
   }
 
-  const info = db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES (?, ?, ?, 'device')").run(email, role, personId);
+  // A new sign-up's first notice is the "connect" one above, so the weekly link request stays quiet for a week.
+  const info = db.prepare(`INSERT INTO users (email, role, person_id, theme${personId ? ', link_requested_at' : ''}) VALUES (?, ?, ?, 'device'${personId ? ", datetime('now')" : ''})`).run(email, role, personId);
   return db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
 }
 

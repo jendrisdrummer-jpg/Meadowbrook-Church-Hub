@@ -179,7 +179,7 @@ test('linking the account restores access at once, and only an admin can do it',
   assert.equal((await call('wait', 'GET', '/groups')).status, 403);
 });
 
-test('a new self sign-up under “anyone” starts limited and is never linked by its email', async () => {
+test('someone already in People who signs in under “anyone” gets an unlinked account that is never linked by its email', async () => {
   setSetting(db, 'sign_in_policy', 'anyone');
   const u = userForEmail(db, 'Nora@Example.org', { first_name: 'Nora' });
   assert.equal(u.person_id, null, 'matching email in People: unlinked, never auto-linked');
@@ -192,4 +192,95 @@ test('a new self sign-up under “anyone” starts limited and is never linked b
   assert.equal((await call('signup', 'GET', '/groups')).status, 403);
   assert.equal((await call('signup', 'GET', '/chats')).status, 403);
   assert.deepEqual((await call('signup', 'GET', '/events?from=2030-01-01')).data.map((e) => e.title), ['Open Picnic']);
+});
+
+// ---- unconfirmed self sign-ups (owner decision 1 Dec 2026, option a)
+function signIn(key, email, profile) {
+  const u = userForEmail(db, email, profile);
+  ids[key] = u.id;
+  startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies[key] = v.split(';')[0]; } }, u.id);
+  return u;
+}
+const stranger = () => db.prepare('SELECT * FROM people WHERE id = ?').get(ids.strangerPerson);
+
+test('a stranger who signs up is linked to a new guest person but is still waiting', async () => {
+  setSetting(db, 'sign_in_policy', 'anyone');
+  const u = signIn('stranger', 'Sam.Stranger@Example.net', { first_name: 'Sam', last_name: 'Stranger' });
+  ids.strangerPerson = u.person_id;
+  assert.ok(u.person_id, 'a person was created and linked at birth');
+  assert.equal(stranger().status, 'guest');
+  assert.ok(stranger().signed_up_at);
+  const me = (await call('stranger', 'GET', '/me')).data;
+  assert.equal(me.limited, true);
+  for (const url of ['/services?from=2030-01-01&to=2030-12-31', '/groups', '/chats', '/people', '/uploads/pic.jpg']) assert.equal((await call('stranger', 'GET', url)).status, 403, url);
+  assert.deepEqual((await call('stranger', 'GET', '/events?from=2030-01-01')).data.map((e) => e.title), ['Open Picnic']);
+  const cfg = (await call('stranger', 'GET', '/app/config')).data.user;
+  assert.deepEqual([cfg.limited, cfg.linked], [true, true], 'the app can tell “waiting to be confirmed” from “not connected”');
+});
+
+test('staff confirm a sign-up by status; the same cookie opens, and guest or inactive keep it closed', async () => {
+  const url = '/services?from=2030-01-01&to=2030-12-31';
+  assert.equal((await call('stranger', 'GET', url)).status, 403);
+  assert.equal((await call('stranger', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'regular' })).status, 403, 'a waiting account cannot confirm itself');
+  assert.equal((await call('leader', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'regular' })).status, 403, 'staff only');
+  assert.equal((await call('staff', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'regular' })).status, 200);
+  assert.equal((await call('stranger', 'GET', url)).status, 200);
+  assert.equal((await call('stranger', 'GET', '/me')).data.limited, false);
+  assert.equal((await call('stranger', 'GET', '/uploads/pic.jpg')).status, 200);
+  for (const [status, open] of [['guest', 403], ['member', 200], ['inactive', 403], ['regular', 200]]) {
+    assert.equal((await call('staff', 'PATCH', `/people/${ids.strangerPerson}`, { status })).status, 200);
+    assert.equal((await call('stranger', 'GET', url)).status, open, status);
+  }
+  assert.equal((await call('staff', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'guest' })).status, 200);
+  assert.equal((await call('stranger', 'GET', '/groups')).status, 403, 'back to guest locks it again');
+});
+
+test('being welcomed does not confirm anyone', async () => {
+  assert.equal((await call('leader', 'PATCH', `/signups/${ids.strangerPerson}`, { welcomed: true })).status, 200);
+  assert.equal((await call('stranger', 'GET', '/me')).data.limited, true);
+});
+
+test('a guest staff added by hand (no sign-up date) is not waiting', async () => {
+  const guest = run("INSERT INTO people (first_name, last_name, status, campus_id) VALUES ('Gus', 'Guest', 'guest', 1)");
+  account('gus', 'volunteer', { person: guest });
+  assert.equal((await call('gus', 'GET', '/me')).data.limited, false);
+  assert.equal((await call('gus', 'GET', '/groups')).status, 200);
+});
+
+test('an unconfirmed sign-up that an admin gave a switch to is not limited', async () => {
+  const other = run("INSERT INTO people (first_name, last_name, status, signed_up_at) VALUES ('Tess', 'Switch', 'guest', '2030-01-01 00:00:00')");
+  account('swit', 'volunteer', { person: other, flags: 'announce' });
+  assert.equal((await call('swit', 'GET', '/me')).data.limited, false, 'a switch is a deliberate grant');
+});
+
+test('link-request: a waiting linked sign-up asks staff once a week, not twice with the sign-up notice', async () => {
+  db.prepare("UPDATE people SET status = 'guest' WHERE id = ?").run(ids.strangerPerson);
+  const staffNotes = () => db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND title LIKE 'Waiting for confirmation%'").get(ids.staff).n;
+  assert.ok(db.prepare('SELECT link_requested_at FROM users WHERE id = ?').get(ids.stranger).link_requested_at, 'the sign-up notice started the week');
+  assert.deepEqual((await call('stranger', 'POST', '/me/link-request', {})).data, { linked: false, notified: false });
+  assert.equal(staffNotes(), 0);
+  db.prepare("UPDATE users SET link_requested_at = datetime('now', '-8 days') WHERE id = ?").run(ids.stranger);
+  assert.deepEqual((await call('stranger', 'POST', '/me/link-request', {})).data, { linked: false, notified: true });
+  assert.equal(staffNotes(), 1);
+  assert.deepEqual((await call('stranger', 'POST', '/me/link-request', {})).data, { linked: false, notified: false }, 'once a week at most');
+  assert.equal(staffNotes(), 1);
+  // A confirmed or hand-added person is not waiting, so there is nothing to ask.
+  assert.deepEqual((await call('vol', 'POST', '/me/link-request', {})).data, { linked: true, notified: false });
+  // The no-person case still asks the admins to link it.
+  assert.equal((await call('wait', 'POST', '/me/link-request', {})).data.notified, true);
+  assert.ok(db.prepare("SELECT 1 FROM notifications WHERE user_id = ? AND title LIKE 'Account needs linking%'").get(ids.admin));
+});
+
+test('App sign-ups marks who is waiting; Settings → Checks counts them', async () => {
+  const list = (await call('leader', 'GET', '/signups?status=done')).data;
+  assert.equal(list.find((p) => p.id === ids.strangerPerson).waiting, true);
+  await call('staff', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'member' });
+  assert.equal((await call('leader', 'GET', '/signups?status=done')).data.find((p) => p.id === ids.strangerPerson).waiting, false);
+  await call('staff', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'guest' });
+  const { productionChecks } = await import('../server/routes/checks.js');
+  const waiting = (n) => productionChecks(db, {}).checks.find((c) => c.id === 'waiting_accounts').detail.startsWith(n);
+  // wait (no person) and the stranger; gus (no sign-up date), vol, admin and switch holders are not counted.
+  assert.ok(waiting('2 accounts are waiting'));
+  await call('staff', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'regular' });
+  assert.ok(waiting('1 account is waiting'));
 });

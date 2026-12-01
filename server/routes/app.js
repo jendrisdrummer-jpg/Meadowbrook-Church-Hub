@@ -2,7 +2,7 @@
 // what guests can do without signing in (see service times, fill in a connect card).
 import { Router } from 'express';
 import { createLimiter, ipAllowed } from '../ratelimit.js';
-import { requireRole, requireAppEditor, canCampus, campusFilter, rank } from '../auth.js';
+import { requireRole, requireAppEditor, canCampus, campusFilter, rank, WAITING_SQL } from '../auth.js';
 import { getSetting, setSetting } from '../db.js';
 import { groupLabels } from '../group-label.js';
 import { HttpError, bad, notFound, forbidden, int, str, required, audit, localNow } from '../http.js';
@@ -288,10 +288,12 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
   r.get('/signups', requireRole('leader'), (req, res) => {
     const cf = campusFilter(req.user, 'p.campus_id');
     const done = req.query.status === 'done';
-    res.json(db.prepare(`SELECT p.id, p.first_name, p.last_name, p.email, p.phone, p.campus_id, p.signed_up_at, p.welcomed_at, c.short_name campus_short
+    // `waiting`: this person's account can only see public things until their status is Regular attender or Member.
+    res.json(db.prepare(`SELECT p.id, p.first_name, p.last_name, p.email, p.phone, p.campus_id, p.signed_up_at, p.welcomed_at, c.short_name campus_short,
+        EXISTS (SELECT 1 FROM users u WHERE u.person_id = p.id AND ${WAITING_SQL}) waiting
       FROM people p LEFT JOIN campuses c ON c.id = p.campus_id
       WHERE p.signed_up_at IS NOT NULL AND p.archived = 0 AND p.welcomed_at IS ${done ? 'NOT ' : ''}NULL AND ${cf.sql}
-      ORDER BY p.signed_up_at DESC LIMIT 200`).all(...cf.args));
+      ORDER BY p.signed_up_at DESC LIMIT 200`).all(...cf.args).map((p) => ({ ...p, waiting: Boolean(p.waiting) })));
   });
 
   r.patch('/signups/:id', requireRole('leader'), (req, res) => {

@@ -208,7 +208,7 @@ async function route() {
 // ---------------------------------------------------------------- waiting to be connected
 const waitingNote = () => html`<div class="card m-waiting" data-waiting>${icon('user')}
   <h2 style="margin:0">Almost there</h2>
-  <p style="margin:0">Your account isn’t connected to your church profile yet. Someone from the church office will connect it soon.</p>
+  <p style="margin:0">${app.account.linked ? 'Thanks for signing up! Someone from the church office will confirm it soon.' : 'Your account isn’t connected to your church profile yet. Someone from the church office will connect it soon.'}</p>
   <p class="muted small" style="margin:0">Until then you can see what’s open to everyone: events, messages and service times. There’s nothing else you need to do.</p></div>`;
 
 function waitingPage(el) {
@@ -521,7 +521,7 @@ async function more(el, tab, q) {
   const classes = app.user && !preview ? await get('/me/classes').catch(() => []) : []; // only shown to people who are in a class
   mount(el, html`${app.account ? waitingNote() : ''}<div class="card">${app.user
       ? html`<div class="row"><a class="m-me-row" href="#/my-info">${avatar({ first_name: app.user.name, photo: app.user.photo })}<span class="m-me-text"><b>${app.user.name}</b><span class="muted small">My profile</span></span></a><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
-      : app.account ? html`<div class="row"><span class="m-me-text"><b>${app.account.name}</b><span class="muted small">Waiting to be connected</span></span><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
+      : app.account ? html`<div class="row"><span class="m-me-text"><b>${app.account.name}</b><span class="muted small">${app.account.linked ? 'Waiting to be confirmed' : 'Waiting to be connected'}</span></span><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
       : html`<div class="row"><span>Signed out</span><span class="spacer"></span><a class="btn small primary" href="${signInHref('/more')}">Sign in</a></div>`}</div>
     ${showInstall ? html`<div class="card"><h2>Get the app</h2>${isIOS
       ? html`<ol class="steps-inline small"><li>Open this page in <b>Safari</b>.</li><li>Tap the Share button ${share}.</li><li>Choose <b>Add to Home Screen</b>.</li></ol>`
