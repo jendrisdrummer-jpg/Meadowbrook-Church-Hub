@@ -1179,7 +1179,9 @@ async function main() {
             await pv.bringToFront(); // a page in a background tab has its timers held back, which would stall the scroll below
             await pv.goto(`${base}/site-preview/`);
             await pv.waitForSelector('.sec-bg img');
-            await pv.evaluate(async () => { for (let i = 0, y = 0; i < 40 && y <= document.body.scrollHeight; i++, y += 400) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } window.scrollTo(0, 0); });
+            // Scroll down in steps from here (timers inside a second tab can be held back, so the pauses are ours), then back up.
+            for (let y = 0; y < 3200; y += 400) { await pv.evaluate((v) => window.scrollTo(0, v), y); await pv.waitForTimeout(80); }
+            await pv.evaluate(() => window.scrollTo(0, 0));
             await pv.waitForTimeout(800);
             step('preview bad imgs');
             const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).length);
