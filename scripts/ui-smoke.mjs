@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { seedLongContent } from './ui-smoke-seed.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const step = (m) => { if (process.env.UI_SMOKE_STEPS) console.error(`[step ${new Date().toISOString().slice(11, 19)}] ${m}`); };
 const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
 // UI_SMOKE_OUT lets a run save its screenshots somewhere else (for review); --only=website runs just the Website checks (admin only).
 const out = process.env.UI_SMOKE_OUT || path.join(root, 'data', 'ui-smoke');
@@ -1165,22 +1166,27 @@ async function main() {
             await page.waitForTimeout(700);
             await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-light.png') });
             await dark(true); await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-dark.png') }); await dark(false);
+            step('bg saved wait');
             await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the background did not save'));
             // The editor frame is told nothing new: its sandbox is unchanged, and nothing in the page uses an inline style.
             if ((await page.getAttribute('[data-frame]', 'sandbox')) !== 'allow-scripts') problems.push('the canvas frame lost its sandbox');
+            step('styled count');
             const styled = await fr.locator('[style]').count();
             if (styled) problems.push(`${styled} elements in the editor's frame carry an inline style attribute`);
             // The preview, as a visitor-style page: the same photos, no inline style, nothing broken.
+            step('preview page');
             const pv = await ctx.newPage();
             await pv.bringToFront(); // a page in a background tab has its timers held back, which would stall the scroll below
             await pv.goto(`${base}/site-preview/`);
             await pv.waitForSelector('.sec-bg img');
             await pv.evaluate(async () => { for (let i = 0, y = 0; i < 40 && y <= document.body.scrollHeight; i++, y += 400) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } window.scrollTo(0, 0); });
             await pv.waitForTimeout(800);
+            step('preview bad imgs');
             const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).length);
             if (bad) problems.push(`${bad} pictures in the preview did not load`);
             if (await pv.locator('[style]').count()) problems.push('the preview holds an inline style attribute');
             if (await pv.locator('.img-spot').count()) problems.push('the preview draws an empty photo spot (editor-only)');
+            step('preview shot');
             await pv.screenshot({ path: path.join(out, 'r6-preview-desktop-light.png'), fullPage: true });
             await pv.close();
             // A used photo can't be deleted, and the message says where.
