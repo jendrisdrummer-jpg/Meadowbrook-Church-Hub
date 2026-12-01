@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { seedLongContent } from './ui-smoke-seed.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const step = (m) => { if (process.env.UI_SMOKE_STEPS) console.error(`[step ${new Date().toISOString().slice(11, 19)}] ${m}`); };
 const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
 // UI_SMOKE_OUT lets a run save its screenshots somewhere else (for review); --only=website runs just the Website checks (admin only).
 const out = process.env.UI_SMOKE_OUT || path.join(root, 'data', 'ui-smoke');
@@ -1100,9 +1101,9 @@ async function main() {
             await page.waitForSelector('dialog.im-drawer[open]');
             await page.screenshot({ path: path.join(out, 'r6-photo-drawer-desktop-light.png') });
             await page.click('dialog.im-drawer button[type=submit]');
-            if (!/describe the photo/i.test(await page.locator('.im-err').textContent())) problems.push('saving with no description did not ask for one');
+            if (!/describe the photo/i.test(await page.locator('.im-ferr').textContent())) problems.push('saving with no description did not ask for one');
             await page.fill('textarea[name=description]', 'Colourful light shapes over a dark stage');
-            if (!/40 of 200/.test(await page.locator('[data-counter]').textContent())) problems.push('the description counter is wrong');
+            if (!/40 of 200 characters/.test(await page.locator('[data-counter]').textContent())) problems.push('the description counter is wrong');
             const box = await page.locator('[data-crop]').boundingBox();
             await page.mouse.click(box.x + box.width * 0.26, box.y + box.height * 0.74);
             const fx = Number(await page.inputValue('input[name=fx]')); const fy = Number(await page.inputValue('input[name=fy]'));
@@ -1162,11 +1163,14 @@ async function main() {
             await page.screenshot({ path: path.join(out, 'r6-picker-multiple-desktop-light.png') });
             await page.click('dialog button[type=submit]');
             await fr.locator('.b-gallery li').nth(2).waitFor({ timeout: 6000 }).catch(() => problems.push('the gallery did not show three photos'));
+            await fr.locator('.b-gallery').evaluate((el) => el.scrollIntoView({ block: 'center' })); // (not Playwright's own scroll: the editor is scrolling the frame smoothly too)
+            await page.waitForTimeout(1200); // photos below the fold load when they come near the screen
             const galLoaded = await fr.locator('.b-gallery img').evaluateAll((imgs) => imgs.filter((i) => i.complete && i.naturalWidth > 0).length);
             if (galLoaded !== 3) problems.push(`${galLoaded} of 3 gallery photos loaded`);
             await page.click('[data-act=gal-down][data-i="0"]');
             if (!(await page.evaluate(() => document.activeElement?.dataset?.act === 'gal-down' || document.activeElement?.dataset?.act === 'gal-up'))) problems.push('after moving a gallery photo, the keyboard left the buttons');
-            await fr.locator('.b-gallery').scrollIntoViewIfNeeded();
+            await fr.locator('.b-gallery').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+            await page.waitForTimeout(700);
             await page.screenshot({ path: path.join(out, 'r6-editor-gallery-desktop-light.png') });
             // A section background on the first (hero) section: the cover colour turns the words light.
             await fr.locator('[data-sid]').first().click({ position: { x: 4, y: 4 } });
@@ -1180,23 +1184,40 @@ async function main() {
             await page.selectOption('[data-f="bg:opacity"]', '60');
             await page.waitForTimeout(400);
             if (!(await fr.locator('[data-sid].bg-black .sec-ov.ov-60').count())) problems.push('the dark cover did not apply to the section');
-            await fr.locator('[data-sid]').first().scrollIntoViewIfNeeded();
+            await fr.locator('[data-sid]').first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+            await page.waitForTimeout(700);
             await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-light.png') });
             await dark(true); await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-dark.png') }); await dark(false);
+            step('bg saved wait');
             await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the background did not save'));
             // The editor frame is told nothing new: its sandbox is unchanged, and nothing in the page uses an inline style.
             if ((await page.getAttribute('[data-frame]', 'sandbox')) !== 'allow-scripts') problems.push('the canvas frame lost its sandbox');
+            step('styled count');
             const styled = await fr.locator('[style]').count();
             if (styled) problems.push(`${styled} elements in the editor's frame carry an inline style attribute`);
             // The preview, as a visitor-style page: the same photos, no inline style, nothing broken.
+            step('preview page');
             const pv = await ctx.newPage();
+            await pv.bringToFront(); // a page in a background tab has its timers held back, which would stall the scroll below
             await pv.goto(`${base}/site-preview/`);
             await pv.waitForSelector('.sec-bg img');
-            await pv.waitForTimeout(500);
-            const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).length);
-            if (bad) problems.push(`${bad} pictures in the preview did not load`);
+            // Scroll down in steps from here (timers inside a second tab can be held back, so the pauses are ours), then back up.
+            for (let y = 0; y < 3200; y += 400) { await pv.evaluate((v) => window.scrollTo(0, v), y); await pv.waitForTimeout(80); }
+            await pv.evaluate(() => window.scrollTo(0, 0));
+            await pv.$$eval('img', (imgs) => imgs.forEach((i) => { i.loading = 'eager'; })); // make sure photos far down the page are asked for too
+            await pv.waitForTimeout(1500);
+            await pv.waitForTimeout(800);
+            step('preview bad imgs');
+            const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => `${i.currentSrc.replace(/\?.*/, '').slice(-24)} (${i.complete ? 'broken' : 'still loading'}, ${i.loading})`));
+            if (bad.length) {
+              const srcs = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => i.currentSrc));
+              const why = [];
+              for (const u of srcs) { const r = await ctx.request.get(u); why.push(`${r.status()} ${r.headers()['content-type']} ${(await r.body()).length}B`); } // (the page's own policy forbids fetch, so ask from outside)
+              problems.push(`${bad.length} pictures in the preview did not load: ${bad.join(', ')} [${why.join('; ')}]`);
+            }
             if (await pv.locator('[style]').count()) problems.push('the preview holds an inline style attribute');
             if (await pv.locator('.img-spot').count()) problems.push('the preview draws an empty photo spot (editor-only)');
+            step('preview shot');
             await pv.screenshot({ path: path.join(out, 'r6-preview-desktop-light.png'), fullPage: true });
             await pv.close();
             // A used photo can't be deleted, and the message says where.
@@ -1204,7 +1225,7 @@ async function main() {
             await page.waitForSelector('.im-card');
             await page.locator('.im-card').nth(0).click();
             await page.waitForSelector('dialog.im-drawer[open]');
-            if (!(await page.locator('[data-delete]').isDisabled())) problems.push('Delete is available for a photo that is in use');
+            if ((await page.locator('[data-delete]').getAttribute('aria-disabled')) !== 'true' || !/Used on/.test(await page.locator('[data-delnote]').textContent())) problems.push('Delete is available for a photo that is in use, or does not say where it is used');
             if (!(await page.locator('.im-uses a').count())) problems.push('the drawer does not say where the photo is used');
             await page.screenshot({ path: path.join(out, 'r6-photo-drawer-used-desktop-light.png') });
             await page.keyboard.press('Escape');
@@ -1231,10 +1252,129 @@ async function main() {
             await page.waitForTimeout(200);
             if (await page.locator('dialog:has(.md-panel-head) [data-cancel]').count()) await page.locator('dialog.im-drawer [data-cancel]').first().click().catch(() => {});
             await page.waitForTimeout(300);
-            const cnt = await countCards();
-            if (cnt < 5) problems.push(`expected 5 photos after the phone upload, found ${cnt}`);
+            const meter = await page.locator('[data-meter]').textContent();
+            if (!/^\s*5 of 500 photos/.test(meter)) problems.push(`expected “5 of 500 photos” after the phone upload, the meter says “${meter.trim().slice(0, 40)}”`);
           }
           results.push({ area: 'hub', page: '/website/images (upload, drawer, editor use)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'r6-images-grid-phone-light.png' : 'r6-images-grid-desktop-light.png' });
+        }
+        // Website → Settings (R7): General (name, logo, announcement bar with its live strip, contact, social, app links) and SEO (title
+        // pattern, description, share picture and preview, hide from search). Saved, checked kindly, shown on the preview page, and the
+        // announcement bar is escaped and closes with no script.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+          const shot = async (name) => { await page.screenshot({ path: path.join(out, `${name}-light.png`), fullPage: true }); await dark(true); await page.screenshot({ path: path.join(out, `${name}-dark.png`), fullPage: true }); await dark(false); };
+          const toastText = () => page.locator('.toast').allTextContents().then((t) => t.join(' '));
+          await page.goto(`${base}/#/website/settings/general`);
+          await page.waitForSelector('.st [name=name]');
+          if (!(await page.locator('.st-tabs a[aria-current=page]').textContent()).includes('General')) problems.push('the General tab is not marked as the current one');
+          if (!(await page.locator('.st-ann-fields').isHidden())) problems.push('the announcement fields show while the bar is off');
+          await shot(`r7-general-empty-${size}`);
+          await page.fill('[name=name]', 'Grace & Peace Church');
+          await page.check('[name=ann_on]');
+          await page.fill('[name=ann_text]', '<b>Services</b> move to 10 am this week');
+          await page.fill('[name=ann_link]', '/plan-your-visit');
+          const strip = await page.locator('[data-strip]').textContent();
+          if (!strip.includes('<b>Services</b> move to 10 am this week') || !strip.includes('Learn more')) problems.push(`the live strip says “${strip.trim()}”`);
+          if (await page.locator('[data-strip] b').count()) problems.push('the live strip turned announcement text into markup');
+          if (!/39 of 120/.test(await page.locator('[data-ann-count]').textContent())) problems.push(`the announcement counter says “${await page.locator('[data-ann-count]').textContent()}”`);
+          const revBefore = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()).rev);
+          await page.fill('[name=phone]', '(555) 010-2030');
+          await page.fill('[name=email]', 'office@example.org');
+          await page.fill('[name=social_facebook]', 'https://facebook.com/example');
+          await page.fill('[name=apps_ios]', 'https://apps.apple.com/app/example');
+          // A bad link and a bad address are refused kindly, and nothing is saved.
+          await page.fill('[name=ann_link]', 'javascript:alert(1)');
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForSelector('.st-err');
+          if (!/won’t work/.test(await page.locator('.st-err').first().textContent())) problems.push('a javascript: link was not refused kindly');
+          if (!(await page.locator('[name=ann_link][aria-invalid=true]').count())) problems.push('the bad link field is not marked invalid');
+          const revBad = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()).rev);
+          if (revBad !== revBefore) problems.push('a refused save still changed the settings');
+          await page.fill('[name=ann_link]', '/plan-your-visit');
+          await page.fill('[name=email]', 'not an email');
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForFunction(() => /email address/.test(document.body.textContent), null, { timeout: 3000 }).catch(() => problems.push('a bad email was not refused kindly'));
+          await page.fill('[name=email]', 'office@example.org');
+          await shot(`r7-general-filled-${size}`);
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForFunction(() => /Saved\./.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('General did not say Saved'));
+          await page.reload();
+          await page.waitForSelector('.st [name=name]');
+          if ((await page.inputValue('[name=name]')) !== 'Grace & Peace Church' || !(await page.isChecked('[name=ann_on]')) || (await page.inputValue('[name=social_facebook]')) !== 'https://facebook.com/example') problems.push('General did not survive a reload');
+          const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+          if (size === 'phone' && wide > 2) problems.push(`Settings scrolls sideways by ${wide}px on a phone`);
+          if (size === 'phone') {
+            const small = await page.$$eval('.st input:not([type=checkbox]), .st textarea', (els) => els.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).length);
+            if (small) problems.push('Settings fields on the phone are under 16px, so iOS would zoom in');
+            const sw = await page.$$eval('.st .switch, .st-foot .btn', (els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.height < 44 && e.classList.contains('btn'); }).length);
+            if (sw) problems.push('a Settings button is under 44px tall on a phone');
+          }
+          // The logo comes from the photo chooser, then the preview page shows the bar (escaped), closes it with no script and brings it back.
+          if (size === 'desktop') {
+            await page.click('[data-pick=logo]');
+            await page.waitForSelector('dialog .im-pick-card');
+            await page.locator('dialog .im-pick-card').first().click();
+            await page.click('dialog button[type=submit]');
+            await page.waitForSelector('[data-clear=logo]');
+            await page.click('.st-foot button[type=submit]');
+            await page.waitForFunction(() => /Saved\./.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('choosing a logo did not save'));
+            const pv = await ctx.newPage();
+            await pv.bringToFront();
+            await pv.goto(`${base}/site-preview/`);
+            await pv.waitForSelector('.ann-bar');
+            if (!(await pv.locator('.ann-bar').textContent()).includes('<b>Services</b> move to 10 am this week')) problems.push('the preview’s announcement bar did not show the words as typed');
+            if (await pv.locator('.ann-bar b').count()) problems.push('the preview’s announcement bar made markup from the text');
+            if (!(await pv.title()).startsWith('Grace & Peace Church')) problems.push(`the preview title is “${await pv.title()}”`);
+            await pv.screenshot({ path: path.join(out, 'r7-preview-announcement-desktop-light.png') });
+            const closeLabel = pv.locator('.ann-close');
+            const box = await closeLabel.boundingBox();
+            if (!box || box.width < 44 || box.height < 44) problems.push('the announcement close control is smaller than 44px');
+            await pv.keyboard.press('Tab'); await pv.keyboard.press('Tab'); // the skip link, then the bar's close box (it comes before the page)
+            const focusOnClose = await pv.evaluate(() => document.activeElement?.id === 'ann-x');
+            if (!focusOnClose) problems.push('the keyboard did not reach the announcement’s close box');
+            await pv.keyboard.press('Space');
+            if (await pv.locator('.ann-bar').isVisible()) problems.push('Space on the close box did not hide the announcement bar');
+            await pv.reload();
+            if (!(await pv.locator('.ann-bar').isVisible())) problems.push('the announcement bar did not come back on the next visit');
+            await pv.close();
+          }
+          // SEO.
+          await page.goto(`${base}/#/website/settings/seo`);
+          await page.waitForSelector('.st [name=title_pattern]');
+          await page.fill('[name=title_pattern]', 'Welcome');
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForFunction(() => /include \{page\}/.test(document.body.textContent), null, { timeout: 3000 }).catch(() => problems.push('a title pattern without {page} was not refused'));
+          await page.fill('[name=title_pattern]', '{church} | {page}');
+          const ex = await page.locator('[data-example]').textContent();
+          if (!/Grace & Peace Church \| Plan your visit/.test(ex)) problems.push(`the title example says “${ex.trim()}”`);
+          await page.fill('[name=description]', 'A friendly church on the north side. Everyone is welcome, and there is a seat for you this Sunday.');
+          if (!/A good length|characters/.test(await page.locator('[data-desc-n]').textContent())) problems.push('the description counter is missing');
+          if (size === 'desktop') {
+            await page.click('[data-pick=share_image]');
+            await page.waitForSelector('dialog .im-pick-card');
+            await page.locator('dialog .im-pick-card').nth(1).click();
+            await page.click('dialog button[type=submit]');
+            await page.waitForSelector('.st-share img');
+          }
+          await page.check('[name=noindex]');
+          await shot(`r7-seo-${size}`);
+          await page.click('.st-foot button[type=submit]');
+          await page.waitForFunction(() => /Saved\./.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('SEO did not say Saved'));
+          const saved = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()));
+          if (saved.seo.title_pattern !== '{church} | {page}' || !saved.seo.noindex) problems.push('SEO values were not saved');
+          if (saved.general.name !== 'Grace & Peace Church') problems.push('saving SEO changed General');
+          if (size === 'phone' && (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) > 2) problems.push('SEO scrolls sideways on a phone');
+          // A photo used for the logo can't be deleted, and the Images screen says where.
+          if (size === 'desktop') {
+            await page.goto(`${base}/#/website/images`);
+            await page.waitForSelector('.im-card');
+            const usedLogo = await page.evaluate(async () => (await (await fetch('/api/site/images')).json()).items.some((i) => i.used_on.some((u) => u.title === 'the site logo')));
+            if (!usedLogo) problems.push('the library does not say the logo photo is used by the site logo');
+          }
+          // Put the site back the way it was for the checks after this one.
+          await page.evaluate(async () => { const s = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: s.rev, general: { announce: { on: false } }, seo: { noindex: false } }) }); });
+          results.push({ area: 'hub', page: '/website/settings (General and SEO)', who, size, ok: !problems.length, problems, screenshot: `r7-general-filled-${size}-light.png` });
         }
         // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
         if (who === 'groupsteam' && only !== 'app') {

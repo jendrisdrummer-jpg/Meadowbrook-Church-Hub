@@ -2176,6 +2176,37 @@ dialog.md-panel.im-drawer { width: min(460px, 100vw); }
   .im-actions .btn, .im-upbtn, .im-upbtn label { width: 100%; justify-content: center; }
   .im-range { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* ------------------------------------------------------------- Website: Settings (R7) */
+.st { display: grid; gap: 16px; max-width: 760px; }
+.st-tabs { justify-self: start; }
+.st-tabs a { display: inline-flex; align-items: center; min-height: 36px; padding: 5px 14px; border-radius: 7px; font-weight: 600; color: var(--text-2); text-decoration: none; }
+.st-tabs a.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(70, 45, 10, .08), 0 0 0 1px var(--line); }
+.st-sec { padding: 18px 20px; }
+.st-h { margin: 0; font-size: 1.0625rem; }
+.st-block { display: block; margin-top: 2px; font-weight: 400; }
+.st-lab { font-weight: 600; }
+.st-err { color: var(--bad); font-weight: 600; }
+.st-foot { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 30%); }
+.st-foot p { margin: 0; }
+.st-foot .btn { min-height: 44px; min-width: 96px; justify-content: center; }
+.st-ann-fields { display: grid; gap: 12px; }
+.st-ann-fields[hidden] { display: none; }
+.st-strip-wrap { display: grid; gap: 6px; }
+.st-strip { position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 8px 44px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-weight: 600; text-align: center; }
+.st-strip-link { text-decoration: underline; }
+.st-strip-empty { font-weight: 500; opacity: .9; }
+.st-strip-x { position: absolute; right: 10px; top: 50%; margin-top: -12px; display: inline-grid; place-items: center; width: 24px; height: 24px; }
+.st-ex { margin: 0; }
+.st-share-wrap { display: grid; gap: 6px; }
+.st-share { max-width: 420px; border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; background: var(--panel); }
+.st-share img, .st-share-none { display: grid; place-items: center; width: 100%; aspect-ratio: 1.91 / 1; object-fit: cover; background: var(--panel-2); color: var(--muted); text-align: center; font-size: .875rem; }
+.st-share-none { padding: 8px; }
+.st-share-t { display: grid; gap: 2px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.st-photo + .st-photo { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.st-check { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+@media (max-width: 699px), (pointer: coarse) { .st-tabs a { min-height: 44px; } }
+@media (max-width: 699px) { .st-sec { padding: 14px; } .st-share { max-width: none; } .st input:not([type=checkbox]), .st textarea { font-size: 1rem; } }
 /* The drawer's body is its only scroller; clipping (not hiding) stops the browser from scrolling the whole panel up when a field takes focus. */
 dialog.md-panel.im-drawer { overflow: clip; }
 

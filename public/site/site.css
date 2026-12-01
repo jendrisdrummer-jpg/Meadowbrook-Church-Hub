@@ -132,4 +132,15 @@ img { max-width: 100%; height: auto; }
 .gal-strip .gal-list li { flex: 0 0 min(78vw, 320px); scroll-snap-align: start; }
 .gal-strip .gal-list img { aspect-ratio: 4 / 3; }
 
+/* ---- announcement bar (R7). Dismissed with a visually hidden checkbox so it works with no script; it comes back on the next visit. */
+.ann { position: relative; }
+.ann-bar { position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px var(--gutter); background: var(--c-bg); color: var(--c-text); font: 600 0.95rem/1.4 var(--f-body); text-align: center; }
+.ann-bar p { margin: 0; }
+.ann-bar a { color: var(--c-link); text-underline-offset: 3px; }
+.ann-x { position: absolute; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; }
+.ann-dis .ann-bar { padding-inline: max(var(--gutter), 52px); } /* room for the × so the words never sit under it */
+.ann-close { position: absolute; top: 0; bottom: 0; right: 4px; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; border-radius: 8px; font-size: 1.25rem; line-height: 1; }
+.ann-x:checked ~ .ann-bar { display: none; }
+.ann-x:focus-visible ~ .ann-bar .ann-close { outline: 3px solid var(--c-accent); outline-offset: 2px; }
+
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }

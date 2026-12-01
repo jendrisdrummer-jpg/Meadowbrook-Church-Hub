@@ -46,6 +46,8 @@ import meRoutes from './routes/me.js';
 import studyRoutes from './routes/studies.js';
 import websiteRoutes from './routes/website.js';
 import siteImageRoutes, { siteFileRoutes } from './routes/site-images.js';
+import siteSettingsRoutes from './routes/site-settings.js';
+import { settingsPhotoUse } from './site/settings.js';
 import previewRoutes from './site/preview.js';
 import classRoutes from './routes/classes.js';
 import { sendReminders } from './notify.js';
@@ -140,7 +142,8 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(studyRoutes(db, { now }));
   api.use(meRoutes(db));
   api.use(websiteRoutes(db));
-  api.use(siteImageRoutes(db, { uploadDir }));
+  api.use(siteImageRoutes(db, { uploadDir, settingsUse: () => settingsPhotoUse(db) }));
+  api.use(siteSettingsRoutes(db));
   api.use(classRoutes(db, { now }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
