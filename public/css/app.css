@@ -2124,6 +2124,7 @@ dialog.md-panel.im-drawer { width: min(460px, 100vw); }
 .se-galrow .se-thumb { width: 48px; height: 48px; align-self: center; }
 .se-galb { grid-column: 1 / -1; display: flex; gap: 6px; }
 @media (max-width: 699px) {
+  .im input:not([type=checkbox]):not([type=range]):not([type=file]), .im-drawer input:not([type=checkbox]):not([type=range]):not([type=file]), .im-drawer textarea, .im-drawer select, .im-pick input[type=search] { font-size: 1rem; }
   .im-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .im-actions { width: 100%; }
   .im-actions .btn, .im-upbtn, .im-upbtn label { width: 100%; justify-content: center; }

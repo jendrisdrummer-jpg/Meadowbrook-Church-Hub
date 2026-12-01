@@ -14,6 +14,7 @@ import { publicDemoOn } from '../demo-profile.js';
 import { createLimiter } from '../ratelimit.js';
 import { inspectImage, ImageProblem, IMAGE_LIMITS, IMAGE_TYPES } from '../site/images.js';
 import { cleanText } from '../../public/js/site/registry.js';
+import { signFile, verifyFile } from '../site/file-token.js';
 
 export const MAX_PHOTOS = 500;
 export const CROPS = ['', 'square', '4-3', '16-9', '3-4'];
@@ -23,11 +24,11 @@ const FILE_RE = /^([a-z0-9]{8,40})-(800|1920)$/;
 const parse = (s, fallback) => { try { return JSON.parse(s); } catch { return fallback; } };
 
 // What the browser is told about a photo (never who uploaded it, never a file path).
-export const shapeAsset = (a, used = []) => ({
+export const shapeAsset = (a, used = [], token = '') => ({
   id: a.id, name: a.name, title: a.title || 'Photo', width: a.width, height: a.height, bytes: (a.bytes || 0) + (a.small_bytes || 0),
   small: Boolean(a.small_ext), description: a.alt || '', decorative: Boolean(a.decorative), focal: [a.focal_x, a.focal_y], crop: a.crop || '',
   rev: a.rev, created_at: a.created_at, needs_description: !a.decorative && !String(a.alt || '').trim(),
-  used_on: used,
+  used_on: used, token,
 });
 
 // Where each photo is used: the live pages' drafts (picture blocks, galleries, section backgrounds) and, from R7, the site
@@ -90,7 +91,7 @@ export default function siteImageRoutes(db, { uploadDir, settingsUse = () => ({}
   };
   const withUse = (rows) => {
     const { pages, site } = assetUsage(db, settingsUse());
-    return rows.map((a) => shapeAsset(a, [...(pages.get(a.name) || []), ...(site.get(a.name) || []).map((label) => ({ id: null, title: label }))]));
+    return rows.map((a) => shapeAsset(a, [...(pages.get(a.name) || []), ...(site.get(a.name) || []).map((label) => ({ id: null, title: label }))], signFile(db, a.name)));
   };
 
   // The library: newest first, with the counts the screen's filter chips and meter need.
@@ -223,16 +224,18 @@ export default function siteImageRoutes(db, { uploadDir, settingsUse = () => ({}
 }
 
 // "/uploads/site/<name>-800" and "-1920": the picture files, for the website team only (the public site gets its own
-// route when pages are published, R12). The stored extension comes from the database, never from the address, so the
+// route when pages are published, R12). A signed-in website editor may fetch any; a sandboxed page (the preview, the editor's
+// canvas) can't carry a cookie, so it uses the signed address an editor was handed (`?t=`, server/site/file-token.js), good for
+// one photo for a few hours. Anyone else is refused. The stored extension comes from the database, never from the address, so the
 // address can't name any other file; the type is sent as fixed, and the picture can't run anything.
 export function siteFileRoutes(db, { uploadDir }) {
   const r = Router();
   const dir = path.join(uploadDir || 'data/uploads', 'site');
   r.get('/:file', (req, res) => {
-    if (!req.user) return res.status(401).type('text/plain').send('Please sign in.');
-    if (!canEditSite(req.user)) return res.status(403).type('text/plain').send('This is for the website team.');
     const m = FILE_RE.exec(String(req.params.file));
-    const row = m && NAME.test(m[1]) ? db.prepare('SELECT * FROM site_assets WHERE name = ?').get(m[1]) : null;
+    if (!m || !NAME.test(m[1])) return res.status(404).type('text/plain').send('Not found.');
+    if (!(canEditSite(req.user) || verifyFile(db, m[1], req.query.t))) return res.status(req.user ? 403 : 401).type('text/plain').send(req.user ? 'This is for the website team.' : 'Please sign in.');
+    const row = db.prepare('SELECT * FROM site_assets WHERE name = ?').get(m[1]);
     if (!row) return res.status(404).type('text/plain').send('Not found.');
     // A photo with no small copy yet answers the small address with the big file.
     const small = m[2] === '800' && row.small_ext;
@@ -245,7 +248,9 @@ export function siteFileRoutes(db, { uploadDir }) {
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",
       // The address carries ?v=<version>, which changes when the file is replaced, so a version can be kept for good.
-      'Cache-Control': req.query.v ? 'private, max-age=31536000, immutable' : 'private, max-age=60',
+      'X-Robots-Tag': 'noindex, nofollow',
+      // A signed address changes every few hours; a plain one (a signed-in editor) is kept a minute unless it carries a version.
+      'Cache-Control': req.query.t ? 'private, max-age=3600' : req.query.v ? 'private, max-age=31536000, immutable' : 'private, max-age=60',
       'Content-Length': String(buf.length),
     });
     res.end(buf);

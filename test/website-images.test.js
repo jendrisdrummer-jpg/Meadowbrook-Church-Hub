@@ -15,6 +15,7 @@ import { startSession } from '../server/auth.js';
 import { inspectImage, ImageProblem, IMAGE_LIMITS } from '../server/site/images.js';
 import { MAX_PHOTOS } from '../server/routes/site-images.js';
 import { assetMap } from '../server/site/asset-map.js';
+import { signFile, verifyFile, TOKEN_SECONDS } from '../server/site/file-token.js';
 import { fixture, FIXTURES, SECRET } from './fixtures/site-images.js';
 import { renderPage } from '../public/js/site/render.js';
 import { cleanDoc, publishWarnings, LIMITS } from '../public/js/site/registry.js';
@@ -358,6 +359,37 @@ test('the files are served only to the website team, with a fixed type and safe 
   assert.equal(fallback.status, 200); assert.equal(fallback.headers.get('content-type'), 'image/png');
 });
 
+test('signed photo links: one photo, a few hours, no editor needed; anything else is refused', async () => {
+  reset();
+  const a = (await send('admin', 'size=1920&name=one.png', fixture('pngPlain'))).data;
+  const b = (await send('admin', 'size=1920&name=two.png', fixture('pngPlain'))).data;
+  assert.match(a.token, /^\d{9,12}-[0-9a-f]{32}$/);
+  assert.ok(verifyFile(db, a.name, a.token));
+  assert.ok(!verifyFile(db, b.name, a.token), 'a link for one photo never opens another');
+  const now = Date.now();
+  const old = signFile(db, a.name, now - (TOKEN_SECONDS + 5) * 1000);
+  assert.ok(!verifyFile(db, a.name, old), 'expired');
+  assert.ok(verifyFile(db, a.name, signFile(db, a.name, now), now));
+  assert.ok(!verifyFile(db, a.name, signFile(db, a.name, now), now + (TOKEN_SECONDS + 5) * 1000));
+  const [exp, sig] = a.token.split('-');
+  for (const bad of [`${Number(exp) + 100000}-${sig}`, `${exp}-${sig.replace(/.$/, sig.endsWith('0') ? '1' : '0')}`, `${exp}`, '', 'x', `${exp}-${sig}00`, null, undefined, 5, ['a']]) assert.ok(!verifyFile(db, a.name, bad), String(bad));
+  // The file route with no cookie at all: the signed address works, nothing else does.
+  assert.equal((await file(null, `/uploads/site/${a.name}-1920?v=1&t=${a.token}`)).status, 200);
+  assert.equal((await file(null, `/uploads/site/${a.name}-800?t=${a.token}`)).status, 200, 'the small address falls back to the big file');
+  for (const p of [`/uploads/site/${a.name}-1920`, `/uploads/site/${a.name}-1920?t=${old}`, `/uploads/site/${b.name}-1920?t=${a.token}`, `/uploads/site/${a.name}-1920?t=${exp}-${'0'.repeat(32)}`]) assert.equal((await file(null, p)).status, 401, p);
+  assert.equal((await file('vol', `/uploads/site/${b.name}-1920?t=${a.token}`)).status, 403, 'signed in without the switch and a link for another photo');
+  assert.equal((await file('vol', `/uploads/site/${a.name}-1920?t=${a.token}`)).status, 200, 'the link itself is enough');
+  const stolen = await file(null, `/uploads/site/${a.name}-1920?t=${a.token}`);
+  assert.match(stolen.headers.get('cache-control'), /private/); assert.equal(stolen.headers.get('x-robots-tag'), 'noindex, nofollow');
+  // Only an editor is handed links: the list needs the switch, and the preview needs it too.
+  assert.equal((await api('vol', 'GET', '/site/images')).status, 403);
+  assert.equal((await fetch(`${base}/site-preview/`)).status, 401);
+  // The key lives in the church's settings, is made once and is not offered by the settings route.
+  assert.match(JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'site_file_key'").get().value), /^[0-9a-f]{64}$/);
+  const s = (await api('admin', 'GET', '/settings')).data;
+  assert.ok(!JSON.stringify(s).includes('site_file_key'));
+});
+
 test('describe a photo: description, decoration only, focus point, crop and name are checked, and the change is audited', async () => {
   reset();
   const a = (await send('admin', 'size=1920&name=hall.png', fixture('pngPlain'))).data;
@@ -475,7 +507,7 @@ test('a page can only name photos that exist, galleries keep 24 at most, and the
   const res = await fetch(`${base}/site-preview/lobby`, { headers: { cookie: cookies.admin } });
   const text = await res.text();
   assert.equal(res.status, 200);
-  assert.ok(text.includes(`/uploads/site/${a.name}-800?v=1 800w`) && text.includes(`${a.name}-1920?v=1 1200w`), 'the small and big copy, with their widths');
+  assert.ok(text.includes(`/uploads/site/${a.name}-800?v=1&amp;t=`) && text.includes(` 800w`) && text.includes(`${a.name}-1920?v=1&amp;t=`) && text.includes(` 1200w`), 'the small and big copy, signed, with their widths');
   assert.ok(text.includes('alt="The lobby"'), 'the photo’s own description is used when the block has none');
   assert.match(text, /fx-30 fy-70/);
   assert.match(text, /shape-4-3/, 'the photo’s crop shapes an “as it is” picture');
@@ -516,8 +548,8 @@ test('renderer: nothing is ever put in the page from a hostile name, focal point
     assert.ok(!/<script|<b>|onerror|\.\.\//.test(out), JSON.stringify(name));
     assert.ok(!out.includes('<img'), 'a bad name draws no picture');
   }
-  const wild = renderPage(page({ blocks: [IMGB()] }), {}, { assets: A('abc123', { focal: ['50%;background:url(x)', { a: 1 }], crop: '"><x', rev: '1"><x', width: '9" onerror="x', height: 5, description: '"><i>x' }) }).html;
-  assert.ok(!/onerror|<i>|<x|url\(/.test(wild), wild);
+  const wild = renderPage(page({ blocks: [IMGB()] }), {}, { assets: A('abc123', { focal: ['50%;background:url(x)', { a: 1 }], crop: '"><x', rev: '1"><x', token: '1"><x&t=2', width: '9" onerror="x', height: 5, description: '"><i>x' }) }).html;
+  assert.ok(!/onerror|<i>|<x|url\(|t=2/.test(wild), wild);
   assert.match(wild, /fx-50 fy-50/);
   // Focus classes snap to steps of 5 and clamp.
   const f = (x, y) => renderPage(page({ blocks: [IMGB()] }), {}, { assets: A('abc123', { focal: [x, y] }) }).html.match(/fx-(\d+) fy-(\d+)/).slice(1).join(',');
@@ -602,7 +634,8 @@ test('assetMap: only the names a page uses, only what the renderer needs', () =>
   db.exec("INSERT INTO site_assets (name, width, height, bytes, ext, small_ext, title, alt, focal_x, focal_y, crop, rev, uploaded_by) VALUES ('usedone', 100, 50, 9, 'png', 'png', 'T', 'Words', 10, 20, '4-3', 2, 1), ('other', 1, 1, 1, 'png', '', 'T', '', 50, 50, '', 1, 1)");
   const m = assetMap(db, [{ sections: [{ bg: { asset: 'usedone' }, blocks: [{ type: 'image', props: { asset: 'ghost' } }] }] }]);
   assert.deepEqual(Object.keys(m), ['usedone']);
-  assert.deepEqual(m.usedone, { width: 100, height: 50, small: true, description: 'Words', decorative: false, focal: [10, 20], crop: '4-3', rev: 2 });
+  assert.match(m.usedone.token, /^\d{9,12}-[0-9a-f]{32}$/);
+  assert.deepEqual({ ...m.usedone, token: 'x' }, { width: 100, height: 50, small: true, description: 'Words', decorative: false, focal: [10, 20], crop: '4-3', rev: 2, token: 'x' });
   assert.deepEqual(assetMap(db, [null, {}, { sections: 'x' }]), {});
 });
 
@@ -641,5 +674,5 @@ test('photo helpers: addresses with the version, sizes in words, the three state
   assert.equal(whereUsed([]), '');
   assert.equal(meterWords(212), '212 of 500 photos');
   assert.match(sizeNote({ width: 800, height: 600 }), /small/); assert.equal(sizeNote({ width: 1920, height: 1280 }), '');
-  assert.deepEqual(rendererAssets([{ name: 'n', width: 1, height: 2, small: true, description: 'd', decorative: false, focal: [1, 2], crop: '', rev: 1, used_on: [{ id: 1 }], title: 'secret' }]), { n: { width: 1, height: 2, small: true, description: 'd', decorative: false, focal: [1, 2], crop: '', rev: 1 } });
+  assert.deepEqual(rendererAssets([{ name: 'n', width: 1, height: 2, small: true, description: 'd', decorative: false, focal: [1, 2], crop: '', rev: 1, token: 'tok', used_on: [{ id: 1 }], title: 'secret' }]), { n: { width: 1, height: 2, small: true, description: 'd', decorative: false, focal: [1, 2], crop: '', rev: 1, token: 'tok' } });
 });
