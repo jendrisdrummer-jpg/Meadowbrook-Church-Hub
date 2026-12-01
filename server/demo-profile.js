@@ -61,7 +61,7 @@ const BLOCKED = [
   [/^POST$/, /^\/stripe\/webhook$/i],
   [/^POST$/, /^\/api\/giving\/(checkout|payment-method)$/i],
   // Files: photos, chat files, song files, app pictures, icons, media uploads.
-  [/^(POST|PUT)$/, /^\/api\/(chats\/[^/]+\/files|songs\/[^/]+\/files|app\/images|people\/[^/]+\/photo|app-icon\/[^/]+|media\/uploads|media\/[^/]+\/upload(\/done)?)$/i],
+  [/^(POST|PUT)$/, /^\/api\/(chats\/[^/]+\/files|songs\/[^/]+\/files|app\/images|site\/images|people\/[^/]+\/photo|app-icon\/[^/]+|media\/uploads|media\/[^/]+\/upload(\/done)?)$/i],
   // YouTube, Mux, podcast hosting and Drive backups.
   [/^(POST|PUT|PATCH|DELETE)$/, /^\/api\/media\/(setup|sync|mux|live|playlist-extras)(\/|$)/i],
   [/^POST$/, /^\/api\/media$/i], // "add a video" looks the link up on YouTube

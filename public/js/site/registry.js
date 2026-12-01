@@ -6,7 +6,7 @@
 import { ICON_NAMES, ICON_CHOICES } from './icons.js';
 
 export const LIMITS = {
-  sections: 40, blocksPerSection: 30, blocksPerPage: 300, docBytes: 300 * 1024, pages: 60,
+  sections: 40, blocksPerSection: 30, blocksPerPage: 300, docBytes: 300 * 1024, pages: 60, galleryPhotos: 24, galleryMin: 3,
   title: 120, slug: 80, columnsMax: 4, richNodes: 60, richItems: 40, richRuns: 40, runText: 2000, richText: 20000,
 };
 
@@ -17,8 +17,8 @@ export const WIDTHS = ['narrow', 'normal', 'wide', 'full'];
 export const SCHEMES = { light: 'Light', alt: 'Soft grey', dark: 'Dark', brand: 'Brand colour', accent: 'Warm' };
 // Section layouts. W6 adds the full set from design.md; W2 has the three the starter pages need.
 export const SECTION_VARIANTS = {
-  stack: { label: 'Stacked', hint: 'Blocks one under another, left aligned.', bg: false },
-  centered: { label: 'Centred', hint: 'Everything centred. Good for a short invitation.', bg: false },
+  stack: { label: 'Stacked', hint: 'Blocks one under another, left aligned.', bg: true },
+  centered: { label: 'Centred', hint: 'Everything centred. Good for a short invitation.', bg: true },
   hero: { label: 'Big welcome', hint: 'Large type and plenty of space, for the top of a page.', bg: true },
 };
 export const OVERLAY_TONES = ['scheme', 'black', 'white'];
@@ -32,6 +32,7 @@ const BOOL = { k: 'bool' };
 const RICH = { k: 'rich' };
 const LINK = { k: 'link' };
 const ASSET = { k: 'asset' };
+const PHOTOS = { k: 'photos' };
 
 const ALIGN = en('left', 'center');
 export const BLOCKS = {
@@ -52,6 +53,12 @@ export const BLOCKS = {
     props: { asset: ASSET, alt: text(200), decorative: BOOL, caption: text(160), link: LINK },
     styles: { shape: en('auto', 'square', '4-3', '16-9', '3-4', 'circle'), align: ALIGN },
     defaults: { props: { asset: '', alt: '', decorative: false, caption: '', link: '' }, style: {} },
+  },
+  gallery: {
+    label: 'Gallery', hint: 'Three to twenty-four photos in a grid, a mosaic or a strip. Tap a photo to see it larger.', group: 'basic',
+    props: { photos: PHOTOS },
+    styles: { layout: en('grid', 'mosaic', 'strip') },
+    defaults: { props: { photos: [] }, style: { layout: 'grid' } },
   },
   button: {
     label: 'Button', hint: 'A link that looks like a button.', group: 'basic',
@@ -221,6 +228,17 @@ export function cleanDoc(input, ctx = {}) {
       else if (kind.k === 'rich') props[name] = cleanRich(v, note);
       else if (kind.k === 'link') { props[name] = cleanLink(v); if (v && !props[name]) note('A link that isn’t allowed was removed.'); }
       else if (kind.k === 'asset') { const a = typeof v === 'string' ? v : ''; props[name] = knownAsset(a) ? a : ''; if (a && !props[name]) note('A picture that no longer exists was removed.'); }
+      else if (kind.k === 'photos') {
+        // Up to 24 photos, each a known picture and a short description (kept as typed; blank falls back to the photo's own).
+        const list = [];
+        for (const it of Array.isArray(v) ? v : []) {
+          if (!it || typeof it !== 'object' || typeof it.asset !== 'string') continue;
+          if (!knownAsset(it.asset)) { note('A picture that no longer exists was removed.'); continue; }
+          if (list.length >= LIMITS.galleryPhotos) { note(`A gallery can hold ${LIMITS.galleryPhotos} photos, so the rest were left out.`); break; }
+          list.push({ asset: it.asset, alt: cleanText(it.alt, 200) });
+        }
+        props[name] = list;
+      }
       else if (kind.k === 'enum') props[name] = kind.values.includes(v) ? v : def.defaults.props[name];
       else if (kind.k === 'bool') props[name] = v === true;
       else if (kind.k === 'cols') {
@@ -272,19 +290,31 @@ export function cleanDoc(input, ctx = {}) {
 
 // Things to fix before a page goes public, in plain words (W8 shows them at Publish). Not errors the
 // server refuses on save: an unfinished draft is fine.
-export function publishWarnings(doc) {
+// `assets` (optional, name -> { description, decorative }) lets a photo's own description count: a picture block is fine when
+// its photo has one.
+export function publishWarnings(doc, assets = {}) {
   const out = [];
+  const known = (name) => (has(assets, name) ? assets[name] : null);
   const walk = (blocks, where) => {
     for (const b of blocks) {
       if (b.type === 'columns') b.props.cols.forEach((c) => walk(c, where));
-      if (b.type === 'image' && b.props.asset && !b.props.decorative && !b.props.alt) out.push(`${where}: a picture needs a short description (or mark it as decoration).`);
+      if (b.type === 'image' && b.props.asset && !b.props.decorative && !b.props.alt && !(known(b.props.asset)?.decorative || known(b.props.asset)?.description)) out.push(`${where}: a picture needs a short description (or mark it as decoration).`);
+      if (b.type === 'gallery') {
+        const photos = b.props.photos || [];
+        if (photos.some((p) => !p.alt && !known(p.asset)?.description)) out.push(`${where}: every photo in a gallery needs a short description.`);
+        if (photos.length && photos.length < LIMITS.galleryMin) out.push(`${where}: a gallery looks best with ${LIMITS.galleryMin} or more photos.`);
+      }
       if (b.type === 'button' && !b.props.link) out.push(`${where}: the “${b.props.label || 'Button'}” button has nowhere to go yet.`);
       if (b.type === 'button' && !b.props.label) out.push(`${where}: a button has no words on it.`);
       const words = b.type === 'heading' ? `${b.props.text} ${b.props.eyebrow}` : b.type === 'text' ? richPlain(b.props.body) : b.type === 'button' ? b.props.label : '';
       if (/\[[^\]]{2,}\]/.test(words)) out.push(`${where}: some words are still in [square brackets], waiting for you to replace them.`);
     }
   };
-  (doc?.sections || []).forEach((s, i) => walk(s.blocks, `Section ${i + 1}`));
+  (doc?.sections || []).forEach((s, i) => {
+    walk(s.blocks, `Section ${i + 1}`);
+    // Words over a photo are read through a cover; a very light one can leave them hard to read.
+    if (s.bg?.asset && (s.bg.overlay?.opacity ?? 40) < 25) out.push(`Section ${i + 1}: the cover over the background photo is very light, so the words on it may be hard to read.`);
+  });
   return [...new Set(out)];
 }
 
@@ -449,10 +479,14 @@ export const FIELDS = {
     align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
   },
   image: {
-    asset: { label: 'Picture' }, alt: { label: 'Describe the picture', hint: 'For people who can’t see it, for example “Families talking in the lobby after the service”.' },
+    asset: { label: 'Picture' }, alt: { label: 'Describe the picture', hint: 'For people who can’t see it, for example “Families talking in the lobby after the service”. Leave it empty to use the photo’s own description.' },
     decorative: { label: 'This picture is only decoration' }, caption: { label: 'Caption (optional)' }, link: { label: 'Where it goes (optional)' },
     shape: { label: 'Shape', values: { auto: 'As it is', square: 'Square', '4-3': 'Landscape (4:3)', '16-9': 'Wide (16:9)', '3-4': 'Portrait (3:4)', circle: 'Circle' } },
     align: { label: 'Alignment', values: { left: 'Left', center: 'Centre' } },
+  },
+  gallery: {
+    photos: { label: 'Photos' },
+    layout: { label: 'Layout', values: { grid: 'Grid', mosaic: 'Mosaic', strip: 'Strip (scrolls sideways)' } },
   },
   button: {
     label: { label: 'Words on the button' }, link: { label: 'Where it goes', hint: 'A page on this site (like /kids), a web address starting with https://, mailto:, tel:, or #a-section.' },

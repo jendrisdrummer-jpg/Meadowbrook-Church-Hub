@@ -7,6 +7,7 @@ import { getSetting } from '../db.js';
 import { html, raw } from '../../public/js/escape.js';
 import { renderPage } from '../../public/js/site/render.js';
 import { isSlug } from '../../public/js/site/registry.js';
+import { assetMap } from './asset-map.js';
 
 // Stylesheet only from this site, pictures from this site, nothing else; and only the Hub may frame it.
 const BASE = "style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
@@ -56,7 +57,7 @@ export default function previewRoutes(db) {
     try { doc = JSON.parse(row.draft); } catch { doc = { v: 1, sections: [] }; }
     // ?edit=1 is the editor's canvas: the same page with handles, drawn again by the editor as it changes.
     const edit = req.query.edit === '1';
-    const { html: body } = renderPage(doc, { name: church }, {}, { base: '/site-preview', edit });
+    const { html: body } = renderPage(doc, { name: church }, { assets: assetMap(db, doc) }, { base: '/site-preview', edit });
     send(res, 200, document(`${row.title} · ${church}`, body, `Draft of “${row.title}”`, edit, !edit && req.query.embed === '1'), edit);
   });
   return r;

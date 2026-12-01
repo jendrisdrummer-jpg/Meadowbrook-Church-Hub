@@ -1336,6 +1336,20 @@ const MIGRATIONS = [
   -- The day counting began, so an empty page can say "views are counted from ...".
   INSERT OR IGNORE INTO settings (key, value) VALUES ('media_views_since', json_quote(date('now')));
   `,
+  // 52: website photos (R6). site_assets (48) gets what a photo needs: the file type of each stored size (only resized copies are
+  // kept, never the original), whether the small copy exists, a shown name, "decoration only", the focal point and default crop,
+  // and a version number that changes when the file is replaced (so browsers fetch the new one). `alt` is the photo's description.
+  `
+  ALTER TABLE site_assets ADD COLUMN ext TEXT NOT NULL DEFAULT 'webp';
+  ALTER TABLE site_assets ADD COLUMN small_ext TEXT NOT NULL DEFAULT '';
+  ALTER TABLE site_assets ADD COLUMN small_bytes INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE site_assets ADD COLUMN title TEXT NOT NULL DEFAULT '';
+  ALTER TABLE site_assets ADD COLUMN decorative INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE site_assets ADD COLUMN focal_x INTEGER NOT NULL DEFAULT 50;
+  ALTER TABLE site_assets ADD COLUMN focal_y INTEGER NOT NULL DEFAULT 50;
+  ALTER TABLE site_assets ADD COLUMN crop TEXT NOT NULL DEFAULT '';
+  ALTER TABLE site_assets ADD COLUMN rev INTEGER NOT NULL DEFAULT 1;
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

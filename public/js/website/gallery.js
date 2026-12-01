@@ -16,7 +16,7 @@ export function thumbDoc(id, church = '') {
   const t = has(SECTION_TEMPLATES, id) ? SECTION_TEMPLATES[id] : null;
   if (!t) return '';
   const doc = addSection({ v: 1, sections: [] }, 0, id, { sample: true, church }).doc;
-  const body = renderPage(doc, {}, {}, {}).html;
+  const body = renderPage(doc, {}, {}, { sketch: true }).html;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${FRAME_W}"><link rel="stylesheet" href="/site/site.css"><style>html{overflow:hidden}body{background:#fff}main{min-height:100vh;display:flex;flex-direction:column}main>.sec{flex:1;display:flex;flex-direction:column;justify-content:center}.sec-in:empty::after{content:'An empty section. Blocks go here.';display:block;padding:28px;text-align:center;color:#4a5565;border:2px dashed #6b7686;border-radius:12px}</style></head><body><main>${body}</main></body></html>`;
 }
 
