@@ -153,6 +153,7 @@ leaders, staff and admins in. Leader access can also come **automatically** from
 | Choose a group’s type when creating or editing it | Only with the **small groups team** flag | | ✓ | ✓ |
 | See people, teams, attendance; run check-in; add families; connect cards | | ✓ | ✓ | ✓ |
 | Start chat groups; schedule their teams; edit orders of service and songs | | ✓ | ✓ | ✓ |
+| Add or remove people in a chat group, or make someone a group admin (also needs to be in the group and run it; campus-limited accounts only add people at their campuses) | | ✓ | ✓ | ✓ |
 | Edit people, households, services, rooms, templates; schedule any team | | | ✓ | ✓ |
 | Events, Forms, Media, check-in stations | | | ✓ | ✓ |
 | See Media stats (views, most watched) and each video’s view count: the same as the Media area, church-wide. Counting a view is public (anonymous, no person stored) | | | ✓ | ✓ |
@@ -388,6 +389,16 @@ Until then, review the authorised list in Settings → Sign-in & accounts (accou
   (they often hold prayer and pastoral content); staff manage the roster from the group page. A live
   chat stream re-checks access on each message, so a removed member or an archived group stops
   receiving at once.
+- **Group chats (made by leaders and staff): who is in them is a leader decision.** Adding or
+  removing people and making someone a group admin need role leader or above *and* being an admin
+  of the group; a volunteer, even a group admin (for example a leader later moved down a role), gets
+  403 and the chat page hides the controls with “Ask a leader to change who’s in this chat.”
+  Anyone can still leave a group and post. Renaming or deleting a group is unchanged (group admins).
+  Team and small-group chats keep following their rosters. Adds go through the same campus filter
+  as creating a group (people outside the account’s campuses are skipped). Audited as
+  `chat.member.add` `{chat, people}`, `chat.member.remove` `{chat, person, self}` and
+  `chat.member.admin` `{chat, person, admin}`: ids only, no names. There is no age rule for minors
+  yet (open owner decision).
 - **Small groups** (`routes/groups.js`) are their own model and **never grant leader access**: no
   `role_auto`, no change to `users.role`, nothing in scheduling. Who can do what:
 
