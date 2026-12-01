@@ -1101,9 +1101,9 @@ async function main() {
             await page.waitForSelector('dialog.im-drawer[open]');
             await page.screenshot({ path: path.join(out, 'r6-photo-drawer-desktop-light.png') });
             await page.click('dialog.im-drawer button[type=submit]');
-            if (!/describe the photo/i.test(await page.locator('.im-err').textContent())) problems.push('saving with no description did not ask for one');
+            if (!/describe the photo/i.test(await page.locator('.im-ferr').textContent())) problems.push('saving with no description did not ask for one');
             await page.fill('textarea[name=description]', 'Colourful light shapes over a dark stage');
-            if (!/40 of 200/.test(await page.locator('[data-counter]').textContent())) problems.push('the description counter is wrong');
+            if (!/40 of 200 characters/.test(await page.locator('[data-counter]').textContent())) problems.push('the description counter is wrong');
             const box = await page.locator('[data-crop]').boundingBox();
             await page.mouse.click(box.x + box.width * 0.26, box.y + box.height * 0.74);
             const fx = Number(await page.inputValue('input[name=fx]')); const fy = Number(await page.inputValue('input[name=fy]'));
@@ -1225,7 +1225,7 @@ async function main() {
             await page.waitForSelector('.im-card');
             await page.locator('.im-card').nth(0).click();
             await page.waitForSelector('dialog.im-drawer[open]');
-            if (!(await page.locator('[data-delete]').isDisabled())) problems.push('Delete is available for a photo that is in use');
+            if ((await page.locator('[data-delete]').getAttribute('aria-disabled')) !== 'true' || !/Used on/.test(await page.locator('[data-delnote]').textContent())) problems.push('Delete is available for a photo that is in use, or does not say where it is used');
             if (!(await page.locator('.im-uses a').count())) problems.push('the drawer does not say where the photo is used');
             await page.screenshot({ path: path.join(out, 'r6-photo-drawer-used-desktop-light.png') });
             await page.keyboard.press('Escape');
