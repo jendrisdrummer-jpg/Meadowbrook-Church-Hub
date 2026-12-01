@@ -104,7 +104,7 @@ export default function checkinRoutes(db) {
       households: shown,
       label_size: getSetting(db, 'label_size', 'brother-62x29'),
       print_parent_tag: getSetting(db, 'checkin_print_parent_tag', true),
-      church_name: getSetting(db, 'church_name', 'Meadowbrook Church'),
+      church_name: getSetting(db, 'church_name', 'Church'),
     });
   });
 

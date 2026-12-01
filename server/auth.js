@@ -392,7 +392,7 @@ export function authRoutes(app, db) {
       dev: devLogin && !demo,
       // Public demo only (the key is absent otherwise): the one-click accounts the sign-in page offers.
       ...(demo ? { demo: Object.entries(DEMO_ACCOUNTS).map(([key, a]) => ({ key, label: a.label, note: a.note })) } : {}),
-      churchName: getSetting(db, 'church_name', 'Meadowbrook Church'),
+      churchName: getSetting(db, 'church_name', 'Church'),
       brandColor: getSetting(db, 'brand_color', '#135fd1'),
     });
   });

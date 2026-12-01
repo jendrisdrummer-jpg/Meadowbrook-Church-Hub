@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (51 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (52 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -140,6 +140,7 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 |---|---|
 | `media` | The library: YouTube or Mux source, the app's own title/picture/trim/tags, upload state, trimmed copy (`clip_*`), podcast audio (`audio_*`), `status` published / hidden / skipped (left out by a rule) / **review** (“Needs a look”: `skip_reason` holds why). `status` is free text, so adding `review` needed no migration. The playlist, skip words and minimum length are keys inside the `media` settings value (`playlist_id`, `playlist_input`, `playlist_title`, `skip_words`, `min_minutes`). |
 | `media_views` | **Media stats** (migration 51): anonymous daily play counts. Primary key `(media_id, day, source, live)`, plus `count`. `media_id` is the library video (0 for a live stream that isn’t a library video), `day` the church’s own date, `source` `app` or `website` (CHECK), `live` 0 or 1. Counted by an upsert; **no person, address, device or time of day is stored**. Index `media_views_day`. Migration 51 also writes the setting `media_views_since` (the day counting began, shown on an empty Media stats page). Numbering: 51 because Bible study sessions (#194) took 50; the held Mux archive PR (#163) must renumber after this. The number is written once, in the migration’s comment, and in the undo lists in `test/app-choices-migration.test.js` and `test/courses.test.js`. |
+| `settings` `church_name` | **Migration 52:** the church name has no default in code any more (the neutral fallback is “Church”). A server already in use (it has accounts) that never saved a name has it stored once as “Meadowbrook Church”, so what people see doesn't change; a new install starts with no name and the church sets its own in Settings → Church. Numbered 52 after media stats (51): the held Mux archive PR (#163) must renumber after this too. |
 
 ### Operations
 | Table | Purpose |

@@ -76,6 +76,7 @@ export default function songFileRoutes(db, { uploadDir }) {
     const f = db.prepare('SELECT * FROM song_files WHERE id = ?').get(int(req.params.id));
     if (!f) throw notFound('File');
     db.prepare('DELETE FROM song_files WHERE id = ?').run(f.id);
+    audit(db, req, 'song.file_delete', { id: f.id, song: f.song_id });
     fs.rm(path.join(dir, f.file), { force: true }, () => {});
     res.json({ ok: true });
   });

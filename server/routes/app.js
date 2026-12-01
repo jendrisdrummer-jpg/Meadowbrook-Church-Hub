@@ -305,6 +305,7 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
   r.delete('/connect-cards/:id', requireRole('staff'), (req, res) => {
     const c = card(req, req.params.id);
     db.prepare('DELETE FROM connect_cards WHERE id = ?').run(c.id);
+    audit(db, req, 'connect_card.delete', { id: c.id }); // the id only: a card holds a guest's name and contact details
     res.json({ ok: true });
   });
 
