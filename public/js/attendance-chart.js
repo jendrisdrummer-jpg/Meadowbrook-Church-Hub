@@ -1,6 +1,6 @@
 // Small hand-drawn charts and helpers for attendance numbers (no chart library): the weekly bars with last
 // year's same weeks as a faint line, a tiny sparkline for Home, % change, and the CSV download.
-import { html } from './lib.js';
+import { html, fmtDate } from './lib.js';
 
 export const pctChange = (now, before) => (now != null && before ? Math.round(((now - before) / before) * 100) : null);
 
@@ -25,7 +25,7 @@ export function trendChart(weeks, label) {
   return html`<div class="att-chart" role="group" aria-label="${label}">
     <div class="att-plot">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines.map((pts) => html`<polyline points="${pts}"></polyline>`)}</svg>
-      ${weeks.map((w, i) => html`<button type="button" class="att-col" data-i="${i}" aria-label="Week of ${w.week}: ${w.total ?? 'no number'}${w.prev_total != null ? `, last year ${w.prev_total}` : ''}">
+      ${weeks.map((w, i) => html`<button type="button" class="att-col" data-i="${i}" aria-label="Week of ${fmtDate(w.week, { month: 'short', day: 'numeric' })}: ${w.total ?? 'no number'}${w.prev_total != null ? `, last year ${w.prev_total}` : ''}">
         ${w.total != null ? html`<i class="att-bar" style="height:${(w.total / max) * 100}%"></i>` : ''}
         ${w.prev_total != null ? html`<b class="att-dot" style="bottom:${100 - y(w.prev_total)}%"></b>` : ''}</button>`)}
     </div>

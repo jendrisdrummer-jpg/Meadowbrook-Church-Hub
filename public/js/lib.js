@@ -208,11 +208,17 @@ if (typeof document !== 'undefined') {
 }
 export function toast(msg, kind = '') {
   const box = toastBox();
-  const t = document.createElement('div');
-  t.className = `toast ${kind}`;
-  t.textContent = msg;
-  box.append(t);
-  setTimeout(() => t.remove(), kind === 'bad' ? 10000 : 3000);
+  // The same message already on screen (several requests refused at once, a button tapped twice) shows once; its timer starts over.
+  const same = [...box.children].find((n) => n.textContent === msg && n.dataset.kind === kind);
+  const t = same || document.createElement('div');
+  if (!same) {
+    t.className = `toast ${kind}`;
+    t.dataset.kind = kind;
+    t.textContent = msg;
+    box.append(t);
+  }
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.remove(), kind === 'bad' ? 10000 : 3000);
 }
 export const fail = (e) => toast(e.message || String(e), 'bad');
 
@@ -268,6 +274,14 @@ export function trapTab(d) {
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
 }
+
+// A page change (a link, the bottom bar, the back button, a typed address) closes every open dialog, so a dialog can never sit
+// on top of a page it wasn't opened from. The browser hands focus back to the button that opened it when that button is
+// still there; otherwise the router moves focus to the new page's title (see `focusTitleNext` in app.js and member/main.js).
+export function closeOpenDialogs() {
+  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+}
+if (typeof window !== 'undefined') window.addEventListener('hashchange', closeOpenDialogs);
 
 // Opens a dialog. `body` is html``; `onSubmit(form, dialog)` may return false to keep it open.
 export function dialog({ title, body, submit = 'Save', cancel = 'Cancel', danger = false, onSubmit, wide = false, onOpen }) {
