@@ -16,8 +16,9 @@ export default async function website(el, a, b) {
     return (await import('../website/overview.js')).default(body);
   }
   if (path === '/website/pages') return (await import('../website/pages.js')).default(body);
+  if (path === '/website/settings/general' || path === '/website/settings/seo') { setTitle(`Website: Settings: ${path.endsWith('seo') ? 'SEO' : 'General'}`); return (await import('../website/site-settings.js')).default(body, path.endsWith('seo') ? 'seo' : 'general'); }
   if (path === '/website/images') { setTitle('Website: Images'); return (await import('../website/images.js')).default(body); }
-  const titles = { '/website/theme': 'Theme', '/website/settings/general': 'Settings: General', '/website/settings/seo': 'Settings: SEO' };
+  const titles = { '/website/theme': 'Theme' };
   if (!titles[path]) { setTitle('Website'); return mount(body, html`<div class="empty">That part of the website doesn’t exist.</div>`); }
   setTitle(`Website: ${titles[path]}`);
   comingSoon(body, path);

@@ -4,6 +4,7 @@
 // validator in registry.js are expected, but links and enums are checked again here (belt and braces).
 import { html, raw, esc } from '../escape.js';
 import { iconSvg } from './icons.js';
+import { announcement } from './site-settings.js';
 import { SCHEMES, SECTION_VARIANTS, SPACES, WIDTHS, COLUMN_RATIOS, BLOCKS, sectionName, cleanLink, isExternal } from './registry.js';
 
 const pick = (v, list, fallback) => (list.includes(v) ? v : fallback);
@@ -14,6 +15,17 @@ const CROPS = ['square', '4-3', '16-9', '3-4'];
 const SPOT = { auto: '3:2', square: '1:1', '4-3': '4:3', '16-9': '16:9', '3-4': '3:4', circle: '1:1' };
 // How wide a stored copy is: the big one is the photo itself; the small one is the same picture with its longest side at 800.
 const smallWidth = (a) => (Math.max(a.width, a.height) <= 800 ? a.width : a.width >= a.height ? 800 : Math.max(1, Math.round((800 * a.width) / a.height)));
+
+// The announcement bar (R7): site chrome above the page, not part of a page's document. Every word is escaped; the link goes through
+// the same check as every link; closing it is a hidden checkbox, so it works with no script (it returns on the next visit).
+export function renderAnnouncement(general, opts = {}) {
+  const a = announcement(general);
+  if (!a) return '';
+  const base = typeof opts.base === 'string' && /^\/[a-z0-9-]*$/.test(opts.base) ? opts.base : '';
+  const link = a.link ? (a.link.startsWith('/') ? base + a.link : a.link) : '';
+  const ext = link && isExternal(link);
+  return html`<div class="ann scheme-brand" role="region" aria-label="Announcement">${a.dismissible ? html`<input type="checkbox" class="ann-x" id="ann-x" aria-label="Close this announcement">` : ''}<div class="ann-bar"><p>${a.text}${link ? html` <a href="${link}"${ext ? raw(' target="_blank" rel="noopener"') : ''}>Learn more${ext ? html`<span class="sr-only"> (opens in a new tab)</span>` : ''}</a>` : ''}</p>${a.dismissible ? html`<label class="ann-close" for="ann-x" aria-hidden="true">×</label>` : ''}</div></div>`.toString();
+}
 
 // opts: { edit: true } adds data-sid / data-bid / data-field for the editor and nothing else, and draws a labelled spot
 //         where a picture block has no photo (the published page never draws an empty box);

@@ -120,6 +120,8 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 | `site_publishes` → users (SET NULL) | What each Publish replaced, so a publish can be rolled back. Empty until the Publish step. |
 | `site_assets` → users (SET NULL) | The photo library (R6, migration **52** adds most columns). `name` is random (18 hex characters, never the uploaded file name) and is how pages name a photo; `width`/`height`/`bytes` and `ext` (`jpg`, `png` or `webp`) describe the big copy, `small_ext`/`small_bytes` the 800 px copy (`''` until it is uploaded); `alt` is the photo’s description (up to 200 characters), `decorative` says it needs none, `title` is the name shown on the Images screen (never on the site), `focal_x`/`focal_y` (0 to 100, steps of 5) and `crop` (`''`, `square`, `4-3`, `16-9`, `3-4`), and `rev` (bumped when the file is replaced, so browsers fetch the new one). At most 500 rows (checked in code with the insert, not by the database). Files are `<uploads>/site/<name>-1920.<ext>` and `-800.<ext>`: only the resized copies, never the original. A page can only name a photo that has a row here; deleting is refused while a page, gallery or background uses it. |
 
+**Website settings (R7)** are not a table: they are one JSON document in `settings` under the key `site_settings` (`{ v: 1, rev, general, seo }`, see `public/js/site/site-settings.js` for the fields and limits). They are not in `SETTINGS`, so `GET/PATCH /settings` never touch them; `GET/PUT /site/settings` do. No migration.
+
 ### Giving (Finance permission only)
 | Table | Purpose |
 |---|---|
