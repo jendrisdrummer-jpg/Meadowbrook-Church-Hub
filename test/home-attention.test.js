@@ -58,6 +58,8 @@ before(async () => {
   card(1); card(1); card(2); card(1, true);
   // App sign-ups waiting for a welcome: one per campus.
   db.prepare("UPDATE people SET signed_up_at = '2020-01-01 00:00:00' WHERE id IN (?, ?)").run(ids.Vic, ids.Sue);
+  // Confirmed (Regular attender), so Vic's account isn't waiting and can reach /attention (it still gets no counts).
+  db.prepare("UPDATE people SET status = 'regular' WHERE id = ?").run(ids.Vic);
   // Forms: church-wide (2 new), North (1 new), South (1 new, 1 done).
   const form = (slug, campus, statuses) => {
     const f = Number(db.prepare('INSERT INTO forms (slug, title, campus_id) VALUES (?, ?, ?)').run(slug, `Form ${slug}`, campus).lastInsertRowid);

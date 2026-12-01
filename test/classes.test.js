@@ -48,10 +48,10 @@ before(async () => {
   servers.push(s);
   base = `http://127.0.0.1:${s.address().port}`;
   db.exec(`INSERT INTO campuses (id, name, short_name, timezone) VALUES (1, 'North Campus', 'North', 'America/Chicago'), (2, 'South Campus', 'South', 'America/Chicago');`);
-  const people = [[101, 'Pat', 'One', 1], [102, 'Sam', 'Two', 1], [103, 'Kim', 'Three', 1], [104, 'Mo', 'Manager', 1], [105, 'Lee', 'Unlinked', 1], [109, 'Sue', 'South', 2], [110, 'Una', 'Notenrolled', 1], [111, 'Vic', 'Capper', 1]];
+  const people = [[101, 'Pat', 'One', 1], [102, 'Sam', 'Two', 1], [103, 'Kim', 'Three', 1], [104, 'Mo', 'Manager', 1], [105, 'Lee', 'Unlinked', 1], [109, 'Sue', 'South', 2], [190, 'Vera', 'Volunteer', 1], [110, 'Una', 'Notenrolled', 1], [111, 'Vic', 'Capper', 1]];
   for (const [id, f, l, c] of people) db.prepare('INSERT INTO people (id, first_name, last_name, campus_id) VALUES (?, ?, ?, ?)').run(id, f, l, c);
   const accounts = [['admin', 'admin', null, null], ['staff', 'staff', null, null], ['north', 'staff', '[1]', null], ['south', 'staff', '[2]', null], ['leader', 'leader', null, null],
-    ['vol', 'volunteer', null, null], ['p1', 'volunteer', null, 101], ['p2', 'volunteer', null, 102], ['p3', 'volunteer', null, 103], ['mgr', 'volunteer', null, 104], ['unlinked', 'volunteer', null, null],
+    ['vol', 'volunteer', null, 190], ['p1', 'volunteer', null, 101], ['p2', 'volunteer', null, 102], ['p3', 'volunteer', null, 103], ['mgr', 'volunteer', null, 104], ['unlinked', 'volunteer', null, null],
     ['notenrolled', 'volunteer', null, 110], ['capper', 'volunteer', null, 111]];
   for (const [key, role, campuses, person] of accounts) {
     const id = db.prepare('INSERT INTO users (email, role, campus_ids, person_id) VALUES (?, ?, ?, ?)').run(`${key}@mb.org`, role, campuses, person).lastInsertRowid;
@@ -218,7 +218,7 @@ test('progress is refused for the wrong class, a retired step, or someone who wa
   assert.equal((await ping('p1', A, B1)).status, 404, 'a step from another class');
   assert.equal((await ping('p1', B, S2)).status, 404, 'a class they are not in');
   assert.equal((await ping('notenrolled', A, S2)).status, 404);
-  assert.equal((await ping('unlinked', A, S2)).status, 409);
+  assert.equal((await ping('unlinked', A, S2)).status, 403, 'an account waiting to be linked reaches no class');
   assert.equal((await ping(null, A, S2)).status, 401);
   assert.equal((await api('p1', 'POST', `/me/classes/${A}/steps/${S2}/progress`, { position: 1 }, { 'x-mb': '' })).status, 403);
   const extra = (await api('north', 'POST', `/classes/${A}/steps`, { kind: 'video', title: 'Old video', video: ytUrl('BBBBBBBBBBB') })).data.id;

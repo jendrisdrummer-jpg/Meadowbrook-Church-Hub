@@ -22,10 +22,10 @@ before(async () => {
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
   db.exec("INSERT INTO campuses (id, name, short_name, timezone) VALUES (1, 'North Campus', 'North', 'America/Chicago'), (2, 'South Campus', 'South', 'America/Chicago')");
-  for (const [id, f, l, c] of [[101, 'Pat', 'One', 1], [102, 'Pat', 'Dup', 1], [104, 'Mo', 'Manager', 1], [105, 'Una', 'Other', 1]]) {
+  for (const [id, f, l, c] of [[101, 'Pat', 'One', 1], [102, 'Pat', 'Dup', 1], [104, 'Mo', 'Manager', 1], [105, 'Una', 'Other', 1], [106, 'Vee', 'Volunteer', 1]]) {
     db.prepare('INSERT INTO people (id, first_name, last_name, campus_id) VALUES (?, ?, ?, ?)').run(id, f, l, c);
   }
-  for (const [key, role, person] of [['admin', 'admin', null], ['staff', 'staff', null], ['vol', 'volunteer', null], ['mgr', 'volunteer', 104], ['p1', 'volunteer', 101]]) {
+  for (const [key, role, person] of [['admin', 'admin', null], ['staff', 'staff', null], ['vol', 'volunteer', 106], ['mgr', 'volunteer', 104], ['p1', 'volunteer', 101]]) {
     const id = db.prepare('INSERT INTO users (email, role, person_id) VALUES (?, ?, ?)').run(`${key}@mb.org`, role, person).lastInsertRowid;
     ids[key] = Number(id);
     startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies[key] = v.split(';')[0]; } }, id);

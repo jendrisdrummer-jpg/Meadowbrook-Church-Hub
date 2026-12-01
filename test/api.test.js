@@ -886,8 +886,10 @@ test('unlinked accounts: the office is told once, only an admin links them, and 
   assert.equal(made.status, 201);
   const uid = made.data.id;
   startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies.unlinked = v.split(';')[0]; } }, uid);
-  assert.equal((await api('unlinked', 'GET', '/my/schedule')).data.linked, false);
+  // Waiting accounts reach no schedule at all until linked (audit M4); the app config tells them why.
+  assert.equal((await api('unlinked', 'GET', '/my/schedule')).status, 403);
   assert.equal((await api('unlinked', 'GET', '/app/config')).data.user.linked, false);
+  assert.equal((await api('unlinked', 'GET', '/app/config')).data.user.limited, true);
 
   // Showing the "we've told the office" screen asks once; admins get one notification, not one per visit.
   const notes = () => db.prepare("SELECT title, url FROM notifications WHERE user_id = ? AND kind = 'account'").all(adminId);

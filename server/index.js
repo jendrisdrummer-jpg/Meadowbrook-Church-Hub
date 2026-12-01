@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSetting, SCHEMA_VERSION, purgeStale } from './db.js';
-import { authRoutes, loadUser, requireAppHeader, requireRole } from './auth.js';
+import { authRoutes, loadUser, requireAppHeader, requireRole, requireLinked, limitUnlinked } from './auth.js';
 import { errorHandler } from './http.js';
 import { devLoginAllowed, devLoginRequested } from './devlogin.js';
 import { publicDemoOn, demoGuard } from './demo-profile.js';
@@ -110,6 +110,8 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   const api = express.Router();
   // Paired iPads (no one signed in) may use check-in, and nothing else.
   api.use(stationAuth(db));
+  // Accounts not linked to a person yet see only what a visitor sees (audit M4).
+  api.use(limitUnlinked);
   api.use(setupRoutes(db, { uploadDir }));
   api.use(peopleRoutes(db, { uploadDir }));
   api.use(teamRoutes(db));
@@ -163,7 +165,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
     try { p = path.posix.normalize(decodeURIComponent(req.path)); } catch { return res.status(404).end(); }
     return /^\/*(chat|songs|site)(\/|$)/i.test(p) ? res.status(404).end() : next();
   });
-  app.use('/uploads', requireRole('volunteer'), express.static(uploadDir, {
+  app.use('/uploads', requireRole('volunteer'), requireLinked, express.static(uploadDir, {
     cacheControl: false, fallthrough: false,
     setHeaders: (res) => res.setHeader('Cache-Control', 'private, max-age=604800'), // photos of children: never a shared cache
   }));

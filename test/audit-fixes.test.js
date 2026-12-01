@@ -206,8 +206,8 @@ test('My info: a phone number needs 7 digits, or can be left empty', async () =>
 
 test('dates away without a linked person ask the office to link the account', async () => {
   const r = await api('lost', 'POST', '/blockouts', { start_date: '2030-05-01', end_date: '2030-05-03' });
-  assert.equal(r.status, 409);
-  assert.match(r.data.error, /ask the office to link it/);
+  assert.equal(r.status, 403, 'an account waiting to be linked reaches nothing personal (audit M4)');
+  assert.match(r.data.error, /isn’t connected to your church profile yet/);
   assert.equal(r.data.error, (await api('lost', 'GET', '/me/person')).data.error, 'the same words the other My info routes use');
   const ok = await api('maya', 'POST', '/blockouts', { start_date: '2030-05-01', end_date: '2030-05-03' });
   assert.equal(ok.status, 201);

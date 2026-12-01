@@ -30,7 +30,9 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   db.exec(`INSERT INTO campuses (id, name, short_name, timezone) VALUES (1, 'North', 'North', 'America/Chicago'), (2, 'South', 'South', 'America/Chicago');`);
   const make = (key, role, campuses) => {
-    const id = db.prepare('INSERT INTO users (email, role, campus_ids) VALUES (?, ?, ?)').run(`${key}@mb.org`, role, campuses).lastInsertRowid;
+    // A volunteer is linked to a person (an archived one, so it is never counted); an unlinked one sees only public things.
+    const pid = role === 'volunteer' ? db.prepare("INSERT INTO people (first_name, last_name, archived) VALUES (?, 'Acct', 1)").run(key).lastInsertRowid : null;
+    const id = db.prepare('INSERT INTO users (email, role, campus_ids, person_id) VALUES (?, ?, ?, ?)').run(`${key}@mb.org`, role, campuses, pid).lastInsertRowid;
     startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies[key] = v.split(';')[0]; } }, id);
     ids[key] = Number(id);
   };

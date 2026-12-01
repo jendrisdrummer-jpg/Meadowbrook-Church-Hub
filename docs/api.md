@@ -6,7 +6,13 @@ in the README; this page is for building and reviewing code. Permissions: [permi
 ## Conventions
 
 - Everything is under `/api`, JSON in and out. Routers live in `server/routes/<area>.js` and are
-  mounted in `server/index.js` (order matters: `stationAuth` is first).
+  mounted in `server/index.js` (order matters: `stationAuth` is first, then `limitUnlinked`).
+- **Accounts waiting to be linked** (a plain volunteer account with no linked person and no switch) get a
+  `403` `{ error, not_linked: true }` from `limitUnlinked` on every route except `GET/PATCH /me`,
+  `POST /me/link-request`, `GET /app/config` and the public visitor routes (events, Watch, giving page,
+  `/public/*`, guest push), which treat them as signed out. A new route is closed to them by default; to
+  open one to them it must be added to the lists in `server/auth.js`, and only if a signed-out visitor
+  may already use it. See [permissions.md](permissions.md).
 - **Non-GET requests need `x-mb: 1`.** The front end's `api()` in `public/js/lib.js` adds it.
 - Errors: throw `bad('…')` (400), `notFound('That video')` (404), `forbidden()` (403) or
   `new HttpError(code, msg)`. The handler returns `{ error }`, and the UI shows that message to
@@ -171,7 +177,7 @@ The church's word for a class is settings `course_label` / `course_label_plural`
 | `GET /classes/:id/roster` | staff or manager | People × steps: `state`, `method`, `score`, `attempts`; the completion (with `note` for staff only). Never answers. |
 | `POST /classes/:id/steps/:stepId/attendance` `{person_ids, present: true, false or null}` | staff or manager | Session steps only; everyone must be enrolled (400). `null` clears. Absent: one "make-up is ready" notice per person per step. Can complete the class. |
 | `POST /classes/:id/complete` `{person_id, note}`, `POST /classes/:id/completions/:cid/revoke` | staff role only (not the switch) | The note is required. Revoking is soft; finishing every step again after a revoke earns a new completion. |
-| `GET /me/classes`, `GET /me/classes/:id` | volunteer+, account linked to a person | Own enrolments and step states, never anyone else's. Unlinked: 409. Not enrolled: 404. |
+| `GET /me/classes`, `GET /me/classes/:id` | volunteer+, account linked to a person | Own enrolments and step states, never anyone else's. Unlinked: 403 (a plain unlinked volunteer account is closed out earlier; see "Accounts waiting to be linked" in [permissions.md](permissions.md)); unlinked with a switch or a higher role: 409. Not enrolled: 404. |
 | `GET /me/classes/:id/steps/:stepId` | the enrolled person | The video id and questions (without `correct`; `multi` says "choose all that apply") appear **only when the step is open**: always for a video or quiz step, and for a session only once a make-up is open (marked absent, or the session date has passed by the church's clock without being marked here). |
 | `POST /me/classes/:id/steps/:stepId/progress` `{position, duration, ended}` | the enrolled person | Refused (404/409) for another class's step, a retired step, an archived class, a removed enrolment or a closed make-up. The video's length is the one stored from YouTube; if YouTube didn't give one, the player's `duration` (60 s to 6 h) is used and never lowered. Credit moves at most twice real time plus 10 s per ping; watched at 90%, or `ended` near the end after about half was really watched. |
 | `POST /me/classes/:id/steps/:stepId/quiz` `{answers: {questionId: [choice numbers]}}` | the enrolled person | Marked on the server: `{score, passed, review, message}` where `review` is question numbers only, and empty until the third try (so the answers can't be worked out by elimination). 80% passes; 20 tries per hour per person (429 "take a short break"). Only the best score and the number of tries are stored; each try is audited `class.quiz` (score only), and a class finished by its steps is audited `class.complete`. Progress pings: the furthest point moves at most twice real time plus up to 10 seconds that also grows with time, so a burst of pings adds nothing; a player-reported length under a minute isn't trusted. |

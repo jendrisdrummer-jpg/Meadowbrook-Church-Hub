@@ -34,7 +34,9 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   db.exec(`INSERT INTO campuses (id, name, short_name, timezone) VALUES (1, 'North', 'North', 'America/Chicago'), (2, 'South', 'South', 'America/Chicago');`);
   const make = (key, role, campuses, flags = '') => {
-    const id = db.prepare(`INSERT INTO users (email, role, campus_ids${flags ? ', ' + flags.split('=')[0] : ''}) VALUES (?, ?, ?${flags ? ', 1' : ''})`).run(`${key}@mb.org`, role, campuses).lastInsertRowid;
+    // Plain volunteers are linked to an archived person (never counted); an unlinked one sees only public things.
+    const pid = role === 'volunteer' && !flags ? db.prepare("INSERT INTO people (first_name, last_name, archived) VALUES (?, 'Acct', 1)").run(key).lastInsertRowid : null;
+    const id = db.prepare(`INSERT INTO users (email, role, campus_ids, person_id${flags ? ', ' + flags.split('=')[0] : ''}) VALUES (?, ?, ?, ?${flags ? ', 1' : ''})`).run(`${key}@mb.org`, role, campuses, pid).lastInsertRowid;
     startSession(db, { secure: false }, { setHeader: (_k, v) => { cookies[key] = v.split(';')[0]; } }, id);
   };
   make('admin', 'admin', null);
