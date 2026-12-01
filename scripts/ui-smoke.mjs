@@ -1287,6 +1287,63 @@ async function main() {
           } else if (await page.locator('[data-merge]').count()) problems.push('Merge duplicate is shown to someone who is not an admin');
           results.push({ area: 'hub', page: '/people (phone filters, call link, Merge menu)', who, size, ok: !problems.length, problems, screenshot: '' });
         }
+        // Phone touch targets: the controls the audit named are each at least 44px both ways (a hidden ::after counts as the target).
+        if (size === 'phone' && only !== 'app' && who === 'admin') {
+          problems = [];
+          const sid = await page.evaluate(async () => (await (await fetch('/api/services?from=2000-01-01&to=2100-01-01')).json())[0]?.id);
+          const targets = '.search-btn, .icon-btn, .me-btn, .chip.link, .seg button, .seg a, .tabs button, .tabs a, .btn.small, .home-card-link, .notify-options > summary';
+          for (const p of ['/', '/my', '/people', '/connect', '/announcements', '/tasks', '/services', `/services/${sid}`]) {
+            await page.goto(`${base}/#${p}`);
+            await page.waitForTimeout(700);
+            if (p.startsWith('/services/')) { await page.click('[data-tab=people]'); await page.waitForTimeout(400); }
+            if (p === '/my') await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
+            const small = await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden'; }).map((e) => {
+              const r = e.getBoundingClientRect(); const a = getComputedStyle(e, '::after');
+              const px = (v) => (a.position === 'absolute' && a.content !== 'none' ? parseFloat(v) || 0 : 0);
+              return { n: `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} “${(e.getAttribute('aria-label') || e.textContent).trim().slice(0, 22)}”`, w: Math.max(r.width, px(a.width)), h: Math.max(r.height, px(a.height)) };
+            }).filter((x) => x.w < 43.5 || x.h < 43.5), targets);
+            for (const x of small.slice(0, 3)) problems.push(`${p}: ${x.n} is ${Math.round(x.w)}x${Math.round(x.h)}px (needs 44)`);
+          }
+          // Tick boxes in the My schedule notice list are 22px.
+          await page.goto(`${base}/#/my`);
+          await page.waitForTimeout(700);
+          await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
+          const boxes = await page.$$eval('.toggle-row input[type=checkbox]', (as) => as.map((a) => Math.round(a.getBoundingClientRect().width)));
+          if (boxes.some((w) => w < 22)) problems.push(`notice tick boxes are ${Math.min(...boxes)}px wide (needs 22)`);
+          results.push({ area: 'hub', page: '/ (phone touch targets)', who, size, ok: !problems.length, problems, screenshot: '' });
+          // A dialog never outlives its page: open "Positions needed", move by the bottom bar, then by the address.
+          problems = [];
+          for (const how of ['bar', 'hash']) {
+            await page.goto(`${base}/#/services/${sid}`);
+            await page.waitForSelector('[data-tab=people]');
+            await page.click('[data-tab=people]');
+            await page.click('[data-needs]');
+            await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Positions needed did not open'));
+            if (how === 'bar') await page.evaluate(() => document.querySelector('[data-bottomnav] a[href="#/chat"]').click()); // a modal covers the bar for a finger; a link, the back button or a keyboard still moves the page
+            else await page.evaluate(() => { location.hash = '#/tasks'; });
+            await page.waitForTimeout(500);
+            if (await page.locator('dialog[open]').count()) problems.push(`a dialog stayed open after moving by the ${how === 'bar' ? 'bottom bar' : 'address'}`);
+          }
+          // The same refusal shown twice is one toast.
+          await page.evaluate(async () => { const { toast } = await import('/js/lib.js'); toast('Same words', 'bad'); toast('Same words', 'bad'); });
+          if ((await page.locator('.toast:has-text("Same words")').count()) !== 1) problems.push('an identical toast was shown twice');
+          results.push({ area: 'hub', page: '/services (dialog closes on page change, toast dedupe)', who, size, ok: !problems.length, problems, screenshot: '' });
+        }
+        // Pages someone may not open show the same "No access" screen, with no toast and no empty frame.
+        if (size === 'phone' && only !== 'app' && who === 'volunteer') {
+          problems = [];
+          for (const p of ['/people', '/people/1', '/connect', '/schedule', '/attendance', '/templates', '/events', '/forms', '/stations', '/teams/1', '/giving', '/settings']) {
+            await page.goto(`${base}/#${p}`);
+            await page.waitForTimeout(600);
+            if (!(await page.locator('[data-content] .no-access').count())) problems.push(`${p}: no "No access" screen`);
+            if ((await page.locator('.toast').count()) > 0) problems.push(`${p}: a toast appeared over the No access screen`);
+            await page.evaluate(() => document.querySelector('.toasts')?.replaceChildren());
+          }
+          await page.goto(`${base}/#/people`);
+          await page.waitForTimeout(500);
+          await page.screenshot({ path: path.join(out, 'hub-volunteer-phone-no-access.png') });
+          results.push({ area: 'hub', page: '(No access screen on denied pages)', who, size, ok: !problems.length, problems, screenshot: 'hub-volunteer-phone-no-access.png' });
+        }
         await ctx.close();
       }
     }
