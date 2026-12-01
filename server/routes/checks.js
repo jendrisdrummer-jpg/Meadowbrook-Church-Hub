@@ -79,7 +79,7 @@ export function productionChecks(db, env = process.env, { ip, codeCapHitAt = 0 }
   // Regular attender or Member). After a deploy, check this number is who you expect; staff clear them in People.
   const waiting = db.prepare(`SELECT COUNT(*) n FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE ${WAITING_SQL}`).get().n;
   add('waiting_accounts', 'Accounts waiting for confirmation', 'info',
-    waiting ? `${waiting} ${waiting === 1 ? 'account is' : 'accounts are'} waiting and can only see public things. Look in Connect → App sign-ups, and set a person’s status to Regular attender or Member to give them access.`
+    waiting ? `${waiting} ${waiting === 1 ? 'account is' : 'accounts are'} waiting and can only see public things. Accounts with no person: an admin links them in Settings → Sign-in & accounts. Sign-ups: look in Connect → App sign-ups and set the person’s status to Regular attender or Member.`
       : 'No one is waiting.');
 
   return { hosted, checks: out, ready: !out.some((c) => c.status === 'bad') };

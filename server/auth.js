@@ -77,9 +77,9 @@ export const CONFIRMED_STATUSES = ['regular', 'member'];
 // The same rule as `limited` in toUser, for counting and listing in SQL (u = users, p = people).
 export const WAITING_SQL = `u.active = 1 AND u.role = 'volunteer' AND u.finance = 0 AND u.attendance = 0 AND u.studies = 0 AND u.life_groups = 0
   AND u.courses = 0 AND u.announce = 0 AND u.app_editor = 0 AND u.site_editor = 0
-  AND (u.person_id IS NULL OR (p.signed_up_at IS NOT NULL AND p.status NOT IN ('regular', 'member')))`;
+  AND (u.person_id IS NULL OR (p.signed_up_at IS NOT NULL AND p.status NOT IN (${CONFIRMED_STATUSES.map((s) => `'${s}'`).join(', ')})))`;
 
-function toUser(row) {
+export function toUser(row) {
   return {
     id: row.id,
     email: row.email,

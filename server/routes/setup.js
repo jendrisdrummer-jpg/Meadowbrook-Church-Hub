@@ -213,6 +213,10 @@ export default function setupRoutes(db, { uploadDir } = {}) {
         title: `Waiting for confirmation: ${req.user.name}`,
         body: `${req.user.email} signed up in the app and can only see public things. To give them access, set their status to Regular attender or Member in People.`,
         url: '/#/connect?tab=signups',
+        // The lock screen gets no name or email: they were typed by the person signing up.
+        push_title: 'Someone is waiting for confirmation',
+        push_body: 'Open the Hub to confirm a new app sign-up.',
+        app_url: `${(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '')}/#/connect?tab=signups`,
       });
     } else {
       const admins = db.prepare("SELECT id FROM users WHERE active = 1 AND role = 'admin'").all().map((a) => a.id);
@@ -221,6 +225,9 @@ export default function setupRoutes(db, { uploadDir } = {}) {
         title: `Account needs linking: ${req.user.email}`,
         body: 'They signed in, but their account isn’t linked to a person in People. Link it in Settings → Sign-in & accounts.',
         url: '/#/settings/accounts',
+        push_title: 'An account needs linking',
+        push_body: 'Open the Hub to link it to a person.',
+        app_url: `${(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '')}/#/settings/accounts`,
       });
     }
     audit(db, req, 'user.link_request', req.user.email);

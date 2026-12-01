@@ -8,7 +8,9 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { openDb, setSetting } from '../server/db.js';
 import { createApp } from '../server/index.js';
-import { startSession, userForEmail } from '../server/auth.js';
+import crypto from 'node:crypto';
+import { startSession, userForEmail, toUser, WAITING_SQL } from '../server/auth.js';
+import { streams } from '../server/live.js';
 
 process.env.MB_DEV_LOGIN = '1';
 delete process.env.MB_ADMIN_EMAILS;
@@ -284,4 +286,112 @@ test('App sign-ups marks who is waiting; Settings → Checks counts them', async
   assert.ok(waiting('3 accounts are waiting'));
   await call('staff', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'regular' });
   assert.ok(waiting('2 accounts are waiting'));
+});
+
+// ---- re-audit Low findings (L1 push wording, L2 audit detail, L3 streams, I1 SQL/JS parity)
+
+// Reads one web push the way a phone would: decrypts the aes128gcm body (RFC 8291) with the subscriber's keys.
+function decryptPush(body, ua, authSecret) {
+  const salt = body.subarray(0, 16);
+  const idlen = body[20];
+  const asPublic = body.subarray(21, 21 + idlen);
+  const shared = ua.computeSecret(asPublic);
+  const keyInfo = Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), asPublic]);
+  const ikm = Buffer.from(crypto.hkdfSync('sha256', shared, authSecret, keyInfo, 32));
+  const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+  const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
+  const enc = body.subarray(21 + idlen);
+  const d = crypto.createDecipheriv('aes-128-gcm', cek, nonce);
+  d.setAuthTag(enc.subarray(enc.length - 16));
+  const plain = Buffer.concat([d.update(enc.subarray(0, enc.length - 16)), d.final()]);
+  return JSON.parse(plain.subarray(0, plain.length - 1).toString());
+}
+
+test('link-request pushes carry no name or email, while the inbox keeps the detail', async () => {
+  const ua = crypto.createECDH('prime256v1');
+  ua.generateKeys();
+  const authSecret = crypto.randomBytes(16);
+  const endpoint = 'https://push.example/lowfix';
+  run("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, ui) VALUES (?, ?, ?, ?, 'app')", ids.staff, endpoint, ua.getPublicKey().toString('base64url'), authSecret.toString('base64url'));
+  run("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, ui) VALUES (?, ?, ?, ?, 'app')", ids.admin, `${endpoint}-admin`, ua.getPublicKey().toString('base64url'), authSecret.toString('base64url'));
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://push.example/')) { sent.push(decryptPush(Buffer.from(opts.body), ua, authSecret)); return { status: 201 }; }
+    return realFetch(url, opts);
+  };
+  try {
+    setSetting(db, 'sign_in_policy', 'anyone');
+    const u = signIn('pushy', 'pushy.person@example.net', { first_name: 'Pushy', last_name: 'Person' });
+    sent.length = 0; // the sign-up's own notice is already generic; this test is about the link request
+    db.prepare("UPDATE users SET link_requested_at = datetime('now', '-8 days') WHERE id = ?").run(u.id);
+    assert.equal((await call('pushy', 'POST', '/me/link-request', {})).data.notified, true);
+    // The no-person case (an admin links it) is just as quiet.
+    db.prepare('UPDATE users SET link_requested_at = NULL WHERE id = ?').run(ids.wait);
+    assert.equal((await call('wait', 'POST', '/me/link-request', {})).data.notified, true);
+    await new Promise((r) => setTimeout(r, 100));
+  } finally { globalThis.fetch = realFetch; }
+  assert.equal(sent.length, 3, 'waiting notice to staff and admin, linking notice to the admin');
+  assert.deepEqual(sent.map((m) => m.title).sort(), ['An account needs linking', 'Someone is waiting for confirmation', 'Someone is waiting for confirmation']);
+  const text = JSON.stringify(sent).toLowerCase();
+  for (const secret of ['pushy', 'example.net', 'wait@mb.org']) assert.ok(!text.includes(secret), `push must not contain ${secret}`);
+  assert.ok(sent.every((m) => m.url), 'a tap opens the app');
+  // The inbox still has the detail for people who open the Hub.
+  assert.ok(db.prepare("SELECT 1 FROM notifications WHERE title LIKE 'Waiting for confirmation: Pushy%' AND body LIKE '%pushy.person@example.net%'").get());
+});
+
+test('a status change is audited with from and to; other edits are not', async () => {
+  const pid = signIn('audited', 'audited@example.net', { first_name: 'Ada', last_name: 'Audit' }).person_id;
+  const last = () => JSON.parse(db.prepare("SELECT detail FROM audit_log WHERE action = 'person.update' ORDER BY id DESC LIMIT 1").get().detail);
+  assert.equal((await call('staff', 'PATCH', `/people/${pid}`, { status: 'member' })).status, 200);
+  assert.deepEqual(last().status, { from: 'guest', to: 'member' });
+  assert.equal((await call('staff', 'PATCH', `/people/${pid}`, { status: 'member', last_name: 'Audited' })).status, 200);
+  assert.equal(last().status, undefined, 'same status: nothing to record');
+});
+
+test('confirming or locking a sign-up closes its open streams; a hand-added guest’s are untouched', async () => {
+  const u = signIn('streamer', 'streamer@example.net', { first_name: 'Stan', last_name: 'Stream' });
+  const open = async (key) => {
+    const ctl = new AbortController();
+    const res = await fetch(`${base}/api/chats/stream`, { headers: { cookie: cookies[key] }, signal: ctl.signal });
+    assert.equal(res.status, 200);
+    res.body.getReader().read().catch(() => {});
+    return ctl;
+  };
+  const mine = () => [...streams].filter((x) => x.userId === u.id).length;
+  assert.equal((await call('staff', 'PATCH', `/people/${u.person_id}`, { status: 'regular' })).status, 200);
+  const ctl = await open('streamer');
+  assert.equal(mine(), 1);
+  assert.equal((await call('staff', 'PATCH', `/people/${u.person_id}`, { status: 'regular', first_name: 'Stanley' })).status, 200);
+  assert.equal(mine(), 1, 'no status change, stream stays');
+  assert.equal((await call('staff', 'PATCH', `/people/${u.person_id}`, { status: 'guest' })).status, 200);
+  assert.equal(mine(), 0, 'locking closes the stream');
+  ctl.abort();
+  // A person staff added by hand has no sign-up date: status changes there don't touch streams.
+  const hand = run("INSERT INTO people (first_name, last_name, status, campus_id) VALUES ('Hank', 'Hand', 'guest', 1)");
+  account('hank', 'volunteer', { person: hand });
+  const c2 = await open('hank');
+  assert.equal((await call('staff', 'PATCH', `/people/${hand}`, { status: 'member' })).status, 200);
+  assert.equal([...streams].filter((x) => x.userId === ids.hank).length, 1);
+  c2.abort();
+});
+
+test('WAITING_SQL and toUser(...).limited agree for every account', () => {
+  // Cover each status with and without a sign-up date, switches, roles and an inactive account.
+  let n = 0;
+  for (const status of ['guest', 'regular', 'member', 'inactive']) {
+    for (const signedUp of [null, '2030-01-01 00:00:00']) {
+      const pid = run('INSERT INTO people (first_name, last_name, status, signed_up_at) VALUES (?, ?, ?, ?)', 'P', `${status}${n}`, status, signedUp);
+      run('INSERT INTO users (email, role, person_id) VALUES (?, ?, ?)', `parity${n++}@mb.org`, 'volunteer', pid);
+    }
+  }
+  run("INSERT INTO users (email, role, person_id, announce) VALUES ('parity-switch@mb.org', 'volunteer', ?, 1)", ids.pat);
+  run("INSERT INTO users (email, role, active) VALUES ('parity-off@mb.org', 'volunteer', 0)");
+  run("INSERT INTO users (email, role) VALUES ('parity-staff@mb.org', 'staff')");
+  const rows = db.prepare(`SELECT u.*, p.first_name, p.last_name, p.nickname, p.photo, p.status AS person_status, p.signed_up_at AS person_signed_up_at
+    FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE u.active = 1`).all();
+  const bySql = new Set(db.prepare(`SELECT u.id FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE ${WAITING_SQL}`).all().map((r) => r.id));
+  assert.ok(rows.length > 15);
+  for (const row of rows) assert.equal(bySql.has(row.id), toUser(row).limited, `${row.email}`);
+  assert.ok(bySql.size > 3 && bySql.size < rows.length, 'the fixtures include both waiting and open accounts');
 });

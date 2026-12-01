@@ -31,8 +31,8 @@ have accounts). The database enforces it too, once no duplicates exist: see
 
 An unlinked account sees a kind note in the member app ("Your account isn’t connected to your church
 profile yet. Someone from the church office will connect it soon."), which calls `POST /me/link-request`;
-admins get one notification per account per week. Until it is linked it also reaches only public things
-(next section). A new self sign-up is linked at once but is also waiting until staff confirm them (next section).
+one notification per account per week: admins for an account with no person, staff for a new self sign-up
+(who is linked at once but waits until staff confirm them). Until then it reaches only public things (next section).
 
 ### Accounts waiting to be linked see only public things (audit M4, owner decision 1 Dec 2026)
 
@@ -49,7 +49,13 @@ Website editor), and **either**:
 
 **Staff confirm someone** by changing the person's status to Regular attender or Member, with the existing
 staff-only, campus-scoped `PATCH /people/:id`. It takes effect on the account's next request; setting it
-back to Guest locks it again.
+back to Guest locks it again, and the account's open chat streams reconnect. A self sign-up has no campus,
+so any staff member can confirm one, whatever campuses they cover, and every staff member and admin gets the
+waiting notice. **Owner decision (1 Dec 2026, O1, option a):** any staff member, at any campus, may confirm a
+self sign-up, and all staff get the waiting notice. An admin's merge or import can also
+confirm someone, because both can set a person's status. The status change is audited (`person.update`
+with `status: { from, to }`). Push notices about waiting accounts say only that someone is waiting; the
+name and email stay in the Hub.
 
 | Who | Waiting? |
 |---|---|
@@ -88,11 +94,13 @@ notifies staff to confirm them (the sign-up's own "App sign-up" notice counts as
 reminder comes a week later). A waiting sign-up reads "Someone from the church office will confirm it soon."
 Staff find them in Connect → App sign-ups ("Waiting for confirmation"), and Settings → Checks counts them.
 
-**How staff clear it.** Unchanged and still **admin only**, by hand: Settings → Sign-in & accounts →
-"Accounts not linked to a person" lists each waiting account (the ones that asked first), with a one-click
-suggestion where exactly one person has the same email ([account-links.md](account-links.md)). Nothing
-links by email. Linking takes effect on the account's next request: no sign-out needed. Unlinking puts it
-back to waiting.
+**How the office clears it.** Two cases:
+
+- **No person:** an admin links it, by hand: Settings → Sign-in & accounts → "Accounts not linked to a
+  person" lists each waiting account (the ones that asked first), with a one-click suggestion where exactly
+  one person has the same email ([account-links.md](account-links.md)). Nothing links by email. Linking
+  takes effect on the account's next request: no sign-out needed. Unlinking puts it back to waiting.
+- **Self sign-up:** staff set the person's status (Connect → App sign-ups, or People), as above.
 
 ### The sign-in policy decides who may sign in, not who they are
 

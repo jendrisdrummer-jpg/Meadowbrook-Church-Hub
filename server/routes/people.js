@@ -340,7 +340,12 @@ export default function peopleRoutes(db, { uploadDir }) {
     if (req.body?.archived !== undefined) f.archived = req.body.archived ? 1 : 0;
     updateFields(db, 'people', p.id, f, [...PERSON_FIELDS, 'archived']);
     const moved = f.household_id !== undefined && f.household_id !== p.household_id;
-    audit(db, req, 'person.update', { id: p.id, fields: Object.keys(f), ...(moved ? { household_id: { from: p.household_id, to: f.household_id } } : {}) });
+    const statusChanged = f.status !== undefined && f.status !== p.status;
+    audit(db, req, 'person.update', { id: p.id, fields: Object.keys(f), ...(statusChanged ? { status: { from: p.status, to: f.status } } : {}), ...(moved ? { household_id: { from: p.household_id, to: f.household_id } } : {}) });
+    // A status change can confirm or lock a self sign-up's account (the "waiting" rule), so its open chat streams reconnect.
+    if (statusChanged && p.signed_up_at) {
+      for (const u of db.prepare('SELECT id FROM users WHERE person_id = ?').all(p.id)) closeStreams({ userId: u.id });
+    }
     if (moved) audit(db, req, p.household_id ? 'household.member_move' : 'household.member_add', { person_id: p.id, from: p.household_id, to: f.household_id, role: f.household_role ?? p.household_role });
     res.json(getPerson(p.id));
   });
