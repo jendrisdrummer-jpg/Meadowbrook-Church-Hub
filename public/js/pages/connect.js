@@ -57,7 +57,7 @@ export default async function connect(el) {
             else return;
           }
           await patch(`/connect-cards/${card.id}`, { person_id: person.id });
-          toast(`${card.first_name} is in People.`);
+          toast(person.warning ? `${card.first_name} is in People. ${person.warning}` : `${card.first_name} is in People.`);
         }
         if (b.dataset.link) {
           const p = await pickPerson(`Who is ${card.first_name} ${card.last_name}?`);

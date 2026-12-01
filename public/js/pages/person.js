@@ -1,5 +1,5 @@
 // One person's profile: details, household, teams, schedule and check-in history.
-import { get, post, patch, del, api, html, mount, icon, avatar, displayName, dialog, formData, exclusiveCampusBoxes, options, toast, fail, fmtDate, fmtTime, confirm, pickPerson, pickFamily, shrinkImage, fmtUtcDate, familyName, STATUS_LABEL } from '../lib.js';
+import { get, post, patch, del, api, html, mount, icon, avatar, displayName, dialog, formData, exclusiveCampusBoxes, options, toast, toastAction, fail, fmtDate, fmtTime, confirm, pickPerson, pickFamily, shrinkImage, fmtUtcDate, familyName, STATUS_LABEL } from '../lib.js';
 import { state, can, setTitle, go, campusName, visibleCampuses, groupWords } from '../app.js';
 import { gradeLabel, ageLabel } from '../checkin-rules.js';
 import { course, coursesLc } from '../labels.js';
@@ -60,7 +60,7 @@ export default async function person(el, id) {
           <div class="row" style="align-items:flex-start;gap:16px">
             <label style="cursor:${staff ? 'pointer' : 'default'}" title="${staff ? 'Change photo' : ''}">${avatar(p, 'lg')}
               ${staff ? html`<input type="file" accept="image/*" data-photo hidden>` : ''}</label>
-            <div class="stack" style="gap:4px">
+            <div class="stack person-info" style="gap:4px">
               <div class="row"><span class="pill">${STATUS_LABEL[p.status] || p.status}</span>${p.household_role === 'child' ? html`<span class="pill">Child</span>` : ''}
                 ${p.campus_id ? html`<span class="campus-tag">${campusName(p.campus_id)}</span>` : ''}</div>
               ${p.email ? html`<a href="mailto:${p.email}">${p.email}</a>` : ''}
@@ -392,7 +392,13 @@ export async function personDialog(p = {}) {
         if (goThere === 'open') { go(`/people/${dup.id}`); return true; }
         saved = await create({ force: true });
       }
-      if (!wantsAnother || editing) { toast(editing ? 'Saved.' : 'Added.'); return true; }
+      if (saved.warning) {
+        // Added, but another person has the same email: say so, and (for staff) offer to look at them.
+        const m = saved.email_match;
+        if (m) toastAction(`Added. ${saved.warning}`, `Open ${displayName(m)}`, () => go(`/people/${m.id}`), 10000);
+        else toast(`Added. ${saved.warning}`);
+      } else if (!wantsAnother || editing) toast(editing ? 'Saved.' : 'Added.');
+      if (!wantsAnother || editing) return true;
       // Stay open for the next person: they join the same family (the one just started, if new).
       toast(`Added ${displayName(saved)}. Add the next person.`);
       fam = { id: saved.household_id, name: `${saved.last_name || saved.first_name} family`, hasAdult: saved.household_role === 'adult' ? true : (fam ? fam.hasAdult : false) };

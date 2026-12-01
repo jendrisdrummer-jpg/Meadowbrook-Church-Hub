@@ -220,7 +220,7 @@ test('settings: the code-email cap is shown to admins only', async () => {
     };
     const vol = await get('volunteer');
     assert.ok(!('max_code_emails_per_hour' in vol));
-    assert.equal(vol.church_name, 'Meadowbrook Church', 'other settings still come back');
+    assert.equal(vol.church_name, 'Church', 'other settings still come back');
     assert.equal((await get('admin')).max_code_emails_per_hour, 200);
   } finally { server.close(); }
 });

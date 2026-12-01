@@ -1405,13 +1405,21 @@ export const hashToken = (token) => crypto.createHash('sha256').update(String(to
 // Daily tidy-up: sessions past their end, sign-in codes more than a day old (they last 15 minutes), and
 // notifications that were read more than 90 days ago (unread ones are never deleted).
 // The newest code row always stays: ids aren't reused, and the sign-in cap compares code ids (capMarks in auth.js).
-export function purgeStale(db, now = new Date()) {
+export function purgeStale(db, now = new Date(), { uploadDir } = {}) {
   const sessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now.toISOString()).changes;
   const dayAgo = new Date(now.getTime() - 864e5).toISOString().slice(0, 19).replace('T', ' '); // the format datetime('now') stores
   const codes = db.prepare('DELETE FROM login_codes WHERE created_at < ? AND id < (SELECT MAX(id) FROM login_codes)').run(dayAgo).changes;
   const ninetyAgo = new Date(now.getTime() - 90 * 864e5).toISOString().slice(0, 19).replace('T', ' ');
   db.prepare('DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?').run(ninetyAgo);
-  return { sessions, codes };
+  // Chat files uploaded but never attached to a message (the person gave up) go after a day, with their files.
+  let orphans = 0;
+  const old = db.prepare('SELECT id, file FROM message_files WHERE message_id IS NULL AND created_at < ?').all(dayAgo);
+  for (const f of old) {
+    db.prepare('DELETE FROM message_files WHERE id = ?').run(f.id);
+    if (uploadDir) { try { fs.rmSync(path.join(uploadDir, 'chat', path.basename(f.file)), { force: true }); } catch { /* already gone */ } }
+    orphans++;
+  }
+  return { sessions, codes, orphans };
 }
 
 // One-off conversion for sessions made before tokens were hashed: any token that isn't a 64-char
@@ -1461,6 +1469,15 @@ export function tx(db, fn) {
     db.exec('ROLLBACK');
     throw e;
   }
+}
+
+// The church's name: what it saved in Settings → Church, else the organisation name on its giving
+// statements, else a neutral word. Nothing church-specific lives in code.
+export function churchName(db) {
+  const own = getSetting(db, 'church_name', '');
+  if (typeof own === 'string' && own.trim()) return own.trim();
+  const org = getSetting(db, 'statement_info', {})?.org;
+  return (typeof org === 'string' && org.trim()) || 'Church';
 }
 
 export function getSetting(db, key, fallback = null) {

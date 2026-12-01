@@ -82,7 +82,10 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
 
   // Counting a video play takes a few bytes: a tiny limit, set before the general one.
   app.use('/api/media/views', express.json({ limit: '1kb' }));
-  app.use(express.json({ limit: '2mb' }));
+  // The people import takes a spreadsheet up to 25 MB; its own route parses it, after the sign-in and admin guards.
+  // Everything else is held to 2 MB.
+  const smallJson = express.json({ limit: '2mb' });
+  app.use((req, res, next) => (req.path === '/api/import/people' ? next() : smallJson(req, res, next)));
   app.use(loadUser(db));
   app.use(requireAppHeader);
 
@@ -178,6 +181,8 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
       ],
     });
   });
+  // Browsers that ask for /favicon.ico anyway get the neutral one (a per-church icon can come later from settings).
+  app.get('/favicon.ico', (_req, res) => res.redirect(302, '/icons/favicon.svg'));
   // An uploaded icon if there is one, otherwise the default.
   app.get('/app-icon/:size.png', (req, res) => {
     const size = ['180', '192', '512'].includes(req.params.size) ? req.params.size : '512';
@@ -295,7 +300,7 @@ function startLive(port) {
     setInterval(() => syncCalls(db).catch((e) => console.error('Call sync failed:', e.message)), 60e3).unref();
     setInterval(() => sendDueAnnouncements(db), 60e3).unref();
     // Expired sessions and old sign-in codes, once a day (and shortly after start-up).
-    const tidy = () => { try { purgeStale(db); } catch (e) { console.error('Clean-up failed:', e.message); } };
+    const tidy = () => { try { purgeStale(db, new Date(), { uploadDir }); } catch (e) { console.error('Clean-up failed:', e.message); } };
     setTimeout(tidy, 5 * 60e3).unref();
     setInterval(tidy, 24 * 3600e3).unref();
     // Nightly backup (from 3 a.m. church time; see Settings → Backups).

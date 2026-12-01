@@ -5,7 +5,7 @@
 // idempotent: re-sending a batch after a dropped connection never double-counts anyone.
 import { Router } from 'express';
 import { requireRole, requireAllCampuses, requireAttendance, canAttendCampus, canCampus, campusFilter, rank } from '../auth.js';
-import { getSetting, setSetting, tx } from '../db.js';
+import { getSetting, churchName, setSetting, tx } from '../db.js';
 import { bad, notFound, forbidden, int, str, oneOf, isDate, localNow, audit } from '../http.js';
 import { roomFor, securityCode, CHECKIN_APP_VERSION } from '../../public/js/checkin-rules.js';
 import { ACTIONS, recordEvent, recordedToday, appVersion } from '../checkin-events.js';
@@ -104,7 +104,7 @@ export default function checkinRoutes(db) {
       households: shown,
       label_size: getSetting(db, 'label_size', 'brother-62x29'),
       print_parent_tag: getSetting(db, 'checkin_print_parent_tag', true),
-      church_name: getSetting(db, 'church_name', 'Meadowbrook Church'),
+      church_name: churchName(db),
     });
   });
 

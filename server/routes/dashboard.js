@@ -277,7 +277,7 @@ export default function dashboardRoutes(db, { now = () => new Date() } = {}) {
     const mine = new Set(teams.map((t) => t.id));
     res.json({
       today, from: w.from, to: w.to, count: w.count, teams,
-      away: w.rows.map(({ id, ...b }) => ({ id, ...b, teams: teamsOf.all(b.person_id).filter((t) => mine.has(t.id)).map((t) => t.name) })),
+      away: w.rows.map(({ id, ...b }) => ({ id, ...b, teams: [...new Set(teamsOf.all(b.person_id).filter((t) => mine.has(t.id)).map((t) => t.name))] })),
     });
   });
 

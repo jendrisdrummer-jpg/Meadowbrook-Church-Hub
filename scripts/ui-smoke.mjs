@@ -54,7 +54,7 @@ const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
 const GROUPS = 'Life groups';
 const AREAS = [
   ['people', 'People', ['People', 'Teams', GROUPS, 'Connect cards']],
-  ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids Check-in', 'Check-in iPads']],
+  ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids check-in', 'Check-in iPads']],
   ['grow', 'Grow', ['Courses', 'Bible studies']],
   ['outreach', 'Outreach', ['Events', 'Announcements', 'Forms']],
   ['online', 'Online', ['Media', 'App', 'Website']],
@@ -71,9 +71,9 @@ const NAV_PAGES = {
   groupsteam: [GROUPS, 'Services'],
   // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
   siteeditor: [GROUPS, 'Services', 'Website'],
-  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards', 'Kids Check-in'],
-  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids Check-in', 'Check-in iPads'],
-  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids Check-in', 'Check-in iPads'],
+  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards'], // no Kids check-in: a leader needs an admin's tick for it
+  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids check-in', 'Check-in iPads'],
+  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids check-in', 'Check-in iPads'],
 };
 // What the top level should list for a role, and what each area with two or more pages should open to.
 function navWant(who) {
@@ -87,6 +87,8 @@ function navWant(who) {
   }
   return { top, opens };
 }
+let smokeLongPerson = 0; // the person with the very long name and email
+let smokeLongService = 0; // a service whose roll includes long unbroken names
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
 
@@ -136,6 +138,8 @@ async function main() {
     db.prepare("INSERT INTO checkin_devices (name, campus_id, token_hash, device) VALUES ('Kids hallway iPad', (SELECT MIN(id) FROM campuses), 'ui-smoke-token-hash', 'iPad (10th generation)')").run();
     // Long names, titles and emails, and repeating services: layouts that only broke on real phones.
     seedLongContent(db);
+    smokeLongPerson = db.prepare("SELECT id FROM people WHERE first_name = 'Maximilian-Bartholomew' LIMIT 1").get()?.id || 0;
+    smokeLongService = db.prepare('SELECT s.id FROM services s WHERE s.campus_id = (SELECT campus_id FROM people WHERE id = ?) ORDER BY s.starts_at DESC LIMIT 1').get(smokeLongPerson)?.id || 0;
     // The leader is named a manager of the demo course: the Courses menu appears for managers (and only for them below staff).
     db.prepare("INSERT INTO class_managers (class_id, user_id) SELECT 1, id FROM users WHERE email = 'leader@meadowbrook.church'").run();
     db.close();
@@ -221,11 +225,29 @@ async function main() {
             await page.click('.home-card-link[href="#/away"]');
             await page.waitForSelector('.away-bar');
             if (!(await page.locator('.away-count, .empty').count())) problems.push('the Away page shows neither a list nor a kind empty message');
+            // On a phone the Away list is a stack of small cards: nothing scrolls inside the card, and the page doesn't either.
+            if (size === 'phone' && (await page.locator('.away-table').count())) {
+              const fit = await page.evaluate(() => { const c = document.querySelector('.away-table').closest('.card'); return { inner: c.scrollWidth - c.clientWidth, page: document.documentElement.scrollWidth - 390 }; });
+              if (fit.inner > 1) problems.push(`the Away card scrolls sideways inside itself by ${fit.inner}px on a phone`);
+              if (fit.page > 2) problems.push(`the Away page scrolls sideways by ${fit.page}px on a phone`);
+            }
             await page.click('[data-shift="7"]');
             await page.waitForTimeout(400);
             if (!/Week of/.test(await page.locator('.away-range').textContent())) problems.push('the Away page did not move to the next week');
             results.push({ area: 'hub', page: '/away', who, size, ok: !problems.length, problems: [...problems], screenshot: '' });
             problems = [];
+          }
+          // A very long unbroken email (profile) and very long names (roll call) wrap inside their cards on a phone.
+          if (who === 'admin' && size === 'phone' && smokeLongPerson) {
+            for (const [label, hash, sel] of [['profile with a long email', `/people/${smokeLongPerson}`, '.person-info a[href^="mailto:"]'], ['roll call with long names', `/take-attendance/${smokeLongService}`, '.roll-name']]) {
+              await page.goto(`${base}/#${hash}`);
+              await page.waitForSelector(sel, { timeout: 5000 }).catch(() => problems.push(`${label}: nothing to measure`));
+              const o = await page.evaluate(() => ({ page: document.documentElement.scrollWidth - 390, wide: [...document.querySelectorAll('.card, .roll-family')].filter((c) => c.getBoundingClientRect().right > 391).length }));
+              if (o.page > 2) problems.push(`${label}: the page scrolls sideways by ${o.page}px on a phone`);
+              if (o.wide) problems.push(`${label}: ${o.wide} card(s) run past the phone's edge`);
+              results.push({ area: 'hub', page: `/ (${label})`, who, size, ok: !problems.length, problems: [...problems], screenshot: '' });
+              problems = [];
+            }
           }
           // Customise (admin, desktop): move a card down, save, see it move; Reset puts the standard Home back.
           if (who === 'admin' && size === 'desktop') {
@@ -1315,6 +1337,41 @@ async function main() {
         }
         await ctx.close();
       }
+    }
+    // Signing out takes this device off push first (a pretend push subscription stands in for a real one), then ends
+    // the session, in the hub and in the member app.
+    for (const [area, who, email] of [['hub', 'volunteer', 'volunteer@meadowbrook.church'], ['app', 'volunteer', 'volunteer@meadowbrook.church']]) {
+      if (only && only !== area) continue;
+      const problems = [];
+      const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+      const page = await ctx.newPage();
+      const seen = [];
+      page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+      page.on('request', (r) => { if (r.method() !== 'GET' && r.url().startsWith(base)) seen.push(`${r.method()} ${r.url().slice(base.length)}`); });
+      await page.addInitScript(() => {
+        const sub = { endpoint: 'https://push.example/smoke', unsubscribe: async () => true };
+        try { Object.defineProperty(navigator.serviceWorker, 'ready', { value: Promise.resolve({ pushManager: { getSubscription: async () => sub } }) }); } catch { /* the check below says so */ }
+      });
+      await page.goto(`${base}/login`);
+      await page.fill('#dev input[name=email]', email);
+      await page.click('#dev button');
+      await page.waitForURL(`${base}/`);
+      seen.length = 0;
+      if (area === 'hub') {
+        await page.goto(`${base}/#/`);
+        await page.click('[data-me] [data-me-btn]');
+        await page.click('[data-me] .menu [data-logout]');
+      } else {
+        await page.goto(`${base}/app/#/more`);
+        await page.click('[data-logout]');
+      }
+      await page.waitForURL(area === 'hub' ? `${base}/login` : `${base}/app/`, { timeout: 8000 }).catch(() => problems.push('sign out did not finish'));
+      const del = seen.findIndex((x) => x === 'DELETE /api/push/subscriptions');
+      const out = seen.findIndex((x) => x === 'POST /auth/logout');
+      if (del < 0) problems.push(`sign out did not remove this device's push subscription (${seen.join(', ') || 'no requests'})`);
+      else if (out < 0 || del > out) problems.push('the push subscription must be removed before /auth/logout');
+      results.push({ area, page: '(sign out removes this device from push)', who, size: 'desktop', ok: !problems.length, problems, screenshot: '' });
+      await ctx.close();
     }
   } finally {
     await browser.close();
