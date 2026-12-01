@@ -33,6 +33,7 @@ const gone = (el) => mount(el, html`<div class="m-empty">${icon('cap')}<p>We cou
 export async function classPage(el, id, { setTitle }) {
   let c;
   try { c = await get(`/me/classes/${id}`); } catch { return gone(el); }
+  if (!el.isConnected) return;
   setTitle(c.title);
   const done = c.steps.filter((s) => s.state === 'done').length;
   mount(el, html`<div class="card stack">${c.description ? html`<p style="margin:0;white-space:pre-line">${c.description}</p>` : ''}
@@ -51,6 +52,7 @@ export async function stepPage(el, classId, stepId, { setTitle }) {
   stopPlayer();
   let s;
   try { s = await get(`/me/classes/${classId}/steps/${stepId}`); } catch { return gone(el); }
+  if (!el.isConnected) return;
   setTitle(s.title);
   const note = s.kind === 'session' ? sessionNote(s) : '';
   mount(el, html`<div class="card stack">

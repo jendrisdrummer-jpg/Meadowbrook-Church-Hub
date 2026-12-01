@@ -8,6 +8,7 @@ export async function formPage(el, slug, { app, setTitle, signInHref }) {
   try { f = await get(`/public/forms/${encodeURIComponent(slug)}`); } catch {
     return mount(el, html`<div class="card m-big-action">${icon('info')}<h2 style="margin:0">This form isn’t open right now</h2><p class="muted" style="margin:0">It may have closed. Please ask the church office if you need it.</p><a class="btn" href="#/">Back home</a></div>`);
   }
+  if (!el.isConnected) return;
   setTitle(f.title);
   if (f.needs_sign_in) {
     return mount(el, html`<div class="card m-big-action">${icon('lock')}<h2 style="margin:0">${f.title}</h2><p class="muted" style="margin:0">Please sign in to fill this in.</p><a class="btn primary" href="${signInHref(`/form/${f.slug}`)}">Sign in</a></div>`);

@@ -168,6 +168,11 @@ four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size 
   status or action on the right; use this instead of 3+ narrow columns on phones.
 - **Courses (hub; code name classes):** wording comes from `labels.js` (`course()`, `courses()`, `courseLc()`; Settings → Church sets them), never typed into a page. The menu icon is `cap`. The list is a `table.list.stack-sm`. A course page is `.tabs` made of links (`.tabs a`, so a tab has its own address) over cards. The roster is a `table.list.class-roster.stack-sm` inside `.table-scroll` (name column sticky on a laptop; on a phone each person becomes a card and each step cell carries `data-label`); a "Take attendance" row of session buttons sits above it, because the table headings are hidden on a phone; each cell is a `.pill` with a word ("Here", "Absent", "Passed 100%"), never colour alone. Steps are `.step-row` lines (icon tile, title, move up/down, edit, remove). Attendance is `.att-row`s with a two-button `.seg` (Here / Absent, 44px) and a "Mark everyone here" button. The quiz builder is `.q-card`s with a tick for each right answer. Copy for staff about videos: "Upload the recording to YouTube as Unlisted (not Public)…" (once, under the link field).
 - **Courses (member app):** My courses (the church's word) is an `.m-list` card with a `.meter` per class; a class page lists steps as `.m-list` rows with a pill ("Make-up" amber, "Done" sage); a quiz is one screen of `fieldset.q` questions with 44px `.q-opt` answers. Wording is never "failed": "Not quite — try again", then "Have another look at question 2, 4."
+- **Dialogs and page changes:** any change of address (a link, the bottom bar, the back button, a typed address) closes every open `<dialog>` (`closeOpenDialogs()` in `lib.js`, on `hashchange`), so a dialog never sits over a page it wasn't opened from. The browser returns focus to the opener if it is still on the page; otherwise the router moves focus to the new page's title. Don't keep a dialog open across a route; use a page, or `history.replaceState` for a deep link as the Media panel does.
+- **Toasts:** an identical message already on screen (same words and kind) is shown once and its timer restarts, so several refused requests at once make one "You don’t have access to that."
+- **No access screen:** every page someone may not open shows the same screen, `noAccessScreen()` in `app.js` (`.no-access`: a lock, "You don’t have access to this page", how to get access, and a "Back to Home" button), whether the page is hidden by `PAGE_RULES` (the same minimum roles as the server guards) or the server answers 403 while the page loads. Never an empty frame, a "Something went wrong" error or a toast. A new page that needs more than volunteer access adds a `PAGE_RULES` entry.
+- **Count badges in the More sheet:** the dot on More is explained by a pill on the tile it counts, with words (`SHEET_WORDS` in `app.js`: "1 new" on Connect cards and Forms, "2 due" on Tasks, "3 to review" on Media).
+- **A button that needs a choice first** (Fill the month before a team is picked) stays tappable: it moves you to the choice (the team picker) and a short hint sits beside it, rather than looking disabled.
 - **Dates:** always `fmtDate`/`fmtTime`; for database timestamps in UTC use `fmtUtcDate`.
   Never call `toLocaleDateString` on a raw date.
 - **Card spacing:** cards directly inside `.grid` and `.stack` have no extra top margin; the grid
@@ -216,7 +221,7 @@ four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size 
   opens it for mouse users). Fields in a `.field` div (no `<label>`) need their own `aria-label`.
 - **Dialogs:** `dialog()` and the Media side panel call `trapTab()` so Tab wraps inside; the browser returns focus to the
   opener on close. A new `<dialog>` built by hand must do the same and set `aria-labelledby`.
-- On touch screens dense controls (chips, segmented buttons, the People status picker, Schedule add buttons) are at least 32-36px.
+- **44px touch rule (hub):** under 820px wide, and on any touch screen (`@media (max-width: 820px), (pointer: coarse)` near the end of `app.css`), every button, `.icon-btn`, `.btn.small`, filter chip (`.chip.link`), `.seg` and `.tabs` button, the header search, bell and avatar are at least 44px both ways; desktop with a mouse is unchanged. A small control that must keep its look (the round × in a chip) keeps it and grows an invisible 44px `::after` target. Dense grids (the Volunteer schedule, the People status picker) stay at 32-36px. Tick boxes are 22px (`label.check`, `.toggle-row`) and the whole label row is the target. The smoke run measures this (`scripts/ui-smoke.mjs`, "phone touch targets"). The member app's Events calendar has seven day buttons across, each at least 44px wide (tighter card padding under 520px).
 - Not covered by code: the brand colour chosen in Settings can fail contrast; a server-side check is a separate task.
 
 ## Mobile checklist
@@ -225,7 +230,7 @@ four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size 
 - Fixed bottom bars leave room for the iPhone home indicator (`env(safe-area-inset-bottom)`).
 - Inputs use the right `type`/`inputmode` so phones show the right keyboard.
 - Long tables collapse or scroll inside their card, never the page. A card holding a `table.list`
-  scrolls it sideways on phones as a safety net. Add `stack-sm` to the table (`table.list.stack-sm`) when
+  scrolls it sideways on phones as a safety net. Add `stack-sm` to the table (the Away list uses it, so it is a card list on phones) (`table.list.stack-sm`) when
   rows carry long text: on a phone each row becomes a small card (first cell is the title line, the rest wrap
   after it, `data-label="Key"` on a cell shows a label before its value, empty cells hide). Desktop is
   unchanged. Repeating services (`series-list`) use the same idea with a fixed title / rhythm / campus ·
@@ -267,3 +272,5 @@ whole card (`.home-card-link::after`), one big fact (`.home-big`: a number or he
 “See … ›” line pinned to the bottom (`.home-go`, hidden from screen readers; the title link is the one real link). Buttons and rows
 inside a card (`.home-act`, `.home-line`) sit above the stretched link with their own targets, at least 44px tall. Don't put a
 second card pattern on Home: new cards use this one. The glance cards (`.g-*`) are unchanged and run the full width.
+
+**Long values on phones.** Contact values (email on a profile) and roll call names use `overflow-wrap: anywhere` inside a `min-width: 0` flex/grid child (`.person-info`, `.roll-name`, `.roll-family`), so one unbroken string wraps inside its card and never stretches the page. Grid tracks use `minmax(min(280px, 100%), 1fr)`. The smoke run checks a long email and long roll names at 390px. **Favicon:** `public/icons/favicon.svg` is deliberately neutral (no church mark); `/favicon.ico` redirects to it. **Inline notice under a field:** `.chat-limit` (warn-soft) is the pattern for a limit message above the composer.

@@ -146,6 +146,7 @@ export default function announcementRoutes(db) {
       const c = clean({ ...row(a), ...req.body });
       db.prepare('UPDATE announcements SET title = ?, body = ?, link = ?, audience = ?, send_at = ? WHERE id = ?').run(c.title, c.body, c.link, c.audience, c.send_at, a.id);
     }
+    audit(db, req, req.body?.canceled ? 'announcement.cancel' : 'announcement.edit', { id: a.id });
     res.json(row(db.prepare('SELECT * FROM announcements WHERE id = ?').get(a.id)));
   });
 

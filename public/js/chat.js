@@ -18,6 +18,7 @@ window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/c
 
 // ---------------------------------------------------------------- formatting
 // A short placeholder so it stays on one line in the composer on a phone.
+const MAX_CHARS = 4000; // the server's limit for one message
 const composerHint = (name) => { const n = String(name || ''); return n && n.length <= 18 ? `Message ${n}` : 'Write a message'; };
 const utc = (t) => new Date(`${t.replace(' ', 'T')}Z`);
 const clock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -229,7 +230,7 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
   function drawHead() {
     const c = S.chat;
     const sub = `${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}${c.member ? '' : ' · you’re not on this team'}`;
-    if (!split) setTitle(c.name);
+    if (!split && el.isConnected) setTitle(c.name);
     mount(main.querySelector('[data-head]'), html`${split ? '' : html`<a class="icon-btn chat-back" href="#/chat" data-go-back aria-label="All chats">${icon('back')}<span class="m-back-text">Back</span></a>`}
       <button class="chat-title" data-info><b>${c.name}</b><span class="muted small">${sub}</span></button>${headActions()}`);
     drawTabs();
@@ -295,6 +296,7 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
       <div class="chat-composer">
         <div data-extras></div>
         <div class="chat-mentions hidden" data-mention-menu role="listbox"></div>
+        <p class="chat-limit hidden small" data-limit role="status"></p>
         <form class="chat-form" data-form>
           <label class="icon-btn chat-attach" title="Add a photo or file">${icon('attach')}<input type="file" multiple data-file hidden></label>
           <button type="button" class="icon-btn chat-attach" data-quick title="Give a task" aria-label="Give a task">${icon('tasks')}</button>
@@ -350,7 +352,15 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
     }
     menu.addEventListener('mousedown', (e) => e.preventDefault());
     menu.addEventListener('click', (e) => { const b = e.target.closest('[data-mention]'); if (b) choose(picks[b.dataset.mention]); });
-    text.addEventListener('input', () => { grow(); drawMentions(); });
+    // Over the 4,000-character limit: say so under the box (the Send button explains it too) rather than cutting the message.
+    const limit = main.querySelector('[data-limit]');
+    const checkLimit = () => {
+      const over = text.value.trim().length > MAX_CHARS;
+      limit.classList.toggle('hidden', !over);
+      limit.textContent = over ? `This message is ${text.value.trim().length.toLocaleString()} characters; the most we can send is ${MAX_CHARS.toLocaleString()}. Please shorten it or send it as two messages.` : '';
+      return over;
+    };
+    text.addEventListener('input', () => { grow(); drawMentions(); checkLimit(); });
     text.addEventListener('keydown', (e) => {
       if (picks.length && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); pick = (pick + (e.key === 'ArrowDown' ? 1 : picks.length - 1)) % picks.length; drawMentions(); return; }
       if (picks.length && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); choose(picks[pick]); return; }
@@ -364,12 +374,14 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
       const body = text.value.trim();
       if (S.files.some((f) => !f.id)) return toast('Wait for the upload to finish.');
       if (!body && !S.files.length) return;
+      if (checkLimit()) { text.focus(); return; }
       const mentions = [...S.mentions].filter(([, tag]) => body.includes(tag)).map(([pid]) => pid);
       const btn = main.querySelector('.chat-send');
       btn.disabled = true;
       try {
         const m = await post(`/chats/${S.id}/messages`, { body, mentions, reply_to: S.reply?.id || null, file_ids: S.files.map((f) => f.id) });
         text.value = '';
+        checkLimit();
         S.reply = null;
         S.files = [];
         S.mentions.clear();
@@ -609,10 +621,11 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
       submit: null,
       cancel: 'Close',
       body: html`${group && c.manage ? html`<form class="row" data-rename style="margin-bottom:12px"><input type="text" name="name" value="${c.name}" maxlength="80" aria-label="Group name" style="flex:1"><button class="btn small">Rename</button></form>` : ''}
-        <div class="row" style="margin-bottom:6px"><b>${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}</b><span class="spacer"></span>${group && c.manage ? html`<button type="button" class="btn small" data-add>${icon('plus')} Add people</button>` : ''}</div>
+        <div class="row" style="margin-bottom:6px"><b>${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}</b><span class="spacer"></span>${group && c.manage_members ? html`<button type="button" class="btn small" data-add>${icon('plus')} Add people</button>` : ''}</div>
         <div class="chat-members">${c.members.map((x) => html`<div class="row">${avatar(x)}<span class="grow">${displayName(x)}${x.person_id === S.list.person_id ? ' (you)' : ''}
             ${x.is_admin ? html` <span class="pill info">${group ? 'Admin' : 'Leader'}</span>` : ''}${x.user_id ? '' : html`<br><span class="muted small">Not on the app yet, so they won’t see messages</span>`}</span>
-          ${group && c.manage && x.person_id !== S.list.person_id ? html`<button type="button" class="icon-btn" data-remove="${x.person_id}" title="Remove from group" aria-label="Remove">${icon('x')}</button>` : ''}</div>`)}</div>
+          ${group && c.manage_members && x.person_id !== S.list.person_id ? html`<button type="button" class="icon-btn" data-remove="${x.person_id}" title="Remove from group" aria-label="Remove">${icon('x')}</button>` : ''}</div>`)}</div>
+        ${group && !c.manage_members ? html`<p class="muted small">Ask a leader to change who’s in this chat.</p>` : ''}
         ${group ? '' : html`<p class="muted small">This chat follows the team roster: people added to the team join it, and people taken off leave it.</p>`}
         ${group ? html`<div class="row" style="margin-top:14px">${inIt ? html`<button type="button" class="btn small ghost" data-leave>${icon('logout')} Leave group</button>` : ''}<span class="spacer"></span>${c.manage ? html`<button type="button" class="btn small danger" data-delete-group>${icon('trash')} Delete group</button>` : ''}</div>` : ''}`,
       onOpen: (d, close) => {
@@ -744,6 +757,7 @@ export async function openChat(el, { id = null, split = false, setTitle, onUnrea
 
   // ------------------------------------------------ start
   S.list = await get('/chats');
+  if (!el.isConnected) return;
   if (split || !S.id) setTitle('Chat', !split && S.list.can_create ? html`<button class="btn small" data-new-top>${icon('plus')} New group</button>` : '');
   if (!split && !S.id && actions) actions.onclick = (e) => { if (e.target.closest('[data-new-top]')) newGroup().catch(fail); };
   if (side || !S.id) drawList();

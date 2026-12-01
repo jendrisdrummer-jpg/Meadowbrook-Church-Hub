@@ -56,6 +56,7 @@ async function oneService(el, id) {
     const meta = await get(`/services/${id}`);
     s = { id, title: meta.title, starts_at: meta.starts_at, campus_id: meta.campus_id, attendance_mode: meta.campus?.attendance_mode || 'both', headcounts: meta.headcounts };
   }
+  if (!el.isConnected) return;
   setTitle(s.title || 'Take attendance');
   mount(el, html`<div class="stack" style="max-width:640px">
     <a href="#/take-attendance" class="muted small">← All services</a>

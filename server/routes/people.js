@@ -57,6 +57,8 @@ export function personFields(b, partial) {
   return out;
 }
 
+export const EMAIL_IN_USE = 'Someone already uses this email — is this a duplicate?';
+
 export default function peopleRoutes(db, { uploadDir }) {
   const r = Router();
   const getPerson = (id) => db.prepare('SELECT * FROM people WHERE id = ?').get(id);
@@ -228,7 +230,14 @@ export default function peopleRoutes(db, { uploadDir }) {
     });
     audit(db, req, 'person.create', `${f.first_name} ${f.last_name || ''}`);
     if (f.household_id) audit(db, req, 'household.member_add', { person_id: Number(id), household_id: f.household_id, role: f.household_role || 'adult', new_household: !!b.new_household });
-    res.status(201).json(getPerson(id));
+    // Not a block (a family can share one address), just a nudge: another person already uses this email.
+    // Same campus scoping as the duplicate check; only staff are told who, so a leader learns nothing new.
+    const cf = campusFilter(req.user, 'campus_id');
+    const sameEmail = f.email && !b.force ? db.prepare(`SELECT id, first_name, last_name FROM people WHERE archived = 0 AND id != ? AND lower(email) = lower(?) AND ${cf.sql} ORDER BY id LIMIT 1`).get(Number(id), f.email, ...cf.args) : null;
+    res.status(201).json({
+      ...getPerson(id),
+      ...(sameEmail ? { warning: EMAIL_IN_USE, ...(rank(req.user.role) >= rank('staff') ? { email_match: sameEmail } : {}) } : {}),
+    });
   });
 
   // Only people at the caller's campuses are compared. Below staff (leaders, stations) the match

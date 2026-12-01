@@ -9,6 +9,7 @@ export default async function team(el, id, opts = {}) {
   const manage = t.can_manage;
   const staff = can('staff');
   const chatId = (await teamChats()).get(t.id);
+  if (!el.isConnected) return;
   setTitle(t.name, html`${chatId ? html`<a class="btn" href="#/chat/${chatId}" data-message-team>${icon('chat')} Message team</a>` : ''}${manage ? html` <button class="btn" data-edit>${icon('edit')} Edit team</button>` : ''}`);
 
   // One row per person, with the set of positions they serve in.
