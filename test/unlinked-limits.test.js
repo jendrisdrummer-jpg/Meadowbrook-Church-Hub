@@ -267,6 +267,7 @@ test('link-request: a waiting linked sign-up asks staff once a week, not twice w
   // A confirmed or hand-added person is not waiting, so there is nothing to ask.
   assert.deepEqual((await call('vol', 'POST', '/me/link-request', {})).data, { linked: true, notified: false });
   // The no-person case still asks the admins to link it.
+  db.prepare('UPDATE users SET link_requested_at = NULL WHERE id = ?').run(ids.wait);
   assert.equal((await call('wait', 'POST', '/me/link-request', {})).data.notified, true);
   assert.ok(db.prepare("SELECT 1 FROM notifications WHERE user_id = ? AND title LIKE 'Account needs linking%'").get(ids.admin));
 });
@@ -279,8 +280,8 @@ test('App sign-ups marks who is waiting; Settings → Checks counts them', async
   await call('staff', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'guest' });
   const { productionChecks } = await import('../server/routes/checks.js');
   const waiting = (n) => productionChecks(db, {}).checks.find((c) => c.id === 'waiting_accounts').detail.startsWith(n);
-  // wait (no person) and the stranger; gus (no sign-up date), vol, admin and switch holders are not counted.
-  assert.ok(waiting('2 accounts are waiting'));
+  // wait and signup (no person) and the stranger; gus (no sign-up date), vol, admin and switch holders are not counted.
+  assert.ok(waiting('3 accounts are waiting'));
   await call('staff', 'PATCH', `/people/${ids.strangerPerson}`, { status: 'regular' });
-  assert.ok(waiting('1 account is waiting'));
+  assert.ok(waiting('2 accounts are waiting'));
 });
