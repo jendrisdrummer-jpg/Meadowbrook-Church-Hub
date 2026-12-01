@@ -1188,7 +1188,9 @@ async function main() {
             step('preview bad imgs');
             const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => `${i.currentSrc.replace(/\?.*/, '').slice(-24)} (${i.complete ? 'broken' : 'still loading'}, ${i.loading})`));
             if (bad.length) {
-              const why = await pv.$$eval('img', async (imgs) => Promise.all(imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).map(async (i) => { const r = await fetch(i.currentSrc); return `${r.status} ${r.headers.get('content-type')} ${(await r.arrayBuffer()).byteLength}B`; })));
+              const srcs = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => i.currentSrc));
+              const why = [];
+              for (const u of srcs) { const r = await ctx.request.get(u); why.push(`${r.status()} ${r.headers()['content-type']} ${(await r.body()).length}B`); } // (the page's own policy forbids fetch, so ask from outside)
               problems.push(`${bad.length} pictures in the preview did not load: ${bad.join(', ')} [${why.join('; ')}]`);
             }
             if (await pv.locator('[style]').count()) problems.push('the preview holds an inline style attribute');
