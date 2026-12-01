@@ -126,7 +126,8 @@ export default function givingRoutes(db) {
   };
   const ownsRecurring = (req, g) => {
     const { p, email } = mine(req);
-    return g && ((p && g.person_id === p.id) || (email && g.email.toLowerCase() === email));
+    // Email only counts for a gift not yet linked to a person: someone sharing an address can't claim a linked gift.
+    return g && ((p && g.person_id === p.id) || (g.person_id == null && email && g.email.toLowerCase() === email));
   };
 
   r.get('/giving/mine', requireRole('volunteer'), (req, res) => {
@@ -137,7 +138,7 @@ export default function givingRoutes(db) {
       WHERE (g.person_id = ? OR (g.person_id IS NULL AND lower(g.email) = ? AND ? != '')) AND g.given_on LIKE ? ORDER BY g.given_on DESC, g.id DESC`).all(p?.id ?? -1, email, email, `${year}%`);
     const recurring = db.prepare(`SELECT rg.id, rg.amount_cents, rg.fee_cents, rg.every, rg.status, rg.created_at, f.name fund, rg.fund_id
       FROM recurring_gifts rg LEFT JOIN funds f ON f.id = rg.fund_id
-      WHERE rg.status != 'canceled' AND (rg.person_id = ? OR (lower(rg.email) = ? AND ? != '')) ORDER BY rg.id`).all(p?.id ?? -1, email, email);
+      WHERE rg.status != 'canceled' AND (rg.person_id = ? OR (rg.person_id IS NULL AND lower(rg.email) = ? AND ? != '')) ORDER BY rg.id`).all(p?.id ?? -1, email, email);
     const total = gifts.filter((g) => g.status === 'succeeded').reduce((s, g) => s + g.amount_cents, 0);
     res.json({ year, total_cents: total, gifts, recurring: recurring.map((x) => ({ ...x, every_label: EVERY[x.every]?.label || x.every })) });
   });
@@ -176,7 +177,7 @@ export default function givingRoutes(db) {
   r.post('/giving/payment-method', requireRole('volunteer'), async (req, res) => {
     const { p } = mine(req);
     const row = p && db.prepare('SELECT customer_id FROM giving_customers WHERE person_id = ?').get(p.id);
-    const cust = row?.customer_id || db.prepare("SELECT customer_id FROM recurring_gifts WHERE status != 'canceled' AND lower(email) = lower(?) AND customer_id IS NOT NULL LIMIT 1").get(mine(req).email)?.customer_id;
+    const cust = row?.customer_id || db.prepare("SELECT customer_id FROM recurring_gifts WHERE status != 'canceled' AND person_id IS NULL AND lower(email) = lower(?) AND customer_id IS NOT NULL LIMIT 1").get(mine(req).email)?.customer_id;
     if (!cust) throw bad('There’s no payment method on file yet.');
     const s = await stripe('POST', '/billing_portal/sessions', { customer: cust, return_url: `${siteOrigin(req)}/app/#/giving` })
       .catch((e) => { throw new HttpError(502, `${e.message} (An admin may need to turn on Stripe’s customer portal.)`); });
@@ -324,6 +325,7 @@ export default function givingRoutes(db) {
       if (!(Number.isInteger(b.fee_fixed_cents) && b.fee_fixed_cents >= 0 && b.fee_fixed_cents <= 100)) throw bad('The fixed fee is in cents, like 30.');
       setSetting(db, 'giving_fee_fixed', b.fee_fixed_cents);
     }
+    audit(db, req, 'finance.settings', { fee_percent: b.fee_percent !== undefined, fee_fixed: b.fee_fixed_cents !== undefined });
     res.json(fees());
   });
 
@@ -339,8 +341,11 @@ export function stripeWebhook(db) {
   const methodOf = (type) => (type === 'us_bank_account' ? 'bank' : 'card');
 
   function giver(meta, email, nameGiven) {
+    // By email only when it names exactly one person: a shared address is never guessed at (the gift stays
+    // unlinked until an admin links it).
+    const byMail = email ? db.prepare('SELECT id, email, campus_id FROM people WHERE lower(email) = lower(?) AND archived = 0 ORDER BY id LIMIT 2').all(email) : [];
     const p = (meta?.person_id && db.prepare('SELECT id, email, campus_id FROM people WHERE id = ?').get(Number(meta.person_id)))
-      || (email && db.prepare('SELECT id, email, campus_id FROM people WHERE lower(email) = lower(?) AND archived = 0 ORDER BY id LIMIT 1').get(email));
+      || (byMail.length === 1 ? byMail[0] : null);
     return { person_id: p?.id ?? null, campus_id: p?.campus_id ?? null, email: email || p?.email || '', name: nameGiven || meta?.name || '' };
   }
 

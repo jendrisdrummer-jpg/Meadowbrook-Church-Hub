@@ -1259,6 +1259,41 @@ async function main() {
         await ctx.close();
       }
     }
+    // Signing out takes this device off push first (a pretend push subscription stands in for a real one), then ends
+    // the session, in the hub and in the member app.
+    for (const [area, who, email] of [['hub', 'volunteer', 'volunteer@meadowbrook.church'], ['app', 'volunteer', 'volunteer@meadowbrook.church']]) {
+      if (only && only !== area) continue;
+      const problems = [];
+      const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+      const page = await ctx.newPage();
+      const seen = [];
+      page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+      page.on('request', (r) => { if (r.method() !== 'GET' && r.url().startsWith(base)) seen.push(`${r.method()} ${r.url().slice(base.length)}`); });
+      await page.addInitScript(() => {
+        const sub = { endpoint: 'https://push.example/smoke', unsubscribe: async () => true };
+        try { Object.defineProperty(navigator.serviceWorker, 'ready', { value: Promise.resolve({ pushManager: { getSubscription: async () => sub } }) }); } catch { /* the check below says so */ }
+      });
+      await page.goto(`${base}/login`);
+      await page.fill('#dev input[name=email]', email);
+      await page.click('#dev button');
+      await page.waitForURL(`${base}/`);
+      seen.length = 0;
+      if (area === 'hub') {
+        await page.goto(`${base}/#/`);
+        await page.click('[data-me] [data-me-btn]');
+        await page.click('[data-me] .menu [data-logout]');
+      } else {
+        await page.goto(`${base}/app/#/more`);
+        await page.click('[data-logout]');
+      }
+      await page.waitForURL(area === 'hub' ? `${base}/login` : `${base}/app/`, { timeout: 8000 }).catch(() => problems.push('sign out did not finish'));
+      const del = seen.findIndex((x) => x === 'DELETE /api/push/subscriptions');
+      const out = seen.findIndex((x) => x === 'POST /auth/logout');
+      if (del < 0) problems.push(`sign out did not remove this device's push subscription (${seen.join(', ') || 'no requests'})`);
+      else if (out < 0 || del > out) problems.push('the push subscription must be removed before /auth/logout');
+      results.push({ area, page: '(sign out removes this device from push)', who, size: 'desktop', ok: !problems.length, problems, screenshot: '' });
+      await ctx.close();
+    }
   } finally {
     await browser.close();
     server.kill();
