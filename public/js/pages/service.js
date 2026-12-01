@@ -14,7 +14,7 @@ export default async function service(el, id) {
   // A phone has little room beside the search, bell and avatar: a short date, and the time kept together on the second line.
   const phone = window.matchMedia('(max-width: 820px)');
   const titleText = () => (phone.matches
-    ? `${fmtDate(s.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} at\u00a0${fmtTime(s.starts_at).replace(/\s/g, '\u00a0')}`
+    ? `${fmtDate(s.starts_at, { weekday: 'short', month: 'short', day: 'numeric' }).replace(/ (\d+)$/, '\u00a0$1')} at\u00a0${fmtTime(s.starts_at).replace(/\s/g, '\u00a0')}`
     : `${fmtDate(s.starts_at, { weekday: 'long', month: 'long', day: 'numeric' })} · ${fmtTime(s.starts_at)}`);
   const canEdit = staff && (!s.locked || can('admin'));
   const lockTip = s.locked ? 'Let people edit the plan and schedule again' : 'Stop changes to the plan and schedule (admins can still edit)';
