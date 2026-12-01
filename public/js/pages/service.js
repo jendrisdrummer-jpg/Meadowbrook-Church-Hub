@@ -23,6 +23,7 @@ export default async function service(el, id) {
   // where it would sit alone on a row of its own).
   let menuOpen = false;
   const drawActions = () => {
+    if (!el.isConnected) return; // the page was left while it loaded or while the screen was resized
     const title = titleText();
     const host = el.querySelector('[data-svc-menu-host]');
     if (!phone.matches) {
@@ -37,6 +38,7 @@ export default async function service(el, id) {
           ${canEdit ? html`<button type="button" role="menuitem" data-edit>${icon('edit')} Details</button>` : ''}</div>` : ''}</span>`);
     } else setTitle(title);
   };
+  if (!el.isConnected) return; // left while loading: don't write the header of the page they moved to
   setTitle(titleText()); // the title now; the buttons are drawn once the page below exists
   phone.onchange = () => { if (el.isConnected) { menuOpen = false; drawActions(); } };
   const onLock = async () => {
