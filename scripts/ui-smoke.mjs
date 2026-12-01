@@ -1186,8 +1186,8 @@ async function main() {
             await pv.waitForTimeout(1500);
             await pv.waitForTimeout(800);
             step('preview bad imgs');
-            const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).length);
-            if (bad) problems.push(`${bad} pictures in the preview did not load`);
+            const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => `${i.currentSrc.replace(/\?.*/, '').slice(-24)} (${i.complete ? 'broken' : 'still loading'}, ${i.loading})`));
+            if (bad.length) problems.push(`${bad.length} pictures in the preview did not load: ${bad.join(', ')}`);
             if (await pv.locator('[style]').count()) problems.push('the preview holds an inline style attribute');
             if (await pv.locator('.img-spot').count()) problems.push('the preview draws an empty photo spot (editor-only)');
             step('preview shot');
