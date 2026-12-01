@@ -342,3 +342,11 @@ fieldset.q legend { padding: 0; margin-bottom: 6px; }
 .q-opt { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
 .q-opt input { margin-top: 3px; }
 .m-list .meter { display: block; margin: 6px 0 0; }
+
+/* Events calendar on a phone: seven days across must each be at least 44px wide, so the card and the gaps are tighter. The gap between days is a transparent border (the tap target stays full width). */
+@media (max-width: 520px) {
+  .m-cal-card { padding-inline: 8px; }
+  .m-cal { gap: 2px 0; }
+  .m-cal .day { aspect-ratio: auto; min-height: 44px; border: 2px solid transparent; background-clip: padding-box; }
+  .m-cal .day.today { outline-offset: -2px; }
+}

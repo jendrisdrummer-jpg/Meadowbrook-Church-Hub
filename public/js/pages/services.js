@@ -65,7 +65,7 @@ export default async function services(el) {
           ${(byDay.get(d) || []).map((s) => {
             const open = Math.max(0, s.needed - s.filled);
             return html`<a class="cal-svc" href="#/services/${s.id}" style="--c:${s.campus_color}" title="${s.title || s.type_name || ''}">
-              <span class="t">${fmtTime(s.starts_at)}</span> ${s.campus_short || s.campus_name}
+              <span class="t">${fmtTime(s.starts_at)}</span> <span class="n">${s.campus_short || s.campus_name}</span>
               ${s.to_fill ? html`<span class="cal-flag fill" title="${s.to_fill} to fill in">${icon('edit')}</span>` : ''}
               ${s.needed ? (open ? html`<span class="cal-flag warn">${open}</span>` : html`<span class="cal-flag good">${icon('check')}</span>`) : ''}</a>`;
           })}
