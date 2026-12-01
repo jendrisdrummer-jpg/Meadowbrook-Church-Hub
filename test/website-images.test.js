@@ -241,7 +241,7 @@ test('upload: both sizes are kept, only those (never the original), under random
   assert.ok(!stored().some((f) => /evil|passwd|probe/.test(f)));
   // What is on disk is the cleaned picture (no EXIF, no hidden text), not the upload.
   for (const f of stored()) { const b = fs.readFileSync(path.join(siteDir(), f)); assert.ok(!b.includes(SECRET) && !b.includes('Exif'), f); }
-  assert.deepEqual(audits('site.image').map((x) => x.d.action), ['add']);
+  assert.deepEqual(audits('site.image').map((x) => x.d.action), ['add', 'small']);
   assert.equal(audits('site.image')[0].user_id, U.admin);
   assert.ok(!JSON.stringify(audits('site.image')).includes('SECRET'));
 });
@@ -470,6 +470,8 @@ test('delete: refused while a page, a gallery or a background uses the photo (an
   // Once the pages stop using it (one is emptied, one is deleted), the photo can go.
   assert.equal((await api('admin', 'PUT', `/site/pages/${home.data.id}/draft`, { doc: { v: 1, sections: [] }, rev: 2 })).status, 200);
   assert.equal((await api('admin', 'DELETE', `/site/pages/${page.data.id}`)).status, 200);
+  assert.equal((await api('admin', 'DELETE', `/site/images/${photos[0].id}`)).status, 409, 'a deleted page can be brought back, so its photos stay');
+  db.prepare('DELETE FROM site_pages WHERE id = ?').run(page.data.id);
   assert.equal((await api('admin', 'DELETE', `/site/images/${photos[0].id}`)).status, 200);
   void a; void b; void c; void d;
 });
@@ -562,7 +564,7 @@ test('renderer: an empty photo spot shows only while editing (labelled), as a fl
   const edit = renderPage(d, {}, {}, { edit: true }).html;
   assert.match(edit, /class="img-spot"[^>]*aria-label="Photo spot\. Choose a photo for this block\."/);
   assert.match(edit, /Add your photo/);
-  assert.match(edit, /3:2, at least 1600 px wide/);
+  assert.match(edit, /3:2, a wide photo works best/);
   const sketch = renderPage(d, {}, {}, { sketch: true }).html;
   assert.match(sketch, /img-sketch/); assert.match(sketch, /Your photo/);
   assert.ok(!/Add your photo/.test(sketch));
