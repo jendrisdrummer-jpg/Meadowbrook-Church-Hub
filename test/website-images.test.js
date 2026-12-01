@@ -637,6 +637,10 @@ test('assetMap: only the names a page uses, only what the renderer needs', () =>
   assert.match(m.usedone.token, /^\d{9,12}-[0-9a-f]{32}$/);
   assert.deepEqual({ ...m.usedone, token: 'x' }, { width: 100, height: 50, small: true, description: 'Words', decorative: false, focal: [10, 20], crop: '4-3', rev: 2, token: 'x' });
   assert.deepEqual(assetMap(db, [null, {}, { sections: 'x' }]), {});
+  // Photos inside columns are found too (a gallery or a picture in a column of a columns block).
+  db.exec("INSERT INTO site_assets (name, width, height, bytes, ext, title) VALUES ('incol1', 1, 1, 1, 'png', 'T'), ('incol2', 1, 1, 1, 'png', 'T'), ('incol3', 1, 1, 1, 'png', 'T')");
+  const nested = { sections: [{ blocks: [{ type: 'columns', props: { cols: [[{ type: 'gallery', props: { photos: [{ asset: 'incol1' }, { asset: 7 }, { asset: 'incol2' }] } }], [{ type: 'image', props: { asset: 'incol3' } }]] } }] }] };
+  assert.deepEqual(Object.keys(assetMap(db, nested)).sort(), ['incol1', 'incol2', 'incol3']);
 });
 
 // ---------------------------------------------------------------- the browser's helpers

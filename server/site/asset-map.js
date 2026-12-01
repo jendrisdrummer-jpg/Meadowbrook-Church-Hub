@@ -5,7 +5,7 @@ const names = (doc) => {
   const walk = (blocks) => {
     for (const b of Array.isArray(blocks) ? blocks : []) {
       if (b?.type === 'image' && typeof b.props?.asset === 'string') out.add(b.props.asset);
-      else if (b?.type === 'gallery') for (const p of Array.isArray(b.props?.photos) ? b.props.photos : []) if (typeof p?.asset === 'string') out.add(p.asset);
+      else if (b?.type === 'gallery') { for (const p of Array.isArray(b.props?.photos) ? b.props.photos : []) if (typeof p?.asset === 'string') out.add(p.asset); }
       else if (b?.type === 'columns') for (const c of Array.isArray(b.props?.cols) ? b.props.cols : []) walk(c);
     }
   };
