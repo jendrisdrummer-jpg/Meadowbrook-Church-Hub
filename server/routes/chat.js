@@ -9,7 +9,8 @@ import crypto from 'node:crypto';
 import { requireRole, canCampus, rank } from '../auth.js';
 import { tx, getSetting, setSetting } from '../db.js';
 import { groupLabels, lower } from '../group-label.js';
-import { bad, notFound, forbidden, int, str, required, audit } from '../http.js';
+import { bad, notFound, forbidden, int, str, required, audit, HttpError } from '../http.js';
+import { createLimiter } from '../ratelimit.js';
 import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 import { pushOnly } from '../notify.js';
 import { streams, send, hooks, closeStreams } from '../live.js';
@@ -25,6 +26,7 @@ const personName = (p) => (p.first_name ? `${p.nickname || p.first_name} ${p.las
 export default function chatRoutes(db, { uploadDir }) {
   const r = Router();
   const fileDir = path.join(uploadDir, 'chat');
+  const limits = createLimiter();
 
   // ---------------------------------------------------------------- live updates
   // Each open chat page holds a stream; `viewing` is the chat on screen (they get no push for it).
@@ -367,8 +369,16 @@ export default function chatRoutes(db, { uploadDir }) {
     // Sent as octet-stream (so no body parser touches it); the real type comes in its own header.
     const type = (req.get('x-file-type') || '').toLowerCase();
     const mime = /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : 'application/octet-stream';
+    // A cap per account (60 files or 500 MB an hour), so the disk can't be filled from one sign-in.
+    if (!limits.allowed(`chatfile:${req.user.id}`, 60, 3600e3) || !limits.allowed(`chatbytes:${req.user.id}`, 500, 3600e3)) {
+      throw new HttpError(429, 'That’s a lot of files in an hour. Please try again a little later.');
+    }
     const ext = (path.extname(name).toLowerCase().match(/^\.[a-z0-9]{1,8}$/) || [''])[0];
     const file = `${crypto.randomBytes(16).toString('hex')}${ext}`;
+    // Bytes are counted in whole megabytes (rounded up) against the 500 MB hourly allowance.
+    limits.record(`chatfile:${req.user.id}`, 60, 3600e3);
+    const mb = Math.ceil(req.body.length / 1048576);
+    for (let i = 0; i < mb; i++) limits.record(`chatbytes:${req.user.id}`, 500, 3600e3);
     fs.mkdirSync(fileDir, { recursive: true });
     fs.writeFileSync(path.join(fileDir, file), req.body);
     const info = db.prepare('INSERT INTO message_files (chat_id, user_id, name, mime, size, file) VALUES (?, ?, ?, ?, ?, ?)').run(c.id, req.user.id, name, mime, req.body.length, file);
@@ -561,9 +571,9 @@ export default function chatRoutes(db, { uploadDir }) {
     const { c, a } = group(req, req.params.id);
     leaderOnly(req, a);
     const ins = db.prepare('INSERT OR IGNORE INTO chat_members (chat_id, person_id) VALUES (?, ?)');
-    const added = [];
-    for (const p of personIds(req, req.body?.person_ids)) if (ins.run(c.id, p).changes) added.push(p);
-    if (added.length) audit(db, req, 'chat.member.add', { chat: c.id, people: added });
+    let added = 0;
+    for (const p of personIds(req, req.body?.person_ids)) added += Number(ins.run(c.id, p).changes);
+    audit(db, req, 'chat.members.add', { chat: c.id, added });
     send(memberUserIds(c), c.id, { type: 'chats' });
     res.json({ members: members(c) });
   });
@@ -583,7 +593,8 @@ export default function chatRoutes(db, { uploadDir }) {
     const pid = int(req.params.personId);
     if (pid !== req.user.personId) leaderOnly(req, a);
     const before = memberUserIds(c);
-    if (db.prepare('DELETE FROM chat_members WHERE chat_id = ? AND person_id = ?').run(c.id, pid).changes) audit(db, req, 'chat.member.remove', { chat: c.id, person: pid, self: pid === req.user.personId });
+    const removed = Number(db.prepare('DELETE FROM chat_members WHERE chat_id = ? AND person_id = ?').run(c.id, pid).changes);
+    audit(db, req, 'chat.members.remove', { chat: c.id, removed, self: pid === req.user.personId });
     // A group is never left without someone to run it.
     if (!db.prepare('SELECT 1 FROM chat_members WHERE chat_id = ? AND is_admin = 1').get(c.id)) {
       db.prepare('UPDATE chat_members SET is_admin = 1 WHERE rowid = (SELECT rowid FROM chat_members WHERE chat_id = ? ORDER BY added_at LIMIT 1)').run(c.id);

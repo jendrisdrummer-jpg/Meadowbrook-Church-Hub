@@ -121,6 +121,19 @@ queue and outbox on any non-2xx answer, so a refused upload is sent again after 
 
 Recording never makes a check-in or check-out fail or roll back: an oversized event `detail` is cut down and marked `truncated: true` (lists keep their first 20). `POST /checkin/checkout` takes at most 500 `ids` (400 above), collapses duplicates, and writes one `checkout.unknown` row per request (`count`, first 20 `ids`); `checkout.code_miss` is recorded for the first 5 misses per iPad or account per campus per day (`attempt` counts them); `checkin.skipped` is one row per reason per request (`count`, first 20 `person_ids`); `checkout.mixed` stores `count`, `household_count` and the first 20 ids.
 
+### Security audit fixes (December)
+
+| Route | Behaviour |
+|---|---|
+| `POST /chats/:id/files` | 429 “That’s a lot of files in an hour. Please try again a little later.” past 60 files or 500 MB an hour per account. Files never attached to a message are deleted after 24 hours. |
+| `PATCH /users/:id` (`active: false`), `DELETE /users/:id` | Also delete the account's push subscriptions. |
+| `GET /giving/mine`, `POST /giving/recurring/:id/(cancel/update)`, `POST /giving/payment-method` | Recurring gifts match by email only while not linked to a person; someone else sharing the email gets 404. |
+| `PATCH /announcements/:id`, `DELETE /connect-cards/:id`, `PATCH /finance/settings`, `GET /admin/events/:id/signups.csv`, `DELETE /song-files/:id`, `POST /chats/:id/members`, `DELETE /chats/:id/members/:personId` | Audited (`announcement.edit`/`.cancel`, `connect_card.delete`, `finance.settings`, `event.signups_export`, `song.file_delete`, `chat.members.add`/`.remove`), ids and counts only. |
+| `POST /events/:id/signups` | The staff push reads “New event sign-up” / “Someone signed up for <event>.”; the inbox item keeps the guest's name. |
+| `POST /import/people` | Takes up to 25 MB (the global 2 MB JSON limit skips this one path); still admin only. |
+
+`GET /settings` returns `church_name` through `churchName(db)` (saved name, else the giving-statement organisation, else “Church”), and `GET /admin/production-checks` has a `church_name` row (warn while unset).
+
 ### Server fixes from the audit (batch 2)
 
 | Route | Behaviour |

@@ -396,7 +396,7 @@ Until then, review the authorised list in Settings → Sign-in & accounts (accou
   Anyone can still leave a group and post. Renaming or deleting a group is unchanged (group admins).
   Team and small-group chats keep following their rosters. Adds go through the same campus filter
   as creating a group (people outside the account’s campuses are skipped). Audited as
-  `chat.member.add` `{chat, people}`, `chat.member.remove` `{chat, person, self}` and
+  `chat.members.add` `{chat, added}`, `chat.members.remove` `{chat, removed, self}` and
   `chat.member.admin` `{chat, person, admin}`: ids only, no names. There is no age rule for minors
   yet (open owner decision).
 - **Small groups** (`routes/groups.js`) are their own model and **never grant leader access**: no

@@ -57,22 +57,22 @@ test('a volunteer, even a group admin, cannot add, remove or promote; they can s
   assert.equal((await api('vol', 'POST', `/chats/${g.id}/messages`, { body: 'Hello' })).status, 201);
   assert.equal((await api('vol', 'DELETE', `/chats/${g.id}/members/${P.vol}`)).status, 200); // leave
   assert.equal((await api('vol', 'GET', `/chats/${g.id}`)).status, 404);
-  assert.deepEqual(audits('chat.member.remove'), [{ chat: g.id, person: P.vol, self: true }]);
+  assert.deepEqual(audits('chat.members.remove'), [{ chat: g.id, removed: 1, self: true }]);
 });
 
 test('a leader adds, promotes and removes, and each is audited with ids only; staff and admin unchanged', async () => {
   const g = (await api('lead', 'POST', '/chats', { name: 'Team leads', person_ids: [P.vol] })).data;
   const before = (n) => audits(n).length;
-  const add0 = before('chat.member.add');
+  const add0 = before('chat.members.add');
   assert.equal((await api('lead', 'POST', `/chats/${g.id}/members`, { person_ids: [P.vol2, P.north] })).status, 200);
-  assert.deepEqual(audits('chat.member.add').slice(add0), [{ chat: g.id, people: [P.vol2, P.north] }]);
-  assert.equal((await api('lead', 'POST', `/chats/${g.id}/members`, { person_ids: [P.vol2] })).status, 200); // already in: nothing to audit
-  assert.equal(before('chat.member.add'), add0 + 1);
+  assert.deepEqual(audits('chat.members.add').slice(add0), [{ chat: g.id, added: 2 }]);
+  assert.equal((await api('lead', 'POST', `/chats/${g.id}/members`, { person_ids: [P.vol2] })).status, 200); // already in: audited as nothing added
+  assert.deepEqual(audits('chat.members.add').slice(add0 + 1), [{ chat: g.id, added: 0 }]);
   assert.equal((await api('lead', 'PATCH', `/chats/${g.id}/members/${P.vol2}`, { is_admin: true })).status, 200);
   assert.deepEqual(audits('chat.member.admin').pop(), { chat: g.id, person: P.vol2, admin: true });
   assert.equal((await api('lead', 'DELETE', `/chats/${g.id}/members/${P.north}`)).status, 200);
-  assert.deepEqual(audits('chat.member.remove').pop(), { chat: g.id, person: P.north, self: false });
-  assert.ok(!JSON.stringify(db.prepare('SELECT detail FROM audit_log WHERE action LIKE ?').all('chat.member.%')).includes('Test'), 'no names');
+  assert.deepEqual(audits('chat.members.remove').pop(), { chat: g.id, removed: 1, self: false });
+  assert.ok(!JSON.stringify(db.prepare('SELECT detail FROM audit_log WHERE action LIKE ?').all('chat.member%')).includes('Test'), 'no names');
 
   // Staff and admins who run a group (they must be in it to see it) work as before.
   for (const who of ['staff', 'admin']) {
