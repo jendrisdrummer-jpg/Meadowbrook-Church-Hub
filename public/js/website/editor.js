@@ -17,6 +17,7 @@ import { inPlaceFields, cleanTextMessage, cleanEditMessage, cleanPointer, isTypi
 import { dropTarget, autoScroll, plusPoints, nearestPlus, movedWords, placeWords, nameOf } from './drag.js';
 import { openGallery } from './gallery.js';
 import { openSettings } from './settings.js';
+import { rendererAssets } from './photos.js';
 import { SCREENS, layoutFor, closeTarget, forgetOrigin, barHtml, railHtml, screenPop, pagesDrawer, themeDrawer, blocksDrawer, blockTiles, sectionBar, blockBar, gutterBar, formatBar, linkBar, widthPop, pageRows, pageOutline, shortcutsBody, placePop } from './shell.js';
 
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
@@ -54,6 +55,7 @@ export default async function editor(el, pageId) {
     undoToast: null, doc: tidy(page.draft), selected: null, frameReady: false, announcedProblems: new Set(),
     want, device: want, canDesktop: true, tab: 'page', drawer: null, pagesTab: 'pages', pageQuery: '', blockQuery: '',
     panel: false, screenOpen: false, pop: null,
+    photos: [], // the photo library as the server describes it (for the page's pictures and the panel); loaded after the page opens
     rect: null, view: null, barKind: null, // where the selected item is on the canvas (reported by the frame), and which toolbars are drawn
     items: [], ptr: null, plus: null, plusHold: false, insertAt: null, // every item's place (for "+" and drop lines), the pointer, the "+" shown, where the Blocks drawer adds
     plusTimer: 0, expectFmt: false, editing: null, typingIn: null, drag: null, // typing in place: { id, field, rich, fmt, mode, href }; the field the frame said it is typing in ({ id, field }, kept until it says it has stopped, so the last words after Done still count); a drag in progress
@@ -152,7 +154,7 @@ export default async function editor(el, pageId) {
   // what the editor kept, the moment they finish.
   function drawFrame() {
     if (S.editing) return;
-    send({ type: 'html', html: renderPage(S.doc, {}, {}, { edit: true, base: '/site-preview' }).html.toString(), selected: S.selected });
+    send({ type: 'html', html: renderPage(S.doc, {}, { assets: rendererAssets(S.photos) }, { edit: true, base: '/site-preview' }).html.toString(), selected: S.selected });
   }
   // A one-use token rides in the frame's address (never sent to the server); the canvas script reads it once, clears it
   // and puts it on every message, so only the frame this editor opened is listened to.
@@ -244,7 +246,8 @@ export default async function editor(el, pageId) {
     const kind = S.selected ? ops.locate(S.doc, S.selected)?.kind : null;
     if (S.selected && !kind) S.selected = null;
     const wasFocus = document.activeElement?.dataset?.f;
-    mount(panel, !S.selected ? pagePanel(page, S.doc) : kind === 'section' ? sectionPanel(S.doc, S.selected) : blockPanel(S.doc, S.selected, pages));
+    const byName = Object.fromEntries(S.photos.map((a) => [a.name, a]));
+    mount(panel, !S.selected ? pagePanel(page, S.doc) : kind === 'section' ? sectionPanel(S.doc, S.selected, byName) : blockPanel(S.doc, S.selected, pages, byName));
     panel.querySelector('h2')?.setAttribute('tabindex', '-1');
     const wrap = $b('[data-panelwrap]');
     wrap.classList.toggle('open', S.panel);
@@ -1016,6 +1019,25 @@ export default async function editor(el, pageId) {
       if (target.tagName === 'SELECT') { if (isChange) apply((d) => ops.setProp(d, S.selected, name, value)); return; }
       apply((d) => ops.setProp(d, S.selected, name, value), { key: `${S.selected}:${f}`, redraw: false });
     } else if (scope === 'style' && isChange) apply((d) => ops.setStyle(d, S.selected, name, value));
+    else if (scope === 'bg') {
+      // The section's background photo: cover colour and strength, and the part to keep in view (the sliders move in steps of 5).
+      const a = ops.locate(S.doc, S.selected);
+      const cur = a?.kind === 'section' ? a.section.bg : null;
+      if (!cur || (target.type !== 'range' && !isChange)) return;
+      const bg = structuredClone(cur);
+      if (name === 'tone') bg.overlay.tone = value;
+      else if (name === 'opacity') bg.overlay.opacity = Number(value);
+      else if (name === 'fx') bg.focal[0] = Number(value);
+      else if (name === 'fy') bg.focal[1] = Number(value);
+      else return;
+      apply((d) => ops.setBackground(d, S.selected, bg), { key: `${S.selected}:${f}`, redraw: false });
+    } else if (scope === 'gal' && name === 'alt') {
+      const a = ops.locate(S.doc, S.selected);
+      const i = Number(target.dataset.i);
+      if (a?.kind !== 'block' || a.block.type !== 'gallery' || !a.block.props.photos[i]) return;
+      const photos = a.block.props.photos.map((p, n) => (n === i ? { ...p, alt: value } : p));
+      apply((d) => ops.setProp(d, S.selected, 'photos', photos), { key: `${S.selected}:${f}:${i}`, redraw: false });
+    }
   }
   const panel = $b('[data-panel]');
   panel.addEventListener('input', (e) => onField(e.target, false));
@@ -1060,6 +1082,32 @@ export default async function editor(el, pageId) {
     announce('Page settings saved.');
   }
 
+  // The photo library, for the chooser and the page. Failing quietly is fine: pictures then draw without their extra details.
+  async function loadPhotos() {
+    try { S.photos = (await get('/site/images')).items; } catch { return; }
+    if (!alive()) return;
+    drawFrame();
+    if (!isEditing(document.activeElement) || !$b('[data-panel]').contains(document.activeElement)) drawPanel();
+  }
+  async function pickPhotos(o) {
+    const { choosePhotos } = await import('./picker.js');
+    const got = await choosePhotos(o);
+    await loadPhotos(); // a photo may have been added inside the chooser
+    return got;
+  }
+  // After a dialog closes, the keyboard goes back to the button that opened it (the panel was redrawn meanwhile).
+  const backToPanel = (act) => { requestAnimationFrame(() => (panel.querySelector(`[data-act="${act}"]`) || panel.querySelector('h2'))?.focus()); };
+  function galleryMove(i, delta) {
+    const a = at();
+    if (a?.kind !== 'block' || a.block.type !== 'gallery') return;
+    const list = [...a.block.props.photos];
+    const j = i + delta;
+    if (!list[i] || !list[j]) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    apply((d) => ops.setProp(d, S.selected, 'photos', list), { say: `Photo moved to place ${j + 1} of ${list.length}.` });
+    $b(`[data-act="${delta < 0 ? 'gal-up' : 'gal-down'}"][data-i="${j}"]`)?.focus() || $b(`[data-act="${delta < 0 ? 'gal-down' : 'gal-up'}"][data-i="${j}"]`)?.focus();
+  }
+
   const actions = {
     select: (b) => select(b.dataset.id),
     'row-up': (b) => moveId(b.dataset.id, -1, { quiet: true }),
@@ -1070,6 +1118,36 @@ export default async function editor(el, pageId) {
     'add-section': () => addSectionGallery(),
     'add-section-end': () => addSectionGallery(),
     'pick-icon': (b) => { if (S.selected) apply((d) => ops.setProp(d, S.selected, 'name', b.dataset.value), { say: 'Symbol changed.' }); },
+    // Photos (R6). The chooser is a dialog over the library; what comes back is checked again by the registry and the server.
+    'pick-photo': async () => { const got = await pickPhotos({ title: 'Choose a photo' }); if (got && S.selected) apply((d) => ops.setProp(d, S.selected, 'asset', got[0].name), { say: 'Photo added.' }); backToPanel('pick-photo'); },
+    'remove-photo': () => { if (S.selected) apply((d) => ops.setProp(d, S.selected, 'asset', ''), { say: 'Photo removed.' }); backToPanel('pick-photo'); },
+    'gal-add': async () => {
+      const a = at();
+      if (a?.kind !== 'block' || a.block.type !== 'gallery') return;
+      const room = LIMITS.galleryPhotos - a.block.props.photos.length;
+      const got = await pickPhotos({ title: 'Add photos to the gallery', multiple: true, max: room });
+      if (got && S.selected) apply((d) => ops.setProp(d, S.selected, 'photos', [...a.block.props.photos, ...got.map((p) => ({ asset: p.name, alt: '' }))]), { say: `Added ${got.length} ${got.length === 1 ? 'photo' : 'photos'}.` });
+      backToPanel('gal-add');
+    },
+    'gal-up': (b) => galleryMove(Number(b.dataset.i), -1),
+    'gal-down': (b) => galleryMove(Number(b.dataset.i), 1),
+    'gal-remove': (b) => {
+      const a = at();
+      const i = Number(b.dataset.i);
+      if (a?.kind !== 'block' || a.block.type !== 'gallery') return;
+      apply((d) => ops.setProp(d, S.selected, 'photos', a.block.props.photos.filter((_, n) => n !== i)), { say: `Photo ${i + 1} removed.` });
+      $b(`[data-act="gal-remove"][data-i="${Math.min(i, a.block.props.photos.length - 2)}"]`)?.focus() || $b('[data-act="gal-add"]')?.focus();
+    },
+    'bg-pick': async () => {
+      const got = await pickPhotos({ title: 'Choose a background photo', hint: 'Words go on top of it, so pick a photo that is calm in the middle.' });
+      const a = at();
+      if (got && a?.kind === 'section') {
+        const old = a.section.bg;
+        apply((d) => ops.setBackground(d, S.selected, { asset: got[0].name, focal: old ? old.focal : got[0].focal, overlay: old ? old.overlay : { tone: 'scheme', opacity: 40 } }), { say: 'Background photo added.' });
+      }
+      backToPanel('bg-pick');
+    },
+    'bg-remove': () => { if (S.selected) apply((d) => ops.setBackground(d, S.selected, null), { say: 'Background photo removed.' }); backToPanel('bg-pick'); },
     'tb-edit': () => { closePop(); openPanel({ focus: true }); },
     'tb-type': () => { closePop(); startTyping(); },
     // The formatting bar. Each button asks the frame to do it; the frame answers with how things now stand, which is what is announced.
@@ -1214,6 +1292,7 @@ export default async function editor(el, pageId) {
     // Tabbing out of a pop-up closes it.
     setTimeout(() => { if (alive() && S.pop && !S.pop.el.contains(document.activeElement) && document.activeElement !== S.pop.anchor && !S.pop.anchor.contains(document.activeElement) && document.activeElement !== document.body) closePop(); }, 0);
   });
+  loadPhotos();
   drawUndo();
   drawSave('saved');
 }

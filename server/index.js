@@ -45,6 +45,7 @@ import formRoutes from './routes/forms.js';
 import meRoutes from './routes/me.js';
 import studyRoutes from './routes/studies.js';
 import websiteRoutes from './routes/website.js';
+import siteImageRoutes, { siteFileRoutes } from './routes/site-images.js';
 import previewRoutes from './site/preview.js';
 import classRoutes from './routes/classes.js';
 import { sendReminders } from './notify.js';
@@ -136,11 +137,15 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(studyRoutes(db, { now }));
   api.use(meRoutes(db));
   api.use(websiteRoutes(db));
+  api.use(siteImageRoutes(db, { uploadDir }));
   api.use(classRoutes(db, { now }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
   // A page's draft as a real web page, for the website team (the Hub's own host only).
   app.use(previewRoutes(db));
+
+  // The website team's photos: their own guarded route (never the open folder below).
+  app.use('/uploads/site', siteFileRoutes(db, { uploadDir }));
 
   // Home screen pictures are part of the public app.
   app.use('/uploads/app', express.static(path.join(uploadDir, 'app'), { maxAge: '30d', fallthrough: false }));
@@ -150,7 +155,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   app.use('/uploads', (req, res, next) => {
     let p;
     try { p = path.posix.normalize(decodeURIComponent(req.path)); } catch { return res.status(404).end(); }
-    return /^\/*(chat|songs)(\/|$)/i.test(p) ? res.status(404).end() : next();
+    return /^\/*(chat|songs|site)(\/|$)/i.test(p) ? res.status(404).end() : next();
   });
   app.use('/uploads', requireRole('volunteer'), express.static(uploadDir, {
     cacheControl: false, fallthrough: false,

@@ -23,7 +23,8 @@ import { seedLongContent } from './ui-smoke-seed.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
-const out = path.join(root, 'data', 'ui-smoke');
+// UI_SMOKE_OUT lets a run save its screenshots somewhere else (for review); --only=website runs just the Website checks (admin only).
+const out = process.env.UI_SMOKE_OUT || path.join(root, 'data', 'ui-smoke');
 
 function loadPlaywright() {
   const places = [root, process.env.PLAYWRIGHT_PATH, '/opt/node22/lib/node_modules'];
@@ -153,6 +154,7 @@ async function main() {
   const results = [];
   try {
     for (const [who, email] of ACCOUNTS) {
+      if (only === 'website' && who !== 'admin') continue;
       for (const [size, viewport] of SIZES) {
         const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch });
         const page = await ctx.newPage();
@@ -169,8 +171,8 @@ async function main() {
         await page.click('#dev button');
         await page.waitForURL(`${base}/`);
         const visits = [
-          ...(only === 'app' ? [] : HUB.map((p) => ['hub', p, `${base}/#${p}`])),
-          ...(only === 'hub' ? [] : APP.map((p) => ['app', p, `${base}/app/#${p}`])),
+          ...(only === 'app' || only === 'website' ? [] : HUB.map((p) => ['hub', p, `${base}/#${p}`])),
+          ...(only === 'hub' || only === 'website' ? [] : APP.map((p) => ['app', p, `${base}/app/#${p}`])),
         ];
         for (const [area, p, url] of visits) {
           problems = [];
@@ -1011,6 +1013,206 @@ async function main() {
             if (!(await shown('.side'))) problems.push('the Hub’s sidebar did not come back after Close');
           }
           results.push({ area: 'hub', page: '/website/edit/<id> (full-screen editor)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'hub-admin-phone-website-edit-text.png' : 'hub-admin-desktop-website-editor-heading.png' });
+        }
+        // Website → Images (R6): upload many photos (made here as plain abstract pictures, in the page), what is refused, the grid and its
+        // filters, the photo drawer (description required, focus point, crop), then the same photos on a page: a Picture block, a Gallery and a
+        // section background, in the editor and in the preview. Photos are saved by the server without their original or any metadata.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          const uploads = path.join(env.MB_UPLOADS, 'site');
+          const shown = (sel) => page.locator(sel).first().isVisible().catch(() => false);
+          const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+          const shot = async (name, theme = true) => {
+            await page.screenshot({ path: path.join(out, `${name}-light.png`) });
+            if (theme) { await dark(true); await page.screenshot({ path: path.join(out, `${name}-dark.png`) }); await dark(false); }
+          };
+          // Abstract pictures only (shapes and colour, nothing of people), drawn in the page and sent as JPEG files.
+          const makePhotos = (specs) => page.evaluate(async (list) => Promise.all(list.map(async ([name, w, h, hue]) => {
+            const c = document.createElement('canvas'); c.width = w; c.height = h;
+            const g = c.getContext('2d');
+            const grad = g.createLinearGradient(0, 0, w, h); grad.addColorStop(0, `hsl(${hue} 70% 55%)`); grad.addColorStop(1, `hsl(${(hue + 70) % 360} 65% 30%)`);
+            g.fillStyle = grad; g.fillRect(0, 0, w, h);
+            g.fillStyle = `hsla(${(hue + 150) % 360} 80% 75% / .85)`; g.beginPath(); g.arc(w * 0.7, h * 0.35, Math.min(w, h) * 0.22, 0, 7); g.fill();
+            g.fillStyle = `hsla(${(hue + 210) % 360} 60% 20% / .7)`; g.fillRect(w * 0.1, h * 0.62, w * 0.5, h * 0.12);
+            g.fillStyle = `hsla(${(hue + 30) % 360} 90% 85% / .9)`; g.fillRect(w * 0.1, h * 0.8, w * 0.3, h * 0.05);
+            const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+            const buf = new Uint8Array(await blob.arrayBuffer()); let bin = ''; for (const b of buf) bin += String.fromCharCode(b);
+            return { name, mimeType: 'image/jpeg', b64: btoa(bin) };
+          })), specs).then((l) => l.map((f) => ({ name: f.name, mimeType: f.mimeType, buffer: Buffer.from(f.b64, 'base64') })));
+          const files = await makePhotos([['stage-lights-IMG_4021.jpg', 3200, 2000, 210], ['sunrise-IMG_4022.jpg', 2400, 1600, 20], ['portrait-IMG_4023.jpg', 1500, 2000, 130], ['banner-IMG_4024.jpg', 2400, 900, 280]]);
+          const mine = '#/website/images';
+          await page.goto(`${base}/${mine}`);
+          await page.waitForSelector('.im');
+          const countCards = () => page.locator('.im-card').count();
+          if (size === 'desktop') {
+            // Empty library: a kind note, an Add photos button, and the meter at 0.
+            if (!/No photos yet/.test(await page.locator('.im-empty').textContent().catch(() => ''))) problems.push('the empty Images screen has no kind note');
+            if (!/0 of 500 photos/.test(await page.locator('[data-meter]').textContent())) problems.push('the meter does not start at 0 of 500');
+            await shot('r6-images-empty-desktop');
+            // What is refused is said kindly, and nothing is added.
+            await page.setInputFiles('[data-file]', [{ name: 'notes.jpg', mimeType: 'text/plain', buffer: Buffer.from('hello') }]);
+            await page.waitForFunction(() => /isn’t a photo we can use/.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('a text file was not refused with a kind message'));
+            await page.setInputFiles('[data-file]', [{ name: 'huge.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 1) }]);
+            await page.waitForFunction(() => /bigger than 10 MB/.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('an 11 MB file was not refused with a kind message'));
+            await page.waitForTimeout(300);
+            if (await countCards()) problems.push('a refused file was added');
+            // Four photos at once.
+            await page.setInputFiles('[data-file]', files);
+            await page.waitForFunction(() => document.querySelectorAll('.im-card').length === 4, null, { timeout: 20000 }).catch(() => problems.push('four uploaded photos did not appear'));
+            if (!/4 of 500 photos/.test(await page.locator('[data-meter]').textContent())) problems.push('the meter did not say 4 of 500');
+            if ((await page.locator('.im-card .im-pill.needs').count()) !== 4) problems.push('new photos should each say “Needs a description”');
+            if ((await page.locator('[data-filter=needs] .im-n').textContent()).trim() !== '4') problems.push('the Needs a description chip does not count 4');
+            // The disk holds the two resized copies of each photo under random names: never the original, never the file name.
+            const onDisk = fs.existsSync(uploads) ? fs.readdirSync(uploads).sort() : [];
+            if (onDisk.length !== 8) problems.push(`expected 8 files on disk (two sizes of four photos), found ${onDisk.length}`);
+            if (onDisk.some((f) => !/^[0-9a-f]{18}-(800|1920)\.(webp|jpg)$/.test(f))) problems.push(`stored file names are not random: ${onDisk.join(', ')}`);
+            const biggest = Math.max(...onDisk.map((f) => fs.statSync(path.join(uploads, f)).size));
+            if (biggest > 1.5 * 1024 * 1024) problems.push(`a stored copy is ${Math.round(biggest / 1024)} KB, which is larger than expected for a 1920 px photo`);
+            for (const f of onDisk) { const b = fs.readFileSync(path.join(uploads, f)); if (b.includes('Exif') || b.includes('IMG_402')) problems.push(`${f} holds metadata or the original name`); }
+            // The grid shows real pictures (the guarded route sends them with the signed-in cookie).
+            const loaded = await page.$$eval('.im-card img', (imgs) => imgs.filter((i) => i.complete && i.naturalWidth > 0).length);
+            if (loaded !== 4) problems.push(`${loaded} of 4 thumbnails loaded`);
+            await shot('r6-images-grid-desktop');
+            // The photo drawer: needs words, a focus point and a crop; saved, the card says Described.
+            await page.locator('.im-card').first().click();
+            await page.waitForSelector('dialog.im-drawer[open]');
+            await page.screenshot({ path: path.join(out, 'r6-photo-drawer-desktop-light.png') });
+            await page.click('dialog.im-drawer button[type=submit]');
+            if (!/describe the photo/i.test(await page.locator('.im-err').textContent())) problems.push('saving with no description did not ask for one');
+            await page.fill('textarea[name=description]', 'Colourful light shapes over a dark stage');
+            if (!/40 of 200/.test(await page.locator('[data-counter]').textContent())) problems.push('the description counter is wrong');
+            const box = await page.locator('[data-crop]').boundingBox();
+            await page.mouse.click(box.x + box.width * 0.26, box.y + box.height * 0.74);
+            const fx = Number(await page.inputValue('input[name=fx]')); const fy = Number(await page.inputValue('input[name=fy]'));
+            if (fx !== 25 || fy !== 75) problems.push(`clicking the picture set the focus point to ${fx},${fy} (wanted 25,75)`);
+            await page.selectOption('select[name=crop]', '16-9');
+            await page.screenshot({ path: path.join(out, 'r6-photo-drawer-filled-desktop-light.png') });
+            await dark(true); await page.screenshot({ path: path.join(out, 'r6-photo-drawer-filled-desktop-dark.png') }); await dark(false);
+            await page.click('dialog.im-drawer button[type=submit]');
+            await page.waitForSelector('dialog.im-drawer', { state: 'detached', timeout: 4000 }).catch(() => problems.push('the photo drawer did not close after Save'));
+            await page.waitForFunction(() => document.querySelectorAll('.im-pill.needs').length === 3, null, { timeout: 4000 }).catch(() => problems.push('after describing one photo, three should still need it'));
+            // Filters, and a photo in use can't be deleted.
+            await page.click('[data-filter=needs]');
+            if ((await countCards()) !== 3) problems.push('the Needs a description filter did not show 3');
+            await page.click('[data-filter=unused]');
+            if ((await countCards()) !== 4) problems.push('the Not used filter did not show all 4');
+            await page.click('[data-filter=all]');
+            // Describe the others quickly through the API (the form is tested above), then use them on a page.
+            const ids = await page.evaluate(async () => (await (await fetch('/api/site/images')).json()).items.map((i) => i.id));
+            for (const [n, id] of ids.entries()) await page.evaluate(async ([i, d]) => { await fetch(`/api/site/images/${i}`, { method: 'PATCH', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ description: d }) }); }, [id, `Abstract picture ${n + 1}`]);
+            // The editor: choose a photo for a Picture block, build a Gallery, add a background photo.
+            await page.goto(`${base}/#/website/pages`);
+            await page.waitForSelector('.pg-item[data-kind=page]');
+            const homeId = await page.getAttribute('.pg-item[data-kind=page]', 'data-id');
+            await page.evaluate((h) => { location.hash = h; }, `#/website/edit/${homeId}`);
+            await page.waitForSelector('.site-ed .se-bar');
+            const fr = page.frameLocator('[data-frame]');
+            await fr.locator('[data-sid]').first().waitFor();
+            await page.waitForTimeout(3300);
+            const spot = fr.locator('.img-spot').first();
+            if (!(await spot.count())) problems.push('the empty Picture block shows no labelled photo spot in the editor');
+            else if (!/Add your photo/.test(await spot.textContent())) problems.push('the photo spot is not labelled');
+            await spot.scrollIntoViewIfNeeded();
+            await spot.click();
+            await page.click('[data-rail=edit]');
+            await page.waitForSelector('[data-act=pick-photo]');
+            await page.screenshot({ path: path.join(out, 'r6-editor-picture-panel-desktop-light.png') });
+            await page.click('[data-act=pick-photo]');
+            await page.waitForSelector('dialog .im-pick-card');
+            await page.screenshot({ path: path.join(out, 'r6-picker-desktop-light.png') });
+            await dark(true); await page.screenshot({ path: path.join(out, 'r6-picker-desktop-dark.png') }); await dark(false);
+            await page.locator('dialog .im-pick-card').nth(1).click();
+            await page.click('dialog button[type=submit]');
+            await page.waitForFunction(() => { const d = document.querySelector('[data-frame]'); return Boolean(d); });
+            await fr.locator('.b-image img').first().waitFor({ timeout: 6000 }).catch(() => problems.push('the chosen photo did not appear on the page'));
+            const okImg = await fr.locator('.b-image img').first().evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false);
+            if (!okImg) problems.push('the photo on the page did not load in the editor’s frame');
+            if (await fr.locator('.img-spot').count()) { /* other empty spots may remain on the page: fine */ }
+            await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('choosing a photo did not save'));
+            await page.screenshot({ path: path.join(out, 'r6-editor-picture-desktop-light.png') });
+            // A Gallery block with three photos.
+            await page.click('[data-rail=blocks]');
+            await page.click('[data-act=add-block-tile][data-type=gallery]');
+            await page.click('[data-rail=edit]');
+            await page.click('[data-act=gal-add]');
+            await page.waitForSelector('dialog .im-pick-card');
+            for (const n of [0, 2, 3]) await page.locator('dialog .im-pick-card').nth(n).click();
+            await page.screenshot({ path: path.join(out, 'r6-picker-multiple-desktop-light.png') });
+            await page.click('dialog button[type=submit]');
+            await fr.locator('.b-gallery li').nth(2).waitFor({ timeout: 6000 }).catch(() => problems.push('the gallery did not show three photos'));
+            const galLoaded = await fr.locator('.b-gallery img').evaluateAll((imgs) => imgs.filter((i) => i.complete && i.naturalWidth > 0).length);
+            if (galLoaded !== 3) problems.push(`${galLoaded} of 3 gallery photos loaded`);
+            await page.click('[data-act=gal-down][data-i="0"]');
+            if (!(await page.evaluate(() => document.activeElement?.dataset?.act === 'gal-down' || document.activeElement?.dataset?.act === 'gal-up'))) problems.push('after moving a gallery photo, the keyboard left the buttons');
+            await fr.locator('.b-gallery').scrollIntoViewIfNeeded();
+            await page.screenshot({ path: path.join(out, 'r6-editor-gallery-desktop-light.png') });
+            // A section background on the first (hero) section: the cover colour turns the words light.
+            await fr.locator('[data-sid]').first().click({ position: { x: 4, y: 4 } });
+            await page.click('[data-rail=edit]');
+            await page.click('[data-act=bg-pick]');
+            await page.waitForSelector('dialog .im-pick-card');
+            await page.locator('dialog .im-pick-card').first().click();
+            await page.click('dialog button[type=submit]');
+            await fr.locator('.sec-bg img').first().waitFor({ timeout: 6000 }).catch(() => problems.push('the background photo did not appear'));
+            await page.selectOption('[data-f="bg:tone"]', 'black');
+            await page.selectOption('[data-f="bg:opacity"]', '60');
+            await page.waitForTimeout(400);
+            if (!(await fr.locator('[data-sid].bg-black .sec-ov.ov-60').count())) problems.push('the dark cover did not apply to the section');
+            await fr.locator('[data-sid]').first().scrollIntoViewIfNeeded();
+            await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-light.png') });
+            await dark(true); await page.screenshot({ path: path.join(out, 'r6-editor-background-desktop-dark.png') }); await dark(false);
+            await page.waitForFunction(() => document.querySelector('[data-save]').textContent.trim() === 'Saved', null, { timeout: 8000 }).catch(() => problems.push('the background did not save'));
+            // The editor frame is told nothing new: its sandbox is unchanged, and nothing in the page uses an inline style.
+            if ((await page.getAttribute('[data-frame]', 'sandbox')) !== 'allow-scripts') problems.push('the canvas frame lost its sandbox');
+            const styled = await fr.locator('[style]').count();
+            if (styled) problems.push(`${styled} elements in the editor's frame carry an inline style attribute`);
+            // The preview, as a visitor-style page: the same photos, no inline style, nothing broken.
+            const pv = await ctx.newPage();
+            await pv.goto(`${base}/site-preview/`);
+            await pv.waitForSelector('.sec-bg img');
+            await pv.waitForTimeout(500);
+            const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).length);
+            if (bad) problems.push(`${bad} pictures in the preview did not load`);
+            if (await pv.locator('[style]').count()) problems.push('the preview holds an inline style attribute');
+            if (await pv.locator('.img-spot').count()) problems.push('the preview draws an empty photo spot (editor-only)');
+            await pv.screenshot({ path: path.join(out, 'r6-preview-desktop-light.png'), fullPage: true });
+            await pv.close();
+            // A used photo can't be deleted, and the message says where.
+            await page.goto(`${base}/${mine}`);
+            await page.waitForSelector('.im-card');
+            await page.locator('.im-card').nth(0).click();
+            await page.waitForSelector('dialog.im-drawer[open]');
+            if (!(await page.locator('[data-delete]').isDisabled())) problems.push('Delete is available for a photo that is in use');
+            if (!(await page.locator('.im-uses a').count())) problems.push('the drawer does not say where the photo is used');
+            await page.screenshot({ path: path.join(out, 'r6-photo-drawer-used-desktop-light.png') });
+            await page.keyboard.press('Escape');
+          } else {
+            // Phone: the same screen, the meter, a two-column grid, the drawer as a full-width sheet, an upload from the chooser.
+            await page.waitForSelector('.im-card');
+            if (!/of 500 photos/.test(await page.locator('[data-meter]').textContent())) problems.push('no meter on the phone');
+            const w = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+            if (w > 2) problems.push(`the Images screen scrolls sideways by ${w}px on a phone`);
+            const cols = await page.$$eval('.im-grid > li', (lis) => new Set(lis.map((l) => Math.round(l.getBoundingClientRect().left))).size);
+            if (cols !== 2) problems.push(`the phone grid has ${cols} columns, wanted 2`);
+            const addBtn = await page.locator('.im-actions label.btn, .im-actions button').first().boundingBox();
+            if (!addBtn || addBtn.height < 44) problems.push('the Add photos button is under 44px tall');
+            await shot('r6-images-grid-phone');
+            await page.setInputFiles('[data-file]', [files[1]]);
+            await page.waitForSelector('dialog.im-drawer[open]', { timeout: 15000 }).catch(() => problems.push('adding one photo on a phone did not open its settings'));
+            await page.screenshot({ path: path.join(out, 'r6-photo-drawer-phone-light.png') });
+            await dark(true); await page.screenshot({ path: path.join(out, 'r6-photo-drawer-phone-dark.png') }); await dark(false);
+            const dw = await page.evaluate(() => { const r = document.querySelector('dialog.im-drawer').getBoundingClientRect(); return [Math.round(r.width), window.innerWidth]; });
+            if (dw[0] !== dw[1]) problems.push(`the phone photo drawer is ${dw[0]}px wide in a ${dw[1]}px window`);
+            const fs16 = await page.$$eval('dialog.im-drawer input, dialog.im-drawer textarea, dialog.im-drawer select', (els) => els.filter((e) => e.type !== 'range' && e.type !== 'checkbox' && e.type !== 'file' && parseFloat(getComputedStyle(e).fontSize) < 16).length);
+            if (fs16) problems.push('fields in the phone photo drawer are under 16px, so iOS would zoom in');
+            await page.keyboard.press('Escape');
+            await page.waitForTimeout(200);
+            if (await page.locator('dialog:has(.md-panel-head) [data-cancel]').count()) await page.locator('dialog.im-drawer [data-cancel]').first().click().catch(() => {});
+            await page.waitForTimeout(300);
+            const cnt = await countCards();
+            if (cnt < 5) problems.push(`expected 5 photos after the phone upload, found ${cnt}`);
+          }
+          results.push({ area: 'hub', page: '/website/images (upload, drawer, editor use)', who, size, ok: !problems.length, problems, screenshot: size === 'phone' ? 'r6-images-grid-phone-light.png' : 'r6-images-grid-desktop-light.png' });
         }
         // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
         if (who === 'groupsteam' && only !== 'app') {

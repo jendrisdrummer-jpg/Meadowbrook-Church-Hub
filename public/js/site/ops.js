@@ -2,7 +2,7 @@
 // out (the old one is never touched, so undo is just keeping the old one). No DOM, no clock, no randomness:
 // new ids are the next free ones, so tests and the browser agree. The server still runs cleanDoc on every
 // save; these keep the editor's own copy tidy and say plainly why something can't be done (OpError).
-import { has, LIMITS, BLOCKS, SECTION_TEMPLATES, SECTION_VARIANTS, SCHEMES, SPACES, WIDTHS, COLUMN_RATIOS, newBlock, freshId, countBlocks } from './registry.js';
+import { has, LIMITS, BLOCKS, SECTION_TEMPLATES, SECTION_VARIANTS, SCHEMES, SPACES, WIDTHS, COLUMN_RATIOS, OVERLAY_TONES, ASSET_NAME, cleanText, newBlock, freshId, countBlocks } from './registry.js';
 
 export class OpError extends Error {}
 
@@ -147,6 +147,23 @@ export function setSection(doc, id, name, value) {
   return { doc: next };
 }
 
+// A section's background photo: { asset, focal: [x, y], overlay: { tone, opacity } }, or null to take it away. The focal point
+// and the cover strength move in steps of 5, the same steps the page's stylesheet has classes for.
+export function setBackground(doc, id, bg) {
+  const at = locate(doc, id);
+  if (!at || at.kind !== 'section') throw new OpError('That section isn’t on the page any more.');
+  if (!SECTION_VARIANTS[at.section.variant]?.bg) throw new OpError('This kind of section can’t have a background photo.');
+  const next = clone(doc);
+  const sec = next.sections[at.si];
+  if (bg === null) { delete sec.bg; return { doc: next }; }
+  const f = Array.isArray(bg?.focal) ? bg.focal : [];
+  const pct = (n) => (Number.isInteger(n) && n >= 0 && n <= 100 ? n : 50);
+  const o = bg?.overlay && typeof bg.overlay === 'object' ? bg.overlay : {};
+  if (typeof bg?.asset !== 'string' || !ASSET_NAME.test(bg.asset)) throw new OpError('That photo can’t be used.');
+  sec.bg = { asset: bg.asset, focal: [pct(f[0]), pct(f[1])], overlay: { tone: OVERLAY_TONES.includes(o.tone) ? o.tone : 'scheme', opacity: Number.isInteger(o.opacity) && o.opacity >= 0 && o.opacity <= 80 ? o.opacity : 40 } };
+  return { doc: next };
+}
+
 // ---------------------------------------------------------------- blocks
 
 // Adds a block of `type` to a section (at the end, or at `index`), or to one column of a columns block.
@@ -267,6 +284,12 @@ export function setProp(doc, id, name, value) {
   const defs = BLOCKS[at.block.type].props;
   const kind = has(defs, name) ? defs[name] : null;
   if (!kind || kind.k === 'cols') throw new OpError('That can’t be changed here.');
+  if (kind.k === 'asset') value = typeof value === 'string' && ASSET_NAME.test(value) ? value : '';
+  if (kind.k === 'photos') {
+    if (!Array.isArray(value)) throw new OpError('That can’t be changed here.');
+    if (value.length > LIMITS.galleryPhotos) throw new OpError(`A gallery can hold ${LIMITS.galleryPhotos} photos.`);
+    value = value.filter((p) => p && typeof p.asset === 'string' && ASSET_NAME.test(p.asset)).map((p) => ({ asset: p.asset, alt: cleanText(p.alt, 200) }));
+  }
   const next = clone(doc);
   const b = locate(next, id).block;
   b.props[name] = value;

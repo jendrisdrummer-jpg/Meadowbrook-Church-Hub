@@ -4,6 +4,7 @@
 // trusted. Publishing, pictures and the public site arrive in later steps.
 import { Router } from 'express';
 import { requireSiteEditor } from '../auth.js';
+import { assetMap } from '../site/asset-map.js';
 import { getSetting, setSetting } from '../db.js';
 import { HttpError, bad, notFound, int, str, audit } from '../http.js';
 import {
@@ -140,7 +141,8 @@ export default function websiteRoutes(db) {
     let planButtonInView = null;
     for (const p of rows) {
       const doc = parse(p.draft, { v: 1, sections: [] });
-      for (const text of publishWarnings(doc)) if (warnings.length < 60) warnings.push({ id: p.id, title: p.title, text });
+      const photos = Object.fromEntries(Object.entries(assetMap(db, doc)).map(([k, v]) => [k, { description: v.description, decorative: v.decorative }]));
+      for (const text of publishWarnings(doc, photos)) if (warnings.length < 60) warnings.push({ id: p.id, title: p.title, text });
       if (p.slug === '') {
         // Is a "Plan your visit" button in the first section, so it shows on a phone without scrolling?
         const hasPlan = (blocks) => (blocks || []).some((b) => (b.type === 'button' && b.props?.link === '/plan-your-visit') || (b.type === 'columns' && (b.props?.cols || []).some(hasPlan)));

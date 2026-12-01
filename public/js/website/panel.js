@@ -4,6 +4,7 @@
 import { html, icon, options, raw } from '../lib.js';
 import { iconSvg, ICON_CHOICES } from '../site/icons.js';
 import { BLOCKS, FIELDS, SECTION_FIELDS, SECTION_VARIANTS, LIMITS, has, sectionName, firstHeadingId } from '../site/registry.js';
+import { photoUrl, descriptionState, DESCRIPTION_WORDS, sizeNote } from './photos.js';
 import { richToText } from '../site/richtext.js';
 import { locate, describe } from '../site/ops.js';
 
@@ -104,7 +105,42 @@ export function pagePanel(page, doc) {
 export const iconPicker = (current) => html`<fieldset class="field se-iconpick"><legend>${meta('icon', 'name').label}</legend>
   <div class="se-icons">${Object.entries(ICON_CHOICES).map(([n, label]) => html`<button type="button" class="se-ico" data-act="pick-icon" data-value="${n}" data-f="pick:${n}" aria-pressed="${String(current === n)}" aria-label="${label}" title="${label}">${raw(iconSvg(n))}</button>`)}</div></fieldset>`;
 
-export function sectionPanel(doc, id) {
+// ---------------------------------------------------------------- photos (R6)
+// A chosen photo: a thumbnail, its name and whether it has a description, and the buttons to change or take it away.
+// `a` is the photo as the library describes it, or null when it isn't known (it was deleted, or the library hasn't loaded).
+const photoRow = (a, name, { choose, remove, what }) => html`<div class="se-photo">
+  ${name ? (a ? html`<img class="se-thumb" src="${photoUrl(a, 800)}" alt="" width="64" height="64">` : html`<span class="se-thumb se-thumb-none" aria-hidden="true">${icon('image')}</span>`) : html`<span class="se-thumb se-thumb-none" aria-hidden="true">${icon('image')}</span>`}
+  <div class="se-photo-t"><b>${name ? (a ? a.title : 'A photo') : 'No photo yet'}</b>
+    <span class="small muted">${name && a ? DESCRIPTION_WORDS[descriptionState(a)] : name ? 'Not found in your library' : `Choose ${what}`}</span></div>
+  <div class="se-photo-b"><button type="button" class="btn small" data-act="${choose}">${name ? 'Change' : 'Choose a photo'}</button>${name ? html`<button type="button" class="btn small" data-act="${remove}">Remove</button>` : ''}</div></div>`;
+
+// The Gallery block's photos: each with a small thumbnail, its own words (blank uses the photo's description) and move/remove buttons.
+const galleryList = (photos, assets) => html`<fieldset class="se-group se-gal"><legend>Photos (${photos.length} of ${LIMITS.galleryPhotos})</legend>
+  ${photos.length ? html`<ol class="se-gallist">${photos.map((p, i) => {
+    const a = assets[p.asset];
+    return html`<li class="se-galrow"><img class="se-thumb" src="${a ? photoUrl(a, 800) : ''}" alt="" width="48" height="48">
+      <label class="field">Describe photo ${i + 1}<input type="text" data-f="gal:alt" data-i="${i}" maxlength="200" value="${p.alt}" placeholder="${a?.description || 'A short description'}" autocomplete="off"></label>
+      <div class="se-galb"><button type="button" class="btn small" data-act="gal-up" data-i="${i}" aria-label="Move photo ${i + 1} up" ${i === 0 ? 'disabled' : ''}>${icon('up')}</button><button type="button" class="btn small" data-act="gal-down" data-i="${i}" aria-label="Move photo ${i + 1} down" ${i === photos.length - 1 ? 'disabled' : ''}>${icon('down')}</button><button type="button" class="btn small" data-act="gal-remove" data-i="${i}" aria-label="Remove photo ${i + 1}">${icon('trash')}</button></div></li>`;
+  })}</ol>` : html`<p class="muted small" style="margin:0">No photos yet. A gallery looks best with ${LIMITS.galleryMin} or more.</p>`}
+  <div><button type="button" class="btn small" data-act="gal-add" ${photos.length >= LIMITS.galleryPhotos ? 'disabled' : ''}>${icon('plus')} Add photos</button></div></fieldset>`;
+
+// A section's background photo: the photo, a cover over it (so words stay readable) and where to keep in view.
+const COVER_TONES = { scheme: 'The section’s own colour', black: 'Dark', white: 'Light' };
+const COVER_STRENGTH = { 0: 'None (photo as it is)', 20: 'Light', 40: 'Medium', 60: 'Strong', 80: 'Very strong' };
+const sectionBackground = (s, assets) => {
+  const bg = s.bg || null;
+  const a = bg ? assets[bg.asset] : null;
+  return html`<fieldset class="se-group"><legend>Background photo</legend>
+    ${photoRow(a, bg?.asset, { choose: 'bg-pick', remove: 'bg-remove', what: 'a photo for behind the words' })}
+    ${bg ? html`<label class="field">Cover over the photo<select data-f="bg:tone">${Object.entries(COVER_TONES).map(([v, l]) => html`<option value="${v}" ${bg.overlay.tone === v ? 'selected' : ''}>${l}</option>`)}</select>
+        <span class="muted small">A cover keeps the words easy to read. A dark cover turns the words light.</span></label>
+      <label class="field">Cover strength<select data-f="bg:opacity">${Object.entries(COVER_STRENGTH).map(([v, l]) => html`<option value="${v}" ${Math.round(bg.overlay.opacity / 20) * 20 === Number(v) ? 'selected' : ''}>${l}</option>`)}</select></label>
+      <fieldset class="field im-focus"><legend>Keep in view</legend>
+        <label class="im-range">Left to right <input type="range" data-f="bg:fx" min="0" max="100" step="5" value="${bg.focal[0]}"></label>
+        <label class="im-range">Top to bottom <input type="range" data-f="bg:fy" min="0" max="100" step="5" value="${bg.focal[1]}"></label></fieldset>` : ''}</fieldset>`;
+};
+
+export function sectionPanel(doc, id, assets = {}) {
   const at = locate(doc, id);
   const s = at.section;
   const n = at.si;
@@ -113,6 +149,7 @@ export function sectionPanel(doc, id) {
     <h2 class="se-h">${sectionName(s, n)}</h2>
     <p class="muted small" style="margin:0">Section ${n + 1} of ${doc.sections.length}</p>
     <p class="muted small" style="margin:0">Layout, colours and spacing are on the section’s toolbar (Style), and its width and order on the right edge. Add, move or remove it from the toolbar too.</p>
+    ${SECTION_VARIANTS[s.variant]?.bg ? sectionBackground(s, assets) : ''}
     <fieldset class="se-group"><legend>In this section</legend>
       ${s.blocks.length ? html`<ul class="se-tree">${blocks(s.blocks)}</ul>` : html`<p class="muted small" style="margin:0">This section is empty. Add a block, or remove the section.</p>`}
       ${addBlockRow(s.id, null, s.blocks.length < LIMITS.blocksPerSection)}
@@ -120,22 +157,25 @@ export function sectionPanel(doc, id) {
   </div>`;
 }
 
-export function blockPanel(doc, id, pages) {
+export function blockPanel(doc, id, pages, assets = {}) {
   const at = locate(doc, id);
   const b = at.block;
   const def = BLOCKS[b.type];
   const sname = sectionName(at.section, at.si);
   const where = at.parent ? `in a column, in “${sname}”` : `in “${sname}”`;
-  const props = Object.entries(def.props).filter(([, k]) => k.k !== 'cols' && k.k !== 'asset');
+  const props = Object.entries(def.props).filter(([, k]) => k.k !== 'cols' && k.k !== 'asset' && k.k !== 'photos');
   const styles = Object.entries(def.styles);
   const others = doc.sections.map((s, i) => ({ value: s.id, label: `${i + 1} · ${sectionName(s, i)}` }));
   return html`<div class="stack">
     <h2 class="se-h">${def.label}</h2>
     <p class="muted small" style="margin:0">${where}. ${def.hint}</p>
     ${actionBar('block', { up: at.index > 0, down: at.index < at.list.length - 1, section: false })}
+    ${b.type === 'image' ? html`<div class="se-group">${photoRow(assets[b.props.asset], b.props.asset, { choose: 'pick-photo', remove: 'remove-photo', what: 'a photo from your library' })}
+      ${assets[b.props.asset] && sizeNote(assets[b.props.asset]) ? html`<p class="muted small" style="margin:0">${sizeNote(assets[b.props.asset])}</p>` : ''}
+      ${b.props.asset && !b.props.alt && !b.props.decorative && assets[b.props.asset] ? html`<p class="muted small" style="margin:0">${descriptionState(assets[b.props.asset]) === 'needs' ? 'This photo has no description yet. Add one below, or in its settings on the Images screen.' : 'With nothing typed below, the photo’s own description is used.'}</p>` : ''}</div>` : ''}
+    ${b.type === 'gallery' ? galleryList(b.props.photos, assets) : ''}
     <div class="se-group">
       ${props.map(([name, kind]) => (b.type === 'icon' && name === 'name' ? iconPicker(b.props.name) : field({ kind, label: meta(b.type, name).label, hint: meta(b.type, name).hint, values: meta(b.type, name).values, value: b.props[name], f: `prop:${name}`, pages })))}
-      ${b.type === 'image' ? html`<p class="muted small" style="margin:0">Choosing a picture comes in a later step. For now this shows a box where it will go.</p>` : ''}
       ${styles.map(([name, kind]) => field({ kind: { k: 'enum', values: kind.values }, label: meta(b.type, name).label, values: meta(b.type, name).values, value: b.style[name] ?? kind.values[0], f: `style:${name}` }))}
     </div>
     ${b.type === 'columns' ? b.props.cols.map((c, i) => html`<fieldset class="se-group"><legend>Column ${i + 1}</legend>

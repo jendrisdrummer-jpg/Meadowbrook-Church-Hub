@@ -9,8 +9,7 @@ body.editing.ptr [data-bid]:hover { box-shadow: 0 0 0 1px rgba(26, 86, 196, 0.45
 body.editing [data-sid].is-selected, body.editing.ptr [data-sid].is-selected:hover { box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #1a56c4; }
 body.editing [data-bid].is-selected, body.editing.ptr [data-bid].is-selected:hover { box-shadow: 0 0 0 4px #fff, 0 0 0 6px #1a56c4; z-index: 2; }
 /* An empty photo spot is labelled in the editor only; the published page draws its own fallback. */
-body.editing .img-ph { position: relative; display: grid; place-items: center; }
-body.editing .img-ph::after { content: "Add your photo"; color: var(--c-muted); font: 500 14px / 1.2 system-ui, sans-serif; }
+body.editing .img-spot { cursor: pointer; }
 /* The name tag: a block's sits above it (never over its words); a section's sits in its top corner. */
 /* Only sections carry a name tag; the panel names the selected block. */
 body.editing [data-sid].is-selected::before {

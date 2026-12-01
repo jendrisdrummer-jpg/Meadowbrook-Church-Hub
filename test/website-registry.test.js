@@ -284,7 +284,9 @@ test('renderer: edit attributes appear only in edit mode', () => {
   assert.match(renderPage(cleanDoc({ sections: [{ blocks: [] }, { blocks: [] }] }).doc, {}, {}, { edit: true }).html, /data-label="Section 2"/, 'no heading and no kind: “Section N”');
   assert.match(renderPage(buildTemplate('kids', { church: 'X' }), {}, {}, { edit: true }).html, /data-label="Classes for every age"/, 'a section is named by its first heading');
   assert.match(edit, /data-label="Heading"/);
-  assert.equal(edit.replace(/ data-(sid|bid|field|label|col)="[^"]*"/g, ''), plain, 'edit mode adds those attributes and nothing else');
+  // (Editing also draws a labelled spot where a picture block has no photo; the published page draws nothing there.)
+  const noSpots = edit.replace(/<figure class="b b-image shape-[a-z0-9-]+" data-bid="[^"]*" data-label="[^"]*"><div class="img-spot"[^>]*>.*?<\/div><\/figure>/g, '');
+  assert.equal(noSpots.replace(/ data-(sid|bid|field|label|col)="[^"]*"/g, ''), plain.replace(/<figure class="b b-image shape-[a-z0-9-]+"><\/figure>/g, ''), 'edit mode adds those attributes and nothing else');
 });
 
 test('renderer: heading levels never skip, with one H1 per page', () => {
@@ -315,4 +317,8 @@ test('site.css: every colour scheme passes WCAG AA for text, links, buttons and 
     for (const [a, b, min] of need) assert.ok(contrast(t[a], t[b]) >= min, `${m[1]}: ${a} on ${b} is ${contrast(t[a], t[b]).toFixed(2)}`);
   }
   assert.ok(!/@import|url\(\s*['"]?https?:|expression\(/i.test(css), 'no outside requests from the stylesheet');
+  // A cover over a background photo reuses the dark and light colours; the copies must not drift from the schemes.
+  const body = (sel) => css.match(new RegExp(`${sel.replace(/[.]/g, '\\.')}\\s*\\{([^}]*)\\}`))[1].replace(/\s+/g, ' ').trim();
+  assert.equal(body('.sec.bg-black'), body('.scheme-dark'));
+  assert.equal(body('.sec.bg-white'), body('.scheme-light'));
 });

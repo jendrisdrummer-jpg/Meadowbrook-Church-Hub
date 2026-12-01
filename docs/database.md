@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (51 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (52 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -118,7 +118,7 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 |---|---|
 | `site_pages` → campuses (SET NULL), users (SET NULL) | One row per page: `slug` (UNIQUE; `''` is the home page; lower-case a-z0-9 and `-`, one `/` at most; first segments such as `api`, `app`, `uploads` are reserved in code), `title`, optional `campus_id`, small JSON `nav` and `seo`, `draft` (the page document, JSON, rebuilt by `cleanDoc` on every save, 300 KB at most), `draft_rev` (bumped on each save; an older copy can’t overwrite), `published` and `published_at` (empty until the Publish step), `deleted_at` (soft delete; the address stays taken). |
 | `site_publishes` → users (SET NULL) | What each Publish replaced, so a publish can be rolled back. Empty until the Publish step. |
-| `site_assets` → users (SET NULL) | The picture library (name, size, description). Empty until the pictures step; a page can only name a picture that has a row here. |
+| `site_assets` → users (SET NULL) | The photo library (R6, migration **52** adds most columns). `name` is random (18 hex characters, never the uploaded file name) and is how pages name a photo; `width`/`height`/`bytes` and `ext` (`jpg`, `png` or `webp`) describe the big copy, `small_ext`/`small_bytes` the 800 px copy (`''` until it is uploaded); `alt` is the photo’s description (up to 200 characters), `decorative` says it needs none, `title` is the name shown on the Images screen (never on the site), `focal_x`/`focal_y` (0 to 100, steps of 5) and `crop` (`''`, `square`, `4-3`, `16-9`, `3-4`), and `rev` (bumped when the file is replaced, so browsers fetch the new one). At most 500 rows (checked in code with the insert, not by the database). Files are `<uploads>/site/<name>-1920.<ext>` and `-800.<ext>`: only the resized copies, never the original. A page can only name a photo that has a row here; deleting is refused while a page, gallery or background uses it. |
 
 ### Giving (Finance permission only)
 | Table | Purpose |
