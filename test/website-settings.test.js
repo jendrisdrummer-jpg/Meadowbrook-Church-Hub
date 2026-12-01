@@ -186,3 +186,12 @@ test('the preview shows the announcement (escaped) and uses the title pattern; t
   assert.match(text, /noindex/);
   assert.match(text, /<link rel="icon" href="\/uploads\/site\/photo3-800\?v=1&amp;t=\d+-[0-9a-f]{32}">/, 'the favicon is a signed link');
 });
+
+test('announcement bar: the link says what it is about, and room is kept for the close button', () => {
+  const out = renderAnnouncement({ announce: { on: true, text: 'New time <b>9</b>', link: '/kids', dismissible: true } });
+  assert.match(out, /Learn more<span class="sr-only"> about New time &lt;b&gt;9&lt;\/b&gt;<\/span>/);
+  assert.match(out, /class="ann scheme-brand ann-dis"/);
+  assert.match(renderAnnouncement({ announce: { on: true, text: 'Hi', link: 'https://example.org', dismissible: false } }), /about Hi \(opens in a new tab\)/);
+  const css = fs.readFileSync(new URL('../public/site/site.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ann-dis \.ann-bar \{ padding-inline: /);
+});

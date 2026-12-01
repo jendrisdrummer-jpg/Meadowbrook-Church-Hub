@@ -6,7 +6,7 @@ import { get, put, html, mount, icon, toast, fail, $, $$ } from '../lib.js';
 import { SITE_LIMITS, SOCIALS, APPS, DESC_GOOD, pageTitle, patternProblem, announcement, cleanSiteSettings } from '../site/site-settings.js';
 import { photoUrl } from './photos.js';
 
-const photoRow = (a, kind, label, help) => html`<div class="field"><span class="st-lab" id="st-${kind}-l">${label}</span>
+const photoRow = (a, kind, label, help) => html`<div class="field st-photo"><span class="st-lab" id="st-${kind}-l">${label}</span>
   <div class="se-photo" role="group" aria-labelledby="st-${kind}-l">
     ${a ? html`<img class="se-thumb" src="${photoUrl(a, 800)}" alt="" width="64" height="64">` : html`<span class="se-thumb se-thumb-none" aria-hidden="true">${icon('image')}</span>`}
     <div class="se-photo-t"><b>${a ? a.title : 'None chosen'}</b><span class="small muted">${help}</span></div>
@@ -51,24 +51,24 @@ export default async function siteSettings(el, tab = 'general') {
         <label class="field">Message<input type="text" name="ann_text" maxlength="${SITE_LIMITS.announce + 20}" value="${a.text}" autocomplete="off" aria-describedby="st-ann-count" ${errors.announce_text ? html`aria-invalid="true"` : ''}>
           <span class="muted small" id="st-ann-count" data-ann-count>${a.text.length} of ${SITE_LIMITS.announce}</span>${err(errors, 'announce_text')}</label>
         <label class="field">Link (optional)<input type="text" name="ann_link" value="${a.link}" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" ${errors.announce_link ? html`aria-invalid="true"` : ''}>
-          <span class="muted small">A page on this site, like /plan-your-visit, or a full address starting with https://. The whole message becomes the link text “Learn more”.</span>${err(errors, 'announce_link')}</label>
+          <span class="muted small">A page on this site, like /plan-your-visit, or a full address starting with https://. A “Learn more” link is added after your message.</span>${err(errors, 'announce_link')}</label>
         <label class="check"><input type="checkbox" name="ann_x" ${a.dismissible ? 'checked' : ''}> <span>Guests can close it</span></label>
       </div>
-      <div class="st-strip-wrap"><span class="small muted">What guests will see</span>
+      <div class="st-strip-wrap" data-strip-wrap ${a.on ? '' : 'hidden'}><span class="small muted">What guests will see</span>
         <div class="st-strip" data-strip role="note">${a.on ? (ann ? html`<span class="st-strip-t">${ann.text}${ann.link ? html` <span class="st-strip-link">Learn more</span>` : ''}</span>${ann.dismissible ? html`<span class="st-strip-x" aria-hidden="true">${icon('x')}</span>` : ''}` : html`<span class="st-strip-t st-strip-empty">Write a message to see it here.</span>`) : html`<span class="st-strip-t st-strip-empty">The bar is off.</span>`}</div></div>
     </section>
     <section class="card stack st-sec"><h2 class="st-h">Contact</h2>
-      <p class="muted small" style="margin:0">Typed once; the footer and the Contact blocks use it.</p>
+      <p class="muted small" class="im-flat">Typed once; the footer and the Contact blocks use it.</p>
       ${text('phone', 'Phone', g.contact.phone, { max: SITE_LIMITS.phone, type: 'tel', mode: 'tel', e: errors })}
       ${text('email', 'Email', g.contact.email, { max: SITE_LIMITS.email, type: 'text', mode: 'email', e: errors })}
       ${text('hours', 'Office hours', g.contact.hours, { max: SITE_LIMITS.hours, ph: 'Tuesday to Friday, 9 to 4', e: errors })}
     </section>
     <section class="card stack st-sec"><h2 class="st-h">Social links</h2>
-      <p class="muted small" style="margin:0">Full addresses starting with https://. Leave any you don’t use empty.</p>
+      <p class="muted small" class="im-flat">Full addresses starting with https://. Leave any you don’t use empty.</p>
       ${Object.entries(SOCIALS).map(([k, label]) => text(`social_${k}`, label, g.social[k], { max: SITE_LIMITS.url, mode: 'url', e: errors, key: `social_${k}` }))}
     </section>
     <section class="card stack st-sec"><h2 class="st-h">Your app</h2>
-      <p class="muted small" style="margin:0">For the “Get the app” block. Plain buttons that go to these addresses.</p>
+      <p class="muted small" class="im-flat">For the “Get the app” block. Plain buttons that go to these addresses.</p>
       ${Object.entries(APPS).map(([k, label]) => text(`apps_${k}`, label, g.apps[k], { max: SITE_LIMITS.url, mode: 'url', e: errors, key: `apps_${k}` }))}
     </section>
     <section class="card stack st-sec"><h2 class="st-h">Footer credit</h2>
@@ -91,8 +91,8 @@ export default async function siteSettings(el, tab = 'general') {
     </section>
     <section class="card stack st-sec"><h2 class="st-h">Description</h2>
       <label class="field">Default description<textarea name="description" rows="3" maxlength="${SITE_LIMITS.description + 20}" aria-describedby="st-desc-n">${s.description}</textarea>
-        <span class="muted small" id="st-desc-n" data-desc-n aria-live="polite">${len} characters. ${state}</span>${err(errors, 'description')}</label>
-      <p class="muted small" style="margin:0">Used when a page has no description of its own (set per page in the editor’s Page settings). Say who you are, where, and who is welcome.</p>
+        <span class="muted small" id="st-desc-n" data-desc-n>${len} characters. ${state}</span>${err(errors, 'description')}</label>
+      <p class="muted small" class="im-flat">Used when a page has no description of its own (set per page in the editor’s Page settings). Say who you are, where, and who is welcome.</p>
     </section>
     <section class="card stack st-sec"><h2 class="st-h">Share picture</h2>
       ${photoRow(share, 'share_image', 'Picture for shared links', 'Shown when someone shares a link in a message or on social media. A wide picture works best (about 1200 × 630).')}${err(errors, 'share_image')}
@@ -104,7 +104,7 @@ export default async function siteSettings(el, tab = 'general') {
       <label class="toggle-row"><span><b>Hide the whole site from search engines</b><span class="muted small st-block">Turn this on for a test site while you are building it, and off for the real one. It asks search engines not to list any page.</span></span><input type="checkbox" class="switch" role="switch" name="noindex" ${s.noindex ? 'checked' : ''}></label>
     </section>
     <section class="card stack st-sec"><h2 class="st-h">Google Business Profile</h2>
-      <p class="muted small" style="margin:0">Guests often find a church on Google Maps before they find the website. A few things help.</p>
+      <p class="muted small" class="im-flat">Guests often find a church on Google Maps before they find the website. A few things help.</p>
       <ul class="st-check"><li>Make one profile for each campus, not one for the whole church.</li><li>Use the same name, address, phone number and service times as this site.</li>
         <li>Link each profile to that campus’s page on this site (for example your Times and locations page).</li><li>Add a few photos of the building and the entrance so guests know where to go.</li>
         <li>When your times change, change them in both places.</li></ul>
@@ -127,6 +127,13 @@ export default async function siteSettings(el, tab = 'general') {
       const s = draft.seo;
       s.title_pattern = v('title_pattern'); s.description = v('description'); s.noindex = f.elements.noindex.checked;
     }
+  };
+  // A problem on a field that has a box goes to that box; one on a photo (logo, favicon, share picture) goes to its Change button.
+  const focusFirstBad = () => {
+    const bad = $('[aria-invalid="true"]', el);
+    if (bad) { bad.focus(); return; }
+    const k = ['logo', 'favicon', 'share_image'].find((x) => errors[x]);
+    if (k) $(`[data-pick="${k}"]`, el)?.focus();
   };
   const redraw = (focus) => { draw(); if (focus) $(focus, el)?.focus(); };
 
@@ -153,6 +160,7 @@ export default async function siteSettings(el, tab = 'general') {
   };
   el.onchange = (e) => { if (e.target.name === 'ann_on') { read(); $('.st-ann-fields', el).hidden = !draft.general.announce.on; drawStrip(); } else if (e.target.name === 'ann_x') { read(); drawStrip(); } };
   function drawStrip() {
+    $('[data-strip-wrap]', el).hidden = !draft.general.announce.on; // off: nothing to show, so no strip and no label
     const ann = announcement({ announce: draft.general.announce });
     const a = draft.general.announce;
     mount($('[data-strip]', el), a.on ? (ann ? html`<span class="st-strip-t">${ann.text}${ann.link ? html` <span class="st-strip-link">Learn more</span>` : ''}</span>${ann.dismissible ? html`<span class="st-strip-x" aria-hidden="true">${icon('x')}</span>` : ''}` : html`<span class="st-strip-t st-strip-empty">Write a message to see it here.</span>`) : html`<span class="st-strip-t st-strip-empty">The bar is off.</span>`);
@@ -165,7 +173,7 @@ export default async function siteSettings(el, tab = 'general') {
     // Checked here first for a quick, specific answer; the server checks again.
     const check = cleanSiteSettings(part, { general: S.general, seo: S.seo }, (n) => (Object.values(photos).find((p) => p?.name === n) ? { width: 1, height: 1 } : null));
     errors = check.errors;
-    if (Object.keys(errors).length) { draw(); $('[aria-invalid="true"]', el)?.focus(); toast(Object.values(errors)[0], 'bad'); return; }
+    if (Object.keys(errors).length) { draw(); focusFirstBad(); toast(Object.values(errors)[0], 'bad'); return; }
     const btn = $('button[type=submit]', el);
     btn.disabled = true;
     try {
@@ -178,7 +186,7 @@ export default async function siteSettings(el, tab = 'general') {
     } catch (x) {
       if (x.status === 409 && x.data?.general) {
         S = x.data; Object.assign(draft, { general: structuredClone(S.general), seo: structuredClone(S.seo) }); Object.assign(photos, S.photos); dirty = false; draw();
-      } else if (x.data?.errors) { errors = x.data.errors; draw(); }
+      } else if (x.data?.errors) { errors = x.data.errors; draw(); focusFirstBad(); }
       fail(x);
       btn.disabled = false;
     }

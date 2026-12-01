@@ -2193,16 +2193,19 @@ dialog.md-panel.im-drawer { width: min(460px, 100vw); }
 .st-ann-fields { display: grid; gap: 12px; }
 .st-ann-fields[hidden] { display: none; }
 .st-strip-wrap { display: grid; gap: 6px; }
-.st-strip { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 8px 14px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-weight: 600; text-align: center; }
+.st-strip { position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 8px 44px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-weight: 600; text-align: center; }
 .st-strip-link { text-decoration: underline; }
 .st-strip-empty { font-weight: 500; opacity: .9; }
-.st-strip-x { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; }
+.st-strip-x { position: absolute; right: 10px; top: 50%; margin-top: -12px; display: inline-grid; place-items: center; width: 24px; height: 24px; }
 .st-ex { margin: 0; }
 .st-share-wrap { display: grid; gap: 6px; }
 .st-share { max-width: 420px; border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; background: var(--panel); }
-.st-share img, .st-share-none { display: grid; place-items: center; width: 100%; aspect-ratio: 1.91 / 1; object-fit: cover; background: var(--panel-2); color: var(--muted); text-align: center; padding: 8px; font-size: .875rem; }
+.st-share img, .st-share-none { display: grid; place-items: center; width: 100%; aspect-ratio: 1.91 / 1; object-fit: cover; background: var(--panel-2); color: var(--muted); text-align: center; font-size: .875rem; }
+.st-share-none { padding: 8px; }
 .st-share-t { display: grid; gap: 2px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.st-photo + .st-photo { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
 .st-check { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+@media (max-width: 699px), (pointer: coarse) { .st-tabs a { min-height: 44px; } }
 @media (max-width: 699px) { .st-sec { padding: 14px; } .st-share { max-width: none; } .st input:not([type=checkbox]), .st textarea { font-size: 1rem; } }
 /* The drawer's body is its only scroller; clipping (not hiding) stops the browser from scrolling the whole panel up when a field takes focus. */
 dialog.md-panel.im-drawer { overflow: clip; }

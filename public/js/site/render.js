@@ -24,7 +24,7 @@ export function renderAnnouncement(general, opts = {}) {
   const base = typeof opts.base === 'string' && /^\/[a-z0-9-]*$/.test(opts.base) ? opts.base : '';
   const link = a.link ? (a.link.startsWith('/') ? base + a.link : a.link) : '';
   const ext = link && isExternal(link);
-  return html`<div class="ann scheme-brand" role="region" aria-label="Announcement">${a.dismissible ? html`<input type="checkbox" class="ann-x" id="ann-x" aria-label="Close this announcement">` : ''}<div class="ann-bar"><p>${a.text}${link ? html` <a href="${link}"${ext ? raw(' target="_blank" rel="noopener"') : ''}>Learn more${ext ? html`<span class="sr-only"> (opens in a new tab)</span>` : ''}</a>` : ''}</p>${a.dismissible ? html`<label class="ann-close" for="ann-x" aria-hidden="true">×</label>` : ''}</div></div>`.toString();
+  return html`<div class="ann scheme-brand${a.dismissible ? ' ann-dis' : ''}" role="region" aria-label="Announcement">${a.dismissible ? html`<input type="checkbox" class="ann-x" id="ann-x" aria-label="Close this announcement">` : ''}<div class="ann-bar"><p>${a.text}${link ? html` <a href="${link}"${ext ? raw(' target="_blank" rel="noopener"') : ''}>Learn more<span class="sr-only"> about ${a.text}${ext ? ' (opens in a new tab)' : ''}</span></a>` : ''}</p>${a.dismissible ? html`<label class="ann-close" for="ann-x" aria-hidden="true">×</label>` : ''}</div></div>`.toString();
 }
 
 // opts: { edit: true } adds data-sid / data-bid / data-field for the editor and nothing else, and draws a labelled spot
