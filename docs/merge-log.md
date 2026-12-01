@@ -144,4 +144,11 @@ Migrations 50, 51 and 52. The owner merged it after a fresh backup; Render showe
 
 Next: the sign-up change (audit M4: accounts waiting until staff link or confirm them, owner chose option (a)) is being built for the next deploy. #163 (Mux and YouTube archive) is still held and now needs migration 53 or later.
 
+**Deployed 1 December 2026, 5:53 PM CT:** PR #225 (`release/2026-12-01c`). It held:
+- #224: new and unconfirmed accounts see only public things until staff confirm them, or an admin links them (audit M4). Settings → Checks counts waiting accounts. Owner decision: any staff member can confirm a self sign-up.
+- #223: the iPhone app is ready for TestFlight (beta bundle id, `mobile/TESTFLIGHT.md`). The owner uploaded build 1.0 (1) the same evening and installed it through internal testing.
+- Docs only: #222 (merge log).
+
+No migrations. The owner merged it after a fresh backup; Render showed Live and Checks reported "Nothing here blocks real use" (sign-in set to "directory" on purpose). Rollback: none so far.
+
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
