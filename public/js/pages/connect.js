@@ -77,7 +77,7 @@ export default async function connect(el) {
   async function drawSignups() {
     const list = (await get(`/signups?status=${status}`)).filter((p) => !campusQuery() || !p.campus_id || campusQuery().endsWith(`=${p.campus_id}`));
     mount(el, html`<p class="muted" style="margin-top:-6px">People who created their own account in the church app. They’re already in People; give them a household and campus, and say hello. Until you change their status to Regular attender or Member, they can only see public things in the app.</p>
-      ${list.length ? html`<div class="card"><table class="list"><tbody>${list.map((p) => html`<tr>
+      ${list.length ? html`<div class="card" style="overflow-x:auto"><table class="list"><tbody>${list.map((p) => html`<tr>
         <td><a href="#/people/${p.id}"><b>${p.first_name} ${p.last_name}</b></a>${p.waiting ? html` <span class="pill warn">Waiting for confirmation</span>` : ''}<div class="muted small">${p.email}${p.phone ? ` · ${p.phone}` : ''}</div></td>
         <td class="muted small nowrap">Joined ${fmtDate(p.signed_up_at.slice(0, 10))}${p.campus_short ? ` · ${p.campus_short}` : ''}</td>
         <td style="text-align:right" class="nowrap">${p.welcomed_at ? html`<button class="btn small ghost" data-unwelcome="${p.id}">Reopen</button>` : html`<button class="btn small primary" data-welcome="${p.id}">${icon('check')} Followed up</button>`}</td></tr>`)}</tbody></table></div>`
