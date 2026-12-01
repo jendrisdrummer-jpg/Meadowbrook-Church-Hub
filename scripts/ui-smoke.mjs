@@ -1172,6 +1172,7 @@ async function main() {
             if (styled) problems.push(`${styled} elements in the editor's frame carry an inline style attribute`);
             // The preview, as a visitor-style page: the same photos, no inline style, nothing broken.
             const pv = await ctx.newPage();
+            await pv.bringToFront(); // a page in a background tab has its timers held back, which would stall the scroll below
             await pv.goto(`${base}/site-preview/`);
             await pv.waitForSelector('.sec-bg img');
             await pv.evaluate(async () => { for (let i = 0, y = 0; i < 40 && y <= document.body.scrollHeight; i++, y += 400) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } window.scrollTo(0, 0); });
@@ -1282,6 +1283,7 @@ async function main() {
             await page.click('.st-foot button[type=submit]');
             await page.waitForFunction(() => /Saved\./.test(document.body.textContent), null, { timeout: 4000 }).catch(() => problems.push('choosing a logo did not save'));
             const pv = await ctx.newPage();
+            await pv.bringToFront();
             await pv.goto(`${base}/site-preview/`);
             await pv.waitForSelector('.ann-bar');
             if (!(await pv.locator('.ann-bar').textContent()).includes('<b>Services</b> move to 10 am this week')) problems.push('the preview’s announcement bar did not show the words as typed');
