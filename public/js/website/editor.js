@@ -1144,7 +1144,7 @@ export default async function editor(el, pageId) {
       const a = at();
       if (got && a?.kind === 'section') {
         const old = a.section.bg;
-        apply((d) => ops.setBackground(d, S.selected, { asset: got[0].name, focal: old ? old.focal : got[0].focal, overlay: old ? old.overlay : { tone: 'scheme', opacity: 40 } }), { say: 'Background photo added.' });
+        apply((d) => ops.setBackground(d, S.selected, { asset: got[0].name, focal: old ? old.focal : got[0].focal, overlay: old ? old.overlay : { tone: 'black', opacity: 60 } }), { say: 'Background photo added.' });
       }
       backToPanel('bg-pick');
     },

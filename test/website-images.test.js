@@ -680,3 +680,54 @@ test('photo helpers: addresses with the version, sizes in words, the three state
   assert.match(sizeNote({ width: 800, height: 600 }), /small/); assert.equal(sizeNote({ width: 1920, height: 1280 }), '');
   assert.deepEqual(rendererAssets([{ name: 'n', width: 1, height: 2, small: true, description: 'd', decorative: false, focal: [1, 2], crop: '', rev: 1, token: 'tok', used_on: [{ id: 1 }], title: 'secret' }]), { n: { width: 1, height: 2, small: true, description: 'd', decorative: false, focal: [1, 2], crop: '', rev: 1, token: 'tok' } });
 });
+
+test('review fixes: the 800 px copy is audited; delete also counts the published copy and deleted pages; unsigned asset maps; covers and links for screen readers', async () => {
+  reset();
+  const a = (await send('admin', 'size=1920&name=x.jpg', fixture('jpegProgressive'))).data;
+  const small = await send('admin', `size=800&asset=${a.id}`, fixture('jpegProgressive'));
+  assert.equal(small.status, 200);
+  const last = audits('site.image').at(-1);
+  assert.equal(last.d.action, 'small'); assert.equal(last.d.id, a.id); assert.equal(last.d.name, a.name); assert.ok(last.d.bytes > 0);
+  // Publish a page that uses the photo, take it out of the draft: still in use, and the sentence says it is the published page.
+  const sec = (blocks) => ({ variant: 'stack', scheme: 'light', blocks });
+  const withPhoto = { v: 1, sections: [sec([{ type: 'image', props: { asset: a.name, alt: 'x' }, style: {} }])] };
+  const pg = await api('admin', 'POST', '/site/pages', { title: 'Visit', slug: 'visit', template: 'blank' });
+  assert.equal((await api('admin', 'PUT', `/site/pages/${pg.data.id}/draft`, { doc: withPhoto, rev: 1 })).status, 200);
+  db.prepare('UPDATE site_pages SET published = ? WHERE id = ?').run(JSON.stringify(withPhoto), pg.data.id);
+  assert.equal((await api('admin', 'PUT', `/site/pages/${pg.data.id}/draft`, { doc: { v: 1, sections: [] }, rev: 2 })).status, 200);
+  const r = await api('admin', 'DELETE', `/site/images/${a.id}`);
+  assert.equal(r.status, 409);
+  assert.match(r.data.error, /Used on “Visit” \(the published page\)\. Remove it there first\./);
+  assert.deepEqual((await api('admin', 'GET', `/site/images/${a.id}`)).data.used_on.map((p) => p.note), ['published']);
+  // Not published any more: free. A deleted page's draft still counts (it can come back).
+  db.prepare('UPDATE site_pages SET published = NULL WHERE id = ?').run(pg.data.id);
+  db.prepare('UPDATE site_pages SET draft = ? WHERE id = ?').run(JSON.stringify(withPhoto), pg.data.id);
+  assert.equal((await api('admin', 'DELETE', `/site/pages/${pg.data.id}`)).status, 200);
+  const r2 = await api('admin', 'DELETE', `/site/images/${a.id}`);
+  assert.equal(r2.status, 409);
+  assert.match(r2.data.error, /“Visit” \(a deleted page\)/);
+  db.prepare('DELETE FROM site_pages WHERE id = ?').run(pg.data.id);
+  assert.equal((await api('admin', 'DELETE', `/site/images/${a.id}`)).status, 200);
+  // Public pages must not carry signatures.
+  const b = (await send('admin', 'size=1920', fixture('pngPlain'))).data;
+  const doc = { sections: [{ blocks: [{ type: 'image', props: { asset: b.name } }] }] };
+  assert.match(assetMap(db, doc)[b.name].token, /^\d{9,12}-[0-9a-f]{32}$/);
+  assert.equal(assetMap(db, doc, [], { sign: false })[b.name].token, '');
+});
+
+test('review fixes: a gallery link always has a name; a cover under words is never below 35; mosaic leaves no holes; whereUsed says where', () => {
+  const assets = { ...A('abc123'), ...A('def456', { description: '' }) };
+  const out = renderPage(page({ blocks: [{ id: 'g1', type: 'gallery', props: { photos: [{ asset: 'abc123', alt: '' }, { asset: 'def456', alt: '' }] }, style: {} }] }), {}, { assets }).html;
+  assert.match(out, /Photo 2, opens larger in a new tab/);
+  assert.ok(!/<a [^>]*>(<img[^>]*>)<\/a>/.test(out), 'no link without a name');
+  const linked = renderPage(page({ blocks: [IMGB({ asset: 'def456', link: '/visit', decorative: true })] }), {}, { assets }).html;
+  assert.match(linked, /Photo, opens its link/);
+  const cover = (blocks, opacity) => renderPage(page({ blocks, bg: { asset: 'abc123', focal: [50, 50], overlay: { tone: 'black', opacity } } }), {}, { assets }).html;
+  assert.match(cover([{ id: 'h1', type: 'heading', props: { text: 'Hi' }, style: {} }], 0), /ov-35/);
+  assert.match(cover([{ id: 'c1', type: 'columns', props: { ratio: '1-1', cols: [[{ id: 't1', type: 'text', props: { body: [] }, style: {} }], []] }, style: {} }], 20), /ov-35/);
+  assert.match(cover([], 0), /ov-0"/, 'no words, no floor');
+  assert.match(cover([{ id: 'h1', type: 'heading', props: { text: 'Hi' }, style: {} }], 60), /ov-60/);
+  const css = fs.readFileSync(new URL('../public/site/site.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('li:nth-child(5n + 1):nth-last-child(n + 5)'), 'the mosaic only makes a big photo where four more follow');
+  assert.equal(whereUsed([{ title: 'Kids', note: 'published' }, { title: 'Old', note: 'deleted' }]), '“Kids” (the published page) and “Old” (a deleted page)');
+});

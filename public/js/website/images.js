@@ -7,9 +7,10 @@ import { uploadMany, uploadPhoto, ACCEPT } from './upload.js';
 import { LIMIT, photoUrl, fileSize, descriptionState, DESCRIPTION_WORDS, usedWords, sizeNote, whereUsed, meterWords, CROP_CHOICES, cropRatio } from './photos.js';
 
 const FILTERS = [['all', 'All'], ['needs', 'Needs a description'], ['unused', 'Not used']];
+export const pillIcon = (s) => icon(s === 'needs' ? 'alert' : s === 'ok' ? 'check' : 'eye');
 const pill = (a) => {
   const s = descriptionState(a);
-  return html`<span class="im-pill ${s}">${icon(s === 'needs' ? 'alert' : s === 'ok' ? 'check' : 'eye')}${DESCRIPTION_WORDS[s]}</span>`;
+  return html`<span class="im-pill ${s}">${pillIcon(s)}${DESCRIPTION_WORDS[s]}</span>`;
 };
 
 // Shared with the picker: tells the person what an upload did, in plain words.
@@ -52,7 +53,7 @@ export default async function images(el) {
     <div class="im-tools"><div class="seg im-chips" role="group" aria-label="Show" data-chips></div>
       <label class="pg-search im-search">${icon('search')}<span class="sr-only">Search photos</span><input type="search" data-q placeholder="Search photos" autocomplete="off" maxlength="80"></label></div>
     <div class="im-drop" data-drop>
-      <div class="im-grid-wrap" data-grid role="list" aria-label="Photos"></div>
+      <div class="im-grid-wrap" data-grid></div>
     </div>
     <p class="sr-only" role="status" aria-live="polite" data-status></p>
   </div>`);
@@ -76,12 +77,12 @@ export default async function images(el) {
     const list = visible();
     const g = $('[data-grid]', el);
     if (!S.items.length) {
-      mount(g, html`<div class="empty im-empty"><div aria-hidden="true">${icon('image')}</div><h2 style="margin:0">No photos yet</h2>
-        <p class="muted" style="margin:0">Add photos of your building, events and church family. On a phone you can take one with the camera. Each photo gets a short description so everyone can enjoy your site.</p></div>`);
+      mount(g, html`<div class="empty im-empty"><div aria-hidden="true">${icon('image')}</div><h2 class="im-flat">No photos yet</h2>
+        <p class="muted im-flat">Add photos of your building, events and church family. On a phone you can take one with the camera. Each photo gets a short description so everyone can enjoy your site.</p></div>`);
       return;
     }
     if (!list.length) { mount(g, html`<p class="muted im-none">${S.filter === 'needs' ? 'Every photo has a description. Well done.' : S.filter === 'unused' ? 'Every photo is used on a page.' : 'No photo matches that.'}</p>`); return; }
-    mount(g, html`<ul class="im-grid" role="list">${list.map((a) => html`<li><button type="button" class="im-card" data-open="${a.id}" aria-label="${a.title}, ${DESCRIPTION_WORDS[descriptionState(a)]}, ${usedWords(a)}. Open its settings.">
+    mount(g, html`<ul class="im-grid" role="list" aria-label="Photos">${list.map((a) => html`<li><button type="button" class="im-card" data-open="${a.id}" aria-label="${a.title}, ${DESCRIPTION_WORDS[descriptionState(a)]}, ${usedWords(a)}. Open its settings.">
       <span class="im-thumb"><img src="${photoUrl(a, 800)}" alt="" loading="lazy" width="${a.width}" height="${a.height}"></span>
       <span class="im-name">${a.title}</span><span class="im-meta small muted">${a.width} × ${a.height} · ${fileSize(a.bytes)}</span>
       <span class="im-badges">${pill(a)}<span class="im-used small ${a.used_on.length ? '' : 'muted'}">${usedWords(a)}</span></span></button></li>`)}</ul>`);
@@ -107,7 +108,7 @@ export default async function images(el) {
 
   el.addEventListener('click', (e) => {
     const f = e.target.closest('[data-filter]');
-    if (f) { S.filter = f.dataset.filter; drawChips(); drawGrid(); say(`Showing ${visible().length} ${visible().length === 1 ? 'photo' : 'photos'}.`); return; }
+    if (f) { S.filter = f.dataset.filter; drawChips(); $(`[data-filter="${S.filter}"]`, el)?.focus(); drawGrid(); say(`Showing ${visible().length} ${visible().length === 1 ? 'photo' : 'photos'}.`); return; }
     const o = e.target.closest('[data-open]');
     if (o) openDrawer(Number(o.dataset.open));
   });
@@ -119,8 +120,18 @@ export default async function images(el) {
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); const files = [...(e.dataTransfer?.files || [])]; if (files.length) addFiles(files); });
 
   async function openDrawer(id) {
+    const before = visible().map((a) => a.id);
     const saved = await openPhoto(id);
     if (saved) { await load(); drawAll(); }
+    if (saved === 'deleted') {
+      // The photo is gone: focus goes to the next card (or the one before it), and to Add photos when none is left.
+      const now = visible().map((a) => a.id);
+      const i = before.indexOf(id);
+      const next = [...before.slice(i + 1), ...before.slice(0, i).reverse()].find((x) => now.includes(x));
+      if (next != null) $(`[data-open="${next}"]`, el)?.focus();
+      else $('[data-actions] [data-file], [data-actions] button', el)?.focus();
+      return;
+    }
     $(`[data-open="${id}"]`, el)?.focus();
   }
   await load();
@@ -141,22 +152,24 @@ export function openPhoto(id) {
       <div class="md-panel-head"><h2 id="im-d-title">Photo settings</h2><button type="button" class="icon-btn" data-cancel aria-label="Close">${icon('x')}</button></div>
       <div class="md-panel-body">
         <div class="im-prev" data-prev><div class="im-crop" data-crop><img src="${photoUrl(a, 1920)}" alt="" data-img><span class="im-dot" data-dot aria-hidden="true"></span></div></div>
-        <p class="muted small" style="margin:0" data-note></p>
+        <p class="muted small im-flat" data-note></p>
         <label class="field">Name<input type="text" name="title" maxlength="80" value="${a.title}" autocomplete="off"><span class="muted small">Only you see this. It isn’t shown on the site.</span></label>
-        <label class="field">Describe the photo
-          <textarea name="description" rows="3" maxlength="200" data-desc aria-describedby="im-d-help">${a.description}</textarea>
-          <span class="muted small" id="im-d-help">For people who can’t see it. For example: “Families talking in the lobby after the service”. <span data-counter></span></span></label>
+        <div class="field im-field"><label for="im-d-desc">Describe the photo</label>
+          <textarea id="im-d-desc" name="description" rows="3" maxlength="200" data-desc aria-describedby="im-d-help im-d-derr">${a.description}</textarea>
+          <span class="muted small" id="im-d-help">For people who can’t see it. For example: “Families talking in the lobby after the service”.</span>
+          <span class="muted small" data-counter></span>
+          <span class="im-ferr small" id="im-d-derr" data-derr role="alert" hidden></span></div>
         <label class="check"><input type="checkbox" name="decorative" ${a.decorative ? 'checked' : ''}> <span>This photo is only decoration, so it needs no description</span></label>
         <fieldset class="field im-focus"><legend>Focus point</legend>
           <span class="muted small">Pick the most important part (a face, a sign). When the photo is cropped to fit, this part stays in view. Click the picture, or use the sliders.</span>
-          <label class="im-range">Left to right <input type="range" name="fx" min="0" max="100" step="5" value="${a.focal[0]}"></label>
-          <label class="im-range">Top to bottom <input type="range" name="fy" min="0" max="100" step="5" value="${a.focal[1]}"></label></fieldset>
+          <label class="im-range">Left to right <input type="range" name="fx" min="0" max="100" step="5" value="${a.focal[0]}" aria-valuetext="${a.focal[0]} percent"></label>
+          <label class="im-range">Top to bottom <input type="range" name="fy" min="0" max="100" step="5" value="${a.focal[1]}" aria-valuetext="${a.focal[1]} percent"></label></fieldset>
         <label class="field">Crop<select name="crop">${crops.map(([v, l]) => html`<option value="${v}" ${a.crop === v ? 'selected' : ''}>${l}</option>`)}</select><span class="muted small">How the photo is shaped when a picture block is set to “As it is”. The original isn’t cut; the shape is applied on the page.</span></label>
         <div class="im-where"><h3 class="im-h">Where it’s used</h3><div data-where></div></div>
-        <div class="im-replace"><h3 class="im-h">Replace the photo</h3><p class="muted small" style="margin:0 0 8px">Keeps the description and everywhere it is used. It should be the same shape as this one.</p><span data-replace></span></div>
+        <div class="im-replace"><h3 class="im-h">Replace the photo</h3><p class="muted small im-replace-t">Keeps the description and everywhere it is used. It should be the same shape as this one.</p><span data-replace></span></div>
         <p class="im-err small" data-err role="alert" hidden></p>
       </div>
-      <div class="md-panel-foot"><button type="button" class="btn danger" data-delete>${icon('trash')} Delete</button><span class="grow"></span><button type="button" class="btn" data-cancel>Close</button><button type="submit" class="btn primary">Save</button></div>
+      <div class="md-panel-foot"><p class="small im-delnote" id="im-d-delnote" data-delnote hidden></p><button type="button" class="btn danger" data-delete aria-describedby="im-d-delnote">${icon('trash')} Delete</button><span class="grow"></span><button type="button" class="btn" data-cancel>Close</button><button type="submit" class="btn primary">Save</button></div>
     </form>`);
     document.body.append(d);
     const form = $('form', d);
@@ -164,6 +177,9 @@ export function openPhoto(id) {
     let changed = false; // saved, replaced: the list needs redrawing
     let dirty = false;
     const showErr = (m) => { err.textContent = m; err.hidden = !m; };
+    const derr = $('[data-derr]', d);
+    // The description's own problem sits right under the field, with the red border; it clears when the person starts typing.
+    const showDescErr = (m) => { derr.textContent = m; derr.hidden = !m; if (m) form.description.setAttribute('aria-invalid', 'true'); else form.description.removeAttribute('aria-invalid'); };
 
     const crop = $('[data-crop]', d);
     const img = $('[data-img]', d);
@@ -171,6 +187,7 @@ export function openPhoto(id) {
     const paintFocus = () => {
       const fx = Number(form.fx.value);
       const fy = Number(form.fy.value);
+      form.fx.setAttribute('aria-valuetext', `${fx} percent`); form.fy.setAttribute('aria-valuetext', `${fy} percent`);
       img.style.objectPosition = `${fx}% ${fy}%`;
       dot.style.left = `${fx}%`; dot.style.top = `${fy}%`;
     };
@@ -180,15 +197,18 @@ export function openPhoto(id) {
       const dec = form.decorative.checked;
       form.description.required = !dec;
       form.description.setAttribute('aria-required', String(!dec));
-      $('[data-counter]', d).textContent = `${form.description.value.length} of 200`;
+      $('[data-counter]', d).textContent = `${form.description.value.length} of 200 characters`;
     };
     const paintWhere = () => {
       const w = $('[data-where]', d);
       const list = a.used_on || [];
       mount(w, list.length ? html`<ul class="im-uses">${list.map((p) => html`<li>${p.id != null ? html`<a href="#/website/edit/${p.id}" data-go>${p.title}</a>` : html`<span>${p.title}</span>`}</li>`)}</ul>` : html`<p class="muted small" style="margin:0">Not used yet. You can add it to a page from the editor.</p>`);
+      // Not disabled: a disabled button can't be focused, so its reason would be unreachable. It stays focusable and says why.
       const del = $('[data-delete]', d);
-      del.disabled = list.length > 0;
-      del.title = list.length ? `Used on ${whereUsed(list)}. Remove it there first.` : '';
+      const note = $('[data-delnote]', d);
+      del.setAttribute('aria-disabled', String(list.length > 0));
+      note.textContent = list.length ? `Used on ${whereUsed(list)}. Remove it there first.` : '';
+      note.hidden = !list.length;
     };
     const paintNote = () => { $('[data-note]', d).textContent = sizeNote(a); };
     // A click or tap on the picture sets the focus point.
@@ -200,7 +220,7 @@ export function openPhoto(id) {
       form.fy.value = snap((e.clientY - r.top) / r.height);
       dirty = true; paintFocus();
     });
-    form.addEventListener('input', () => { dirty = true; showErr(''); paintFocus(); paintDesc(); });
+    form.addEventListener('input', (e) => { dirty = true; showErr(''); if (e.target === form.description) showDescErr(''); paintFocus(); paintDesc(); });
     form.addEventListener('change', () => { dirty = true; paintCrop(); paintDesc(); });
     paintFocus(); paintCrop(); paintDesc(); paintWhere(); paintNote();
 
@@ -228,16 +248,17 @@ export function openPhoto(id) {
     d.addEventListener('click', (e) => { if (e.target.closest('[data-cancel]')) ask(); if (e.target.closest('[data-go]')) { dirty = false; finish(); } });
     d.addEventListener('close', () => { d.remove(); resolve(changed); });
     $('[data-delete]', d).addEventListener('click', async () => {
+      if ($('[data-delete]', d).getAttribute('aria-disabled') === 'true') return;
       const ok = await confirm('Delete this photo?', `“${a.title}” will be removed from your library. This can’t be undone.`, 'Delete the photo');
       if (!ok) return;
-      try { await del(`/site/images/${a.id}`); changed = true; toast('Photo deleted.'); dirty = false; finish(); } catch (x) { showErr(x.message); }
+      try { await del(`/site/images/${a.id}`); changed = 'deleted'; toast('Photo deleted.'); dirty = false; finish(); } catch (x) { showErr(x.message); }
     });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const dec = form.decorative.checked;
       const text = form.description.value.trim();
-      if (!dec && !text) { showErr('Please describe the photo (or tick “only decoration”). It helps people who can’t see it, and search engines.'); form.description.setAttribute('aria-invalid', 'true'); form.description.focus(); return; }
-      form.description.removeAttribute('aria-invalid');
+      if (!dec && !text) { showDescErr('Please describe the photo (or tick “only decoration”). It helps people who can’t see it, and search engines.'); form.description.focus(); return; }
+      showDescErr('');
       if (!form.title.value.trim()) { showErr('Please give the photo a name.'); form.title.focus(); return; }
       const btn = $('button[type=submit]', d);
       btn.disabled = true;

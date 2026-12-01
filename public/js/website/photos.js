@@ -25,11 +25,12 @@ export const rendererAssets = (items) => Object.fromEntries((items || []).map((a
   width: a.width, height: a.height, small: a.small, description: a.description, decorative: a.decorative, focal: a.focal, crop: a.crop, rev: a.rev, token: a.token,
 }]));
 
-// "Used on Kids and Home." for a list of { title }.
+// "“Kids” and “Home”" for a list of { title, note }. A photo only in the published copy, or only in a deleted page, says so.
+const NOTE = { published: ' (the published page)', deleted: ' (a deleted page)' };
 export function whereUsed(list) {
-  const names = (list || []).map((p) => p.title);
+  const names = (list || []).map((p) => `“${p.title}”${NOTE[p.note] || ''}`);
   if (!names.length) return '';
-  const shown = names.slice(0, 3).map((t) => `“${t}”`);
+  const shown = names.slice(0, 3);
   const more = names.length - shown.length;
   const text = shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
   return `${text}${more > 0 ? ` and ${more} more` : ''}`;

@@ -125,7 +125,8 @@ img { max-width: 100%; height: auto; }
 .gal-list .img-spot { aspect-ratio: 1; min-height: 0; }
 @media (min-width: 760px) { .gal-grid .gal-list { grid-template-columns: repeat(3, 1fr); } }
 .gal-mosaic .gal-list { grid-auto-flow: dense; }
-.gal-mosaic .gal-list li:nth-child(5n + 1) { grid-column: span 2; grid-row: span 2; }
+/* only where four more photos follow, so the last big one never leaves holes */
+.gal-mosaic .gal-list li:nth-child(5n + 1):nth-last-child(n + 5) { grid-column: span 2; grid-row: span 2; }
 @media (min-width: 760px) { .gal-mosaic .gal-list { grid-template-columns: repeat(4, 1fr); } }
 .gal-strip .gal-list { display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x proximity; padding-bottom: 8px; }
 .gal-strip .gal-list li { flex: 0 0 min(78vw, 320px); scroll-snap-align: start; }

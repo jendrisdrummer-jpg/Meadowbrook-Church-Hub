@@ -4,7 +4,7 @@
 import { get, html, mount, icon, toast, fail, dialog, $, $$ } from '../lib.js';
 import { uploadMany, ACCEPT } from './upload.js';
 import { LIMIT, photoUrl, descriptionState, DESCRIPTION_WORDS } from './photos.js';
-import { reportUpload, uploadButton } from './images.js';
+import { reportUpload, uploadButton, pillIcon } from './images.js';
 
 export async function choosePhotos({ title = 'Choose a photo', multiple = false, max = 1, hint = '', submit } = {}) {
   let items;
@@ -20,13 +20,14 @@ export async function choosePhotos({ title = 'Choose a photo', multiple = false,
     const l = list();
     mount(g, !items.length ? html`<p class="muted im-none">No photos yet. Add some below, then choose one.</p>`
       : !l.length ? html`<p class="muted im-none">No photo matches that.</p>`
-        : html`<ul class="im-pgrid" role="list">${l.map((a) => {
+        : html`<fieldset class="im-pgfield"><legend>Photos</legend><ul class="im-pgrid" role="list">${l.map((a) => {
           const on = picked.includes(a.id);
           const s = descriptionState(a);
           return html`<li><label class="im-pick-card ${on ? 'on' : ''}"><input type="${kind}" name="photo" value="${a.id}" ${on ? 'checked' : ''}>
             <span class="im-thumb"><img src="${photoUrl(a, 800)}" alt="" loading="lazy" width="${a.width}" height="${a.height}"></span>
-            <span class="im-name">${a.title}</span><span class="im-pill ${s} small">${DESCRIPTION_WORDS[s]}</span></label></li>`;
-        })}</ul>`);
+            <span class="im-name">${a.title}</span><span class="im-pill ${s} small">${pillIcon(s)}${DESCRIPTION_WORDS[s]}</span>
+            ${on ? html`<span class="im-chosen" aria-hidden="true">${icon('check')} Chosen</span>` : ''}</label></li>`;
+        })}</ul></fieldset>`);
     $('[data-count]', host).textContent = multiple ? `${picked.length} chosen${max > 1 ? ` (up to ${max})` : ''}` : '';
   };
   const result = await dialog({
