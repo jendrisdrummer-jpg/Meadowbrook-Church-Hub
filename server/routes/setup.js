@@ -3,7 +3,7 @@ import express, { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { requireRole, requireAllCampuses, accountInReach, canCampus, rank, ROLES, SIGN_IN_POLICIES, wouldBeAdmin } from '../auth.js';
-import { getSetting, setSetting, updateFields, ensureAccountLinkIndex, duplicateAccountLinks } from '../db.js';
+import { getSetting, churchName, setSetting, updateFields, ensureAccountLinkIndex, duplicateAccountLinks } from '../db.js';
 import { bad, notFound, forbidden, int, str, required, oneOf, audit, HttpError } from '../http.js';
 import { notify } from '../notify.js';
 import { publicDemoOn, NOT_IN_DEMO, isDemoAccount } from '../demo-profile.js';
@@ -103,7 +103,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
 
   // ---------------------------------------------------------------- settings
   const SETTINGS = {
-    church_name: 'Meadowbrook Church',
+    church_name: 'Church',                     // neutral until the church sets its own (Settings → Church)
     group_label: GROUP_LABEL,                  // what this church calls small groups (singular and plural)
     group_label_plural: GROUP_LABEL_PLURAL,
     group_types: [],                           // this church's kinds of group (empty = none, and the type choice is hidden)
@@ -129,6 +129,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   r.get('/settings', requireRole('volunteer'), (req, res) => {
     res.json({
       ...Object.fromEntries(Object.entries(SETTINGS).filter(([k]) => req.user.role === 'admin' || !ADMIN_ONLY.includes(k)).map(([k, v]) => [k, getSetting(db, k, v)])),
+      church_name: churchName(db),
       app_icon_version: getSetting(db, 'app_icon_version', 0),
       custom_app_icon: fs.existsSync(path.join(uploadDir, 'app-icon', '512.png')),
       app_url: `${(process.env.MB_APP_URL || '').trim().replace(/\/+$/, '')}/app/`,
@@ -268,6 +269,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (u.role === 'admin' && db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND active = 1").get().n <= 1) {
       throw bad('This is the only admin. Make someone else an admin first.');
     }
+    db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(u.id); // no pushes to a deleted account's devices
     db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
     closeStreams({ userId: u.id });
     revokeCheckin(db, u.id);
@@ -450,7 +452,10 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     if (db.prepare('SELECT role FROM users WHERE id = ?').get(u.id).role === 'volunteer') revokeCheckin(db, u.id);
     // A link moved off a person can resolve a duplicate, so try the one-account rule again.
     if (b.person_id !== undefined && b.person_id !== u.person_id && u.person_id != null) ensureAccountLinkIndex(db);
-    if (b.active === false || b.active === 0) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+    if (b.active === false || b.active === 0) {
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+      db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(u.id); // a deactivated account's devices stop getting pushes
+    }
     // Open live pages end now; they reconnect with the new access, or fail if signed out.
     if (['role', 'campus_ids', 'person_id', 'active'].some((k) => b[k] !== undefined)) closeStreams({ userId: u.id });
     // Granting or taking back the Bible studies coordinator switch gets its own line, easy to find.

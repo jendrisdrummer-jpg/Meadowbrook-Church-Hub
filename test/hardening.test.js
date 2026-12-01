@@ -199,7 +199,7 @@ test('purgeStale removes expired sessions and day-old login codes, by a fixed cl
   const code = d.prepare("INSERT INTO login_codes (email, code_hash, expires_at, created_at) VALUES ('s@h.test', 'h', '2030-01-01 00:00:00', ?)");
   code.run('2030-01-14 11:59:59');
   code.run('2030-01-14 12:00:01');
-  assert.deepEqual(purgeStale(d, new Date('2030-01-15T12:00:00Z')), { sessions: 1, codes: 1 });
+  assert.deepEqual(purgeStale(d, new Date('2030-01-15T12:00:00Z')), { sessions: 1, codes: 1, orphans: 0 });
   assert.deepEqual(d.prepare('SELECT token FROM sessions').all().map((r) => r.token), ['live']);
   assert.equal(d.prepare('SELECT COUNT(*) n FROM login_codes').get().n, 1);
   // Even when every code is old, the newest row stays so ids never go backwards.

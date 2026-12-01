@@ -1,5 +1,6 @@
 // App shell: sign-in check, navigation, campus switcher and a small hash router.
 import { clearSiteDrafts } from './website/saver.js';
+import { signOutRequest, loadDisablePush } from './signout.js';
 import { inSiteSpace, siteNav, siteSearchItems } from './website/space.js';
 import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
@@ -394,7 +395,7 @@ function pickCampus(value) {
 // someone can see never changes), minus what already sits on the bottom bar.
 async function signOut() {
   try { clearSiteDrafts(window.localStorage); } catch { /* storage may be blocked */ }
-  await fetch('/auth/logout', { method: 'POST', headers: { 'x-mb': '1' } }).catch(() => {});
+  await signOutRequest({ disable: await loadDisablePush() });
   location.href = '/login';
 }
 function openMore() {
