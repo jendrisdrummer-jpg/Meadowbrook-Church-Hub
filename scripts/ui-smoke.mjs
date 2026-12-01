@@ -1182,6 +1182,8 @@ async function main() {
             // Scroll down in steps from here (timers inside a second tab can be held back, so the pauses are ours), then back up.
             for (let y = 0; y < 3200; y += 400) { await pv.evaluate((v) => window.scrollTo(0, v), y); await pv.waitForTimeout(80); }
             await pv.evaluate(() => window.scrollTo(0, 0));
+            await pv.$$eval('img', (imgs) => imgs.forEach((i) => { i.loading = 'eager'; })); // make sure photos far down the page are asked for too
+            await pv.waitForTimeout(1500);
             await pv.waitForTimeout(800);
             step('preview bad imgs');
             const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).length);
