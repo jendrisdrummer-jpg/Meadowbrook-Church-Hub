@@ -1172,7 +1172,7 @@ async function main() {
             const pv = await ctx.newPage();
             await pv.goto(`${base}/site-preview/`);
             await pv.waitForSelector('.sec-bg img');
-            await pv.evaluate(async () => { for (let y = 0; y <= document.body.scrollHeight; y += 400) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } window.scrollTo(0, 0); });
+            await pv.evaluate(async () => { for (let i = 0, y = 0; i < 40 && y <= document.body.scrollHeight; i++, y += 400) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } window.scrollTo(0, 0); });
             await pv.waitForTimeout(800);
             const bad = await pv.$$eval('img', (imgs) => imgs.filter((i) => !(i.complete && i.naturalWidth > 0)).length);
             if (bad) problems.push(`${bad} pictures in the preview did not load`);
