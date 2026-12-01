@@ -42,7 +42,7 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/connect?tab=signups', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
@@ -109,6 +109,9 @@ async function main() {
     db.prepare("INSERT INTO users (email, role) VALUES ('leader@meadowbrook.church', 'leader')").run();
     // Signed up on its own and not linked to a person yet: sees only public things (audit M4).
     db.prepare("INSERT INTO users (email, role, theme) VALUES ('waiting@meadowbrook.church', 'volunteer', 'device')").run();
+    // A brand-new self sign-up: linked to a new guest person at once, but waiting until staff confirm them.
+    const newbie = Number(db.prepare("INSERT INTO people (first_name, last_name, email, status, signed_up_at) VALUES ('Sam', 'Signedup', 'signup@meadowbrook.church', 'guest', '2026-11-30 10:00:00')").run().lastInsertRowid);
+    db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES ('signup@meadowbrook.church', 'volunteer', ?, 'device')").run(newbie);
     db.prepare("INSERT INTO users (email, role, finance) VALUES ('finance@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, studies) VALUES ('coordinator@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, site_editor) VALUES ('siteeditor@meadowbrook.church', 'volunteer', 1)").run();
@@ -1729,6 +1732,10 @@ async function main() {
     // An account waiting to be linked: the member app shows the kind note, hides the locked sections without
     // errors, in light and dark on a phone; and the Hub sends it to the member app.
     if (!only || only === 'app') {
+      for (const [wemail, wnote, wtag] of [
+        ['waiting@meadowbrook.church', /isn’t connected to your church profile yet/, 'unlinked'],
+        ['signup@meadowbrook.church', /Someone from the church office will confirm it soon/, 'signedup'],
+      ])
       for (const scheme of ['light', 'dark']) {
         const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
         const page = await ctx.newPage();
@@ -1738,7 +1745,7 @@ async function main() {
           if (r.url().startsWith(base) && (r.status() >= 500 || (r.status() === 403 && r.url().includes('/api/')))) problems.push(`${r.status()}: ${r.url().slice(base.length)}`);
         });
         await page.goto(`${base}/login`);
-        await page.fill('#dev input[name=email]', 'waiting@meadowbrook.church');
+        await page.fill('#dev input[name=email]', wemail);
         await page.click('#dev button');
         await page.waitForURL(`${base}/**`);
         await page.goto(`${base}/`);
@@ -1748,20 +1755,20 @@ async function main() {
           problems = [];
           await page.goto(`${base}/app/#${hash}`);
           await page.waitForTimeout(900);
-          const st = await page.evaluate((lockedIds) => ({
-            note: /isn’t connected to your church profile yet/.test(document.body.textContent) && /Someone from the church office will connect it soon/.test(document.body.textContent),
+          const st = await page.evaluate(([lockedIds, noteSrc]) => ({
+            note: new RegExp(noteSrc).test(document.body.textContent),
             bad: [...document.querySelectorAll('.alert.bad')].map((a) => a.textContent.trim()).slice(0, 2),
             tabs: [...document.querySelectorAll('[data-tabs] a')].map((a) => a.getAttribute('href')).filter((h) => lockedIds.some((id) => h === `#/${id}`)),
             overflow: document.documentElement.scrollWidth - 390,
-          }), locked);
+          }), [locked, wnote.source]);
           const wantsNote = !['events', 'watch'].includes(name);
-          if (wantsNote && !st.note) problems.push(`${name}: the “not connected yet” note is missing`);
+          if (wantsNote && !st.note) problems.push(`${name}: the waiting note is missing`);
           if (st.bad.length) problems.push(`${name}: an error showed instead of being hidden: ${st.bad.join(' | ')}`);
           if (st.tabs.length) problems.push(`${name}: a locked tab is still shown (${st.tabs.join(', ')})`);
           if (st.overflow > 1) problems.push(`${name}: sideways scroll (${st.overflow}px)`);
-          const shot = `app-unlinked-phone-${scheme}-${name}.png`;
+          const shot = `app-${wtag}-phone-${scheme}-${name}.png`;
           await page.screenshot({ path: path.join(out, shot), fullPage: true });
-          results.push({ area: 'app', page: `/${name} (waiting to be linked, ${scheme})`, who: 'waiting', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: shot });
+          results.push({ area: 'app', page: `/${name} (waiting, ${wtag}, ${scheme})`, who: wtag, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: shot });
         }
         await ctx.close();
       }
