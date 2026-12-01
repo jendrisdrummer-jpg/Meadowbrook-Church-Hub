@@ -2130,3 +2130,5 @@ dialog.md-panel.im-drawer { width: min(460px, 100vw); }
   .im-actions .btn, .im-upbtn, .im-upbtn label { width: 100%; justify-content: center; }
   .im-range { grid-template-columns: 1fr; gap: 2px; }
 }
+/* The drawer's body is its only scroller; clipping (not hiding) stops the browser from scrolling the whole panel up when a field takes focus. */
+dialog.md-panel.im-drawer { overflow: clip; }
