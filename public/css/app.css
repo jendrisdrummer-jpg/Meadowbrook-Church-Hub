@@ -2157,4 +2157,4 @@ dialog.md-panel.im-drawer { width: min(460px, 100vw); }
 .st-share img, .st-share-none { display: grid; place-items: center; width: 100%; aspect-ratio: 1.91 / 1; object-fit: cover; background: var(--panel-2); color: var(--muted); text-align: center; padding: 8px; font-size: .875rem; }
 .st-share-t { display: grid; gap: 2px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .st-check { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
-@media (max-width: 699px) { .st-sec { padding: 14px; } .st-share { max-width: none; } }
+@media (max-width: 699px) { .st-sec { padding: 14px; } .st-share { max-width: none; } .st input:not([type=checkbox]), .st textarea { font-size: 1rem; } }

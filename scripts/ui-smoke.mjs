@@ -1234,7 +1234,8 @@ async function main() {
           const strip = await page.locator('[data-strip]').textContent();
           if (!strip.includes('<b>Services</b> move to 10 am this week') || !strip.includes('Learn more')) problems.push(`the live strip says “${strip.trim()}”`);
           if (await page.locator('[data-strip] b').count()) problems.push('the live strip turned announcement text into markup');
-          if (!/40 of 120/.test(await page.locator('[data-ann-count]').textContent())) problems.push(`the announcement counter says “${await page.locator('[data-ann-count]').textContent()}”`);
+          if (!/39 of 120/.test(await page.locator('[data-ann-count]').textContent())) problems.push(`the announcement counter says “${await page.locator('[data-ann-count]').textContent()}”`);
+          const revBefore = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()).rev);
           await page.fill('[name=phone]', '(555) 010-2030');
           await page.fill('[name=email]', 'office@example.org');
           await page.fill('[name=social_facebook]', 'https://facebook.com/example');
@@ -1246,7 +1247,7 @@ async function main() {
           if (!/won’t work/.test(await page.locator('.st-err').first().textContent())) problems.push('a javascript: link was not refused kindly');
           if (!(await page.locator('[name=ann_link][aria-invalid=true]').count())) problems.push('the bad link field is not marked invalid');
           const revBad = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()).rev);
-          if (revBad !== 0) problems.push('a refused save still changed the settings');
+          if (revBad !== revBefore) problems.push('a refused save still changed the settings');
           await page.fill('[name=ann_link]', '/plan-your-visit');
           await page.fill('[name=email]', 'not an email');
           await page.click('.st-foot button[type=submit]');

@@ -172,7 +172,8 @@ test('a photo used by the settings can’t be deleted, and the library says wher
 });
 
 test('the preview shows the announcement (escaped) and uses the title pattern; the site name replaces the church name', async () => {
-  await api('admin', 'PUT', '/site/settings', { rev: (await api('admin', 'GET', '/site/settings')).data.rev, general: { name: 'Grace <i>Community</i>', announce: { on: true, text: '<b>Hi</b>', link: '', dismissible: true } }, seo: { title_pattern: '{page} · {church}' } });
+  db.exec("INSERT OR IGNORE INTO site_assets (name, width, height, bytes, ext, title) VALUES ('photo3', 100, 100, 9, 'png', 'Icon')");
+  await api('admin', 'PUT', '/site/settings', { rev: (await api('admin', 'GET', '/site/settings')).data.rev, general: { favicon: 'photo3', name: 'Grace <i>Community</i>', announce: { on: true, text: '<b>Hi</b>', link: '', dismissible: true } }, seo: { title_pattern: '{page} · {church}' } });
   const p = await api('admin', 'POST', '/site/pages', { title: 'Kids', slug: 'kids', template: 'blank' });
   assert.equal(p.status, 201);
   const text = await (await fetch(`${base}/site-preview/kids`, { headers: { cookie: cookies.admin } })).text();
@@ -183,4 +184,5 @@ test('the preview shows the announcement (escaped) and uses the title pattern; t
   const embed = await (await fetch(`${base}/site-preview/kids?embed=1`, { headers: { cookie: cookies.admin } })).text();
   assert.match(embed, /class="ann /);
   assert.match(text, /noindex/);
+  assert.match(text, /<link rel="icon" href="\/uploads\/site\/photo3-800\?v=1&amp;t=\d+-[0-9a-f]{32}">/, 'the favicon is a signed link');
 });

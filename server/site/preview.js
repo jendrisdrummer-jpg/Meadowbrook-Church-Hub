@@ -8,6 +8,7 @@ import { html, raw } from '../../public/js/escape.js';
 import { renderPage, renderAnnouncement } from '../../public/js/site/render.js';
 import { pageTitle } from '../../public/js/site/site-settings.js';
 import { readSiteSettings, siteName } from './settings.js';
+import { signFile } from './file-token.js';
 import { isSlug } from '../../public/js/site/registry.js';
 import { assetMap } from './asset-map.js';
 
@@ -66,7 +67,7 @@ export default function previewRoutes(db) {
     const cfg = readSiteSettings(db);
     const name = siteName(db, cfg) || church;
     const fav = cfg.general.favicon ? db.prepare('SELECT name, rev FROM site_assets WHERE name = ?').get(cfg.general.favicon) : null;
-    const site = { bar: renderAnnouncement(cfg.general, { base: '/site-preview' }), icon: fav ? `/uploads/site/${fav.name}-800?v=${fav.rev}` : '' };
+    const site = { bar: renderAnnouncement(cfg.general, { base: '/site-preview' }), icon: fav ? `/uploads/site/${fav.name}-800?v=${fav.rev}&t=${signFile(db, fav.name)}` : '' };
     const { html: body } = renderPage(doc, { name }, { assets: assetMap(db, doc) }, { base: '/site-preview', edit });
     send(res, 200, document(pageTitle(cfg.seo.title_pattern, { page: row.title, church: name, home: row.slug === '' }), body, `Draft of “${row.title}”`, edit, !edit && req.query.embed === '1', site), edit);
   });
