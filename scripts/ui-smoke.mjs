@@ -1052,6 +1052,15 @@ async function main() {
         // The Bible studies page: tiles and tabs for coordinators and staff, and the card on a teacher's page.
         if (['admin', 'staff', 'coordinator'].includes(who) && only !== 'app') {
           problems = [];
+          // Leaving a page while its data is still loading must not let it rewrite the next page's title and buttons
+          // (this once removed "Log a session" from the header when the machine was busy). Hold the class request back, leave, wait.
+          await page.route('**/api/classes/2', async (r) => { await new Promise((x) => setTimeout(x, 1500)); await r.continue().catch(() => {}); });
+          await page.goto(`${base}/#/classes/2/people`);
+          await page.goto(`${base}/#/studies`);
+          await page.waitForSelector('[data-log]', { timeout: 4000 }).catch(() => problems.push('Log a session did not appear in the header'));
+          await page.waitForTimeout(2000);
+          if (!(await page.locator('[data-log]').count()) || (await page.locator('[data-title]').textContent()) !== 'Bible studies') problems.push('A page that was left while loading changed the Bible studies header');
+          await page.unroute('**/api/classes/2');
           await page.goto(`${base}/#/studies`);
           await page.waitForSelector('.stats .stat', { timeout: 4000 }).catch(() => problems.push('Bible studies tiles did not appear'));
           const tiles = await page.$$eval('.stats .stat span', (s) => s.map((x) => x.textContent.trim()));
