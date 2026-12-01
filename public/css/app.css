@@ -2158,3 +2158,5 @@ dialog.md-panel.im-drawer { width: min(460px, 100vw); }
 .st-share-t { display: grid; gap: 2px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .st-check { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
 @media (max-width: 699px) { .st-sec { padding: 14px; } .st-share { max-width: none; } .st input:not([type=checkbox]), .st textarea { font-size: 1rem; } }
+/* The drawer's body is its only scroller; clipping (not hiding) stops the browser from scrolling the whole panel up when a field takes focus. */
+dialog.md-panel.im-drawer { overflow: clip; }
