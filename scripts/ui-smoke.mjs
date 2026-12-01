@@ -1288,7 +1288,7 @@ async function main() {
             await page.click('[data-tab=people]');
             await page.click('[data-needs]');
             await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Positions needed did not open'));
-            if (how === 'bar') await page.click('[data-bottomnav] a[href="#/chat"]');
+            if (how === 'bar') await page.evaluate(() => document.querySelector('[data-bottomnav] a[href="#/chat"]').click()); // a modal covers the bar for a finger; a link, the back button or a keyboard still moves the page
             else await page.evaluate(() => { location.hash = '#/tasks'; });
             await page.waitForTimeout(500);
             if (await page.locator('dialog[open]').count()) problems.push(`a dialog stayed open after moving by the ${how === 'bar' ? 'bottom bar' : 'address'}`);
