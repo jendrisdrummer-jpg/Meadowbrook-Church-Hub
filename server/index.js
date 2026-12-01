@@ -178,6 +178,8 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
       ],
     });
   });
+  // Browsers that ask for /favicon.ico anyway get the neutral one (a per-church icon can come later from settings).
+  app.get('/favicon.ico', (_req, res) => res.redirect(302, '/icons/favicon.svg'));
   // An uploaded icon if there is one, otherwise the default.
   app.get('/app-icon/:size.png', (req, res) => {
     const size = ['180', '192', '512'].includes(req.params.size) ? req.params.size : '512';

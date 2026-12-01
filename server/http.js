@@ -35,6 +35,14 @@ export function str(v, max = 2000) {
   return v == null ? '' : String(v).trim().slice(0, max);
 }
 
+// A chat message's text: trimmed, and refused (never quietly cut short) when it is over the limit.
+export const MAX_CHAT_CHARS = 4000;
+export function chatText(v) {
+  const t = str(v, Infinity);
+  if (t.length > MAX_CHAT_CHARS) throw bad(`That message is ${t.length.toLocaleString('en-US')} characters, and the most we can send is ${MAX_CHAT_CHARS.toLocaleString('en-US')}. Please shorten it or send it as two messages.`);
+  return t;
+}
+
 export function required(v, field) {
   const s = str(v);
   if (!s) throw bad(`${field} is required.`);
@@ -66,11 +74,13 @@ export function isDateTime(v) {
   return typeof v === 'string' && /^.{10}T.{5}$/.test(v) && isDate(v.slice(0, 10)) && isTime(v.slice(11));
 }
 
-// A length in minutes: the fallback when left blank, otherwise a whole number above 0.
+// A length in minutes: the fallback when left blank, otherwise a whole number above 0 and at most a day.
+export const MAX_LENGTH_MIN = 24 * 60;
 export function lengthMin(v, fallback) {
   const n = int(v, 'Length');
   if (n == null) return fallback;
   if (n <= 0) throw bad('Length needs to be more than 0 minutes.');
+  if (n > MAX_LENGTH_MIN) throw bad('A service can be at most 24 hours (1,440 minutes) long. Please check the length.');
   return n;
 }
 

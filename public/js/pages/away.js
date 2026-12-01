@@ -28,10 +28,10 @@ export default async function away(el) {
       </div>
       <div class="card">${d.away.length
     ? html`<p class="away-count"><b>${d.count}</b> ${d.count === 1 ? 'person is' : 'people are'} away ${when}.</p>
-        <table class="list away-table"><thead><tr><th>Who</th><th>Dates</th><th>Reason</th></tr></thead><tbody>${d.away.map((b) => html`<tr>
-          <td><a href="#/people/${b.person_id}"><b>${b.nickname || b.first_name} ${b.last_name}</b></a>${b.teams.length ? html`<div class="muted small">${b.teams.join(', ')}</div>` : ''}</td>
-          <td class="nowrap">${fmtDate(b.start_date)}${b.end_date !== b.start_date ? ` – ${fmtDate(b.end_date)}` : ''}</td>
-          <td class="muted">${b.reason || ''}</td></tr>`)}</tbody></table>`
+        <table class="list stack-sm away-table"><thead><tr><th>Who</th><th>Dates</th><th>Reason</th></tr></thead><tbody>${d.away.map((b) => html`<tr>
+          <td><a href="#/people/${b.person_id}"><b>${b.nickname || b.first_name} ${b.last_name}</b></a>${b.teams.length ? html`<div class="muted small">${[...new Set(b.teams)].join(', ')}</div>` : ''}</td>
+          <td class="away-dates">${fmtDate(b.start_date)}${b.end_date !== b.start_date ? ` – ${fmtDate(b.end_date)}` : ''}</td>
+          <td class="muted away-why">${b.reason || ''}</td></tr>`)}</tbody></table>`
     : html`<div class="empty">${icon('check')} Nobody has marked themselves away ${when}.</div>`}</div>`);
   }
 

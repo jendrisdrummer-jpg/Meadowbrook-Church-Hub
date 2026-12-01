@@ -32,7 +32,7 @@ const NAV = [
     { path: '/attendance', label: 'Attendance', icon: 'chart', min: 'leader' },
     // For accounts with the Attendance switch who aren't leaders: the roll and headcount screens only.
     { path: '/take-attendance', label: 'Take attendance', short: 'Attendance', icon: 'chart', min: 'volunteer', attendanceOnly: true, mobile: true },
-    { path: '/checkin', label: 'Kids Check-in', short: 'Check-in', icon: 'checkin', min: 'leader', external: true },
+    { path: '/checkin', label: 'Kids check-in', icon: 'checkin', min: 'leader', checkin: true, external: true },
     { path: '/stations', label: 'Check-in iPads', icon: 'tablet', min: 'staff' },
   ] },
   { group: 'Grow', key: 'grow', icon: 'sprout', items: [
@@ -275,7 +275,7 @@ document.addEventListener('click', (e) => {
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
 const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...(state.me.siteEditor ? siteSearchItems() : []), ...HELP_LINKS.filter((n) => can(n.min))];
 const courseNav = (n) => (n.classes ? { ...n, label: courses() } : n);
-const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff') || state.teachesStudies) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n.path === '/studies' && !state.me.studies && !can('staff') ? { ...n, label: 'My Bible studies' } : n)) })).filter((g) => g.items.length);
+const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.checkin || state.me.canCheckin) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff') || state.teachesStudies) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n.path === '/studies' && !state.me.studies && !can('staff') ? { ...n, label: 'My Bible studies' } : n)) })).filter((g) => g.items.length);
 
 // ---------------------------------------------------------------- sidebar: top level and area sub-menus
 const navLink = (n, label = n.label) => html`<a href="${n.external ? n.path : '#' + n.path}" data-path="${n.path}">${icon(n.icon)}<span>${label}</span>${n.badge ? html`<span class="nav-badge hidden" data-badge="${n.badge}"></span>` : ''}</a>`;

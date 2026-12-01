@@ -8,7 +8,7 @@ import { bad, notFound, forbidden, int, str, required, oneOf, audit, HttpError }
 import { notify } from '../notify.js';
 import { publicDemoOn, NOT_IN_DEMO, isDemoAccount } from '../demo-profile.js';
 import { closeStreams } from '../live.js';
-import { revokeCheckin } from './checkin.js';
+import { revokeCheckin, canCheckin } from './checkin.js';
 import { syncLeaderAccessFor } from './teams.js';
 import { linkSuggestion } from '../link-suggestion.js';
 import { GROUP_LABEL, GROUP_LABEL_PLURAL, GROUP_INTRO, MAX_GROUP_TYPES, MAX_GROUP_TYPE_LENGTH, MAX_GROUP_INTRO, cleanGroupTypes, cleanGroupIntro } from '../group-label.js';
@@ -182,7 +182,9 @@ export default function setupRoutes(db, { uploadDir } = {}) {
 
   r.get('/me', (req, res) => {
     if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
-    res.json(publicDemoOn() ? { ...req.user, demo: true } : req.user); // demo: tells the pages to say "Not available in the demo"
+    // canCheckin only decides whether the menu shows Kids check-in; the check-in routes enforce it themselves.
+    const me = { ...req.user, canCheckin: canCheckin(db, req.user) };
+    res.json(publicDemoOn() ? { ...me, demo: true } : me); // demo: tells the pages to say "Not available in the demo"
   });
 
   // Personal preferences anyone can change for themselves.
