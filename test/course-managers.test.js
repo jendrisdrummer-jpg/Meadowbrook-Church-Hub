@@ -24,12 +24,12 @@ before(async () => {
   const person = (id, first, last, campus, extra = {}) => db.prepare('INSERT INTO people (id, first_name, last_name, campus_id, email, phone) VALUES (?, ?, ?, ?, ?, ?)')
     .run(id, first, last, campus, extra.email ?? `${first.toLowerCase()}@private.example`, extra.phone ?? '555-0100');
   person(101, 'Pat', 'Alpha', 1); person(102, 'Sam', 'Alpha', 1); person(103, 'Kim', 'Beta', 1); person(201, 'Sue', 'South', 2);
-  person(301, 'Flag', 'Holder', 1); person(302, 'Flag', 'Everywhere', 1); person(303, 'Mo', 'Helper', 1);
+  person(304, 'Vee', 'Volunteer', 1); person(305, 'Pam', 'Plain', 1); person(301, 'Flag', 'Holder', 1); person(302, 'Flag', 'Everywhere', 1); person(303, 'Mo', 'Helper', 1);
   // Accounts: [key, role, campuses (JSON or null), person, courses]
   for (const [key, role, campuses, personId, courses] of [
     ['admin', 'admin', null, null, 0], ['northadmin', 'admin', '[1]', null, 0], ['staff', 'staff', null, null, 0],
-    ['flag', 'volunteer', '[1]', 301, 1], ['flagall', 'volunteer', null, 302, 1], ['vol', 'volunteer', null, null, 0], ['helper', 'volunteer', null, 303, 0],
-    ['plain', 'volunteer', null, null, 0], ['target1', 'volunteer', '[1]', null, 0], ['target2', 'volunteer', null, null, 0], ['target3', 'volunteer', '[1,2]', null, 0],
+    ['flag', 'volunteer', '[1]', 301, 1], ['flagall', 'volunteer', null, 302, 1], ['vol', 'volunteer', null, 304, 0], ['helper', 'volunteer', null, 303, 0],
+    ['plain', 'volunteer', null, 305, 0], ['target1', 'volunteer', '[1]', null, 0], ['target2', 'volunteer', null, null, 0], ['target3', 'volunteer', '[1,2]', null, 0],
   ]) {
     const id = db.prepare('INSERT INTO users (email, role, campus_ids, person_id, courses) VALUES (?, ?, ?, ?, ?)').run(`${key}@mb.org`, role, campuses, personId, courses).lastInsertRowid;
     ids[key] = Number(id);

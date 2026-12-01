@@ -24,7 +24,9 @@ before(async () => {
 after(() => { server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 function addUser(email, role = 'volunteer') {
-  return Number(db.prepare('INSERT INTO users (email, role) VALUES (?, ?)').run(email, role).lastInsertRowid);
+  // Linked to a person: an account waiting to be linked reaches no chat (audit M4).
+  const pid = role === 'volunteer' ? db.prepare("INSERT INTO people (first_name, last_name) VALUES (?, 'Acct')").run(email).lastInsertRowid : null;
+  return Number(db.prepare('INSERT INTO users (email, role, person_id) VALUES (?, ?, ?)').run(email, role, pid).lastInsertRowid);
 }
 // Signs in the way the server does, and returns the cookie the browser would hold.
 function signIn(userId) {

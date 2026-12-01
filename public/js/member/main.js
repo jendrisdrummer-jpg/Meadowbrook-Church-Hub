@@ -36,7 +36,12 @@ let selectedWidget = null;
 
 const ROLES = ['volunteer', 'leader', 'staff', 'admin'];
 const atLeast = (role) => app.user && ROLES.indexOf(app.user.role) >= ROLES.indexOf(role);
-const tabs = () => app.config.tabs.filter((t) => t.on);
+// An account that isn't linked to a person yet (app.account) sees the church the way a visitor does:
+// the sections about people, schedules, chat and tasks are hidden, and a kind note says why.
+const LOCKED_TABS = ['serve', 'chat', 'tasks'];
+const LOCKED_WIDGETS = ['serving', 'tasks', 'thisweek'];
+const LOCKED_PAGES = ['plan', 'classes', 'my-info', 'inbox', 'giving', 'tasks', 'chat', 'form'];
+const tabs = () => app.config.tabs.filter((t) => t.on && !(app.account && LOCKED_TABS.includes(t.type)));
 const signInHref = (back) => `/login?next=${encodeURIComponent(`/app/#${back}`)}`;
 
 // Guests have no saved choice, so index.html starts them on "device" (follow the phone's light or dark);
@@ -80,6 +85,12 @@ async function boot() {
   setCourseLabels(app); // the church's word for classes (Settings → Church)
   if (previewGuest) app.user = null;
   applyTheme();
+  if (app.user?.limited) {
+    app.account = app.user;
+    app.user = null; // from here on the app draws the visitor view; the server already treats this account that way
+    app.config = { ...app.config, home: app.config.home.filter((w) => !LOCKED_WIDGETS.includes(w.type)) };
+    post('/me/link-request', {}).catch(() => {}); // tells the office once a week; nothing links by itself
+  }
   if (!Number.isInteger(history.state?.idx)) history.replaceState({ ...history.state, idx }, '');
   window.addEventListener('hashchange', () => { trackHistory(); focusTitleNext = true; route(); });
   document.addEventListener('click', (e) => {
@@ -143,6 +154,10 @@ async function route() {
   $('[data-content]').replaceChildren(el);
   window.scrollTo(0, 0);
   try {
+    if (app.account) {
+      const lockedTab = app.config.tabs.find((t) => t.id === parts[0] && LOCKED_TABS.includes(t.type));
+      if (lockedTab || LOCKED_PAGES.includes(parts[0])) { drawTabs('more'); return waitingPage(el); }
+    }
     const serveId = app.config.tabs.find((t) => t.type === 'serve')?.id || 'serve';
     if (parts[0] === 'plan' && parts[1]) { backTo = `#/${serveId}${q.get('from') === 'all' ? '?view=all' : ''}`; drawTabs('serve'); return await plan(el, parts[1], q); }
     if (parts[0] === 'help') { backTo = '#/more'; drawTabs('more'); return await helpPage(el); }
@@ -190,6 +205,23 @@ async function route() {
   }
 }
 
+// ---------------------------------------------------------------- waiting to be connected
+const waitingNote = () => html`<div class="card m-waiting" data-waiting>${icon('user')}
+  <h2 style="margin:0">Almost there</h2>
+  <p style="margin:0">Your account isn’t connected to your church profile yet. Someone from the church office will connect it soon.</p>
+  <p class="muted small" style="margin:0">Until then you can see what’s open to everyone: events, messages and service times. There’s nothing else you need to do.</p></div>`;
+
+function waitingPage(el) {
+  setTitle('Almost there');
+  mount(el, html`${waitingNote()}<div class="card"><div class="row"><span class="small">Signed in as <b>${app.account.name}</b></span><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div></div>`);
+  el.onclick = (e) => { if (e.target.closest('[data-logout]')) signOutThenHome(); };
+}
+
+async function signOutThenHome() {
+  await signOutRequest({ disable: await loadDisablePush() });
+  location.href = '/app/';
+}
+
 // ---------------------------------------------------------------- home
 let homeShown = null; // redraws the home screen in place (App Builder preview)
 async function home(el, tab) {
@@ -209,7 +241,7 @@ async function home(el, tab) {
     const serveTab = app.config.tabs.find((t) => t.type === 'serve')?.id || 'serve';
     const replyCard = waiting.length ? html`<div class="m-reply m-reply-card"><a class="grow" href="#/${serveTab}"><b>Please reply</b>${waiting[0].position} · ${fmtDate(waiting[0].starts_at, { weekday: 'short', month: 'short', day: 'numeric' })}${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ''}</a>
       <div class="m-reply-actions"><button class="btn small primary" data-accept="${waiting[0].id}">Accept</button><button class="btn small" data-decline="${waiting[0].id}">Can’t make it</button></div></div>` : '';
-    mount(el, html`${installBanner()}${replyCard}${homeGrid(app.config.home, ctx)}${editing && !app.config.home.length ? html`<p class="muted" style="text-align:center">Add a widget from the list on the left.</p>` : ''}`);
+    mount(el, html`${app.account ? waitingNote() : ''}${installBanner()}${replyCard}${homeGrid(app.config.home, ctx)}${editing && !app.config.home.length ? html`<p class="muted" style="text-align:center">Add a widget from the list on the left.</p>` : ''}`);
     if (editing) editHome(el.querySelector('[data-grid]'), app.config.home, selectedWidget);
   };
   tickCountdowns(el);
@@ -487,8 +519,9 @@ async function more(el, tab, q) {
   const showInstall = !isInstalled() && (isMobile || q.get('install'));
   const forms = app.user && !preview ? await get('/forms').catch(() => []) : []; // forms for signed-in people
   const classes = app.user && !preview ? await get('/me/classes').catch(() => []) : []; // only shown to people who are in a class
-  mount(el, html`<div class="card">${app.user
+  mount(el, html`${app.account ? waitingNote() : ''}<div class="card">${app.user
       ? html`<div class="row"><a class="m-me-row" href="#/my-info">${avatar({ first_name: app.user.name, photo: app.user.photo })}<span class="m-me-text"><b>${app.user.name}</b><span class="muted small">My profile</span></span></a><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
+      : app.account ? html`<div class="row"><span class="m-me-text"><b>${app.account.name}</b><span class="muted small">Waiting to be connected</span></span><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
       : html`<div class="row"><span>Signed out</span><span class="spacer"></span><a class="btn small primary" href="${signInHref('/more')}">Sign in</a></div>`}</div>
     ${showInstall ? html`<div class="card"><h2>Get the app</h2>${isIOS
       ? html`<ol class="steps-inline small"><li>Open this page in <b>Safari</b>.</li><li>Tap the Share button ${share}.</li><li>Choose <b>Add to Home Screen</b>.</li></ol>`

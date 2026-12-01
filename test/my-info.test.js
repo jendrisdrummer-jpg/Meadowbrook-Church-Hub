@@ -118,8 +118,8 @@ test('no way to edit someone else: an id in the body or URL is never used', asyn
 test('an account that isn’t linked to a person gets a clear message', async () => {
   for (const [method, url, body] of [['GET', '/me/person'], ['PATCH', '/me/person', { phone: '1' }], ['POST', '/me/office-request', { topic: 'email', message: 'hi' }]]) {
     const r = await write('lost', method, url, body);
-    assert.equal(r.status, 409);
-    assert.match(r.data.error, /ask the office to link it/);
+    assert.equal(r.status, 403, `${method} ${url}`);
+    assert.match(r.data.error, /isn’t connected to your church profile yet/);
   }
 });
 

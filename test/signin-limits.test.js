@@ -211,7 +211,8 @@ test('settings: the code-email cap is shown to admins only', async () => {
   await new Promise((r) => server.once('listening', r));
   try {
     const get = async (role) => {
-      const id = db.prepare('INSERT INTO users (email, role) VALUES (?, ?)').run(`${role}@example.com`, role).lastInsertRowid;
+      const pid = role === 'volunteer' ? db.prepare("INSERT INTO people (first_name, last_name) VALUES (?, 'Acct')").run(role).lastInsertRowid : null; // linked
+      const id = db.prepare('INSERT INTO users (email, role, person_id) VALUES (?, ?, ?)').run(`${role}@example.com`, role, pid).lastInsertRowid;
       let cookie;
       startSession(db, { secure: false }, { setHeader: (_k, v) => { cookie = v.split(';')[0]; } }, id);
       const res = await fetch(`http://127.0.0.1:${server.address().port}/api/settings`, { headers: { cookie } });

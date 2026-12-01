@@ -29,8 +29,62 @@ another account already has that person (admin link, adding an account, merging 
 have accounts). The database enforces it too, once no duplicates exist: see
 [account-links.md](account-links.md) for the audit script and what to do about duplicates.
 
-An unlinked account sees "We've let the church office know", which calls `POST /me/link-request`;
-admins get one notification per account per week.
+An unlinked account sees a kind note in the member app ("Your account isn’t connected to your church
+profile yet. Someone from the church office will connect it soon."), which calls `POST /me/link-request`;
+admins get one notification per account per week. Until it is linked it also reaches only public things
+(next section).
+
+### Accounts waiting to be linked see only public things (audit M4, owner decision 1 Dec 2026)
+
+With sign-in set to "anyone", a stranger can verify an email and get an account. So that this is not a way
+to see rosters, photos or members-only events, an account is **waiting** (`limited` in `/me`, built in
+`toUser`, `server/auth.js`) when all of these are true: its role is `volunteer`, it is **not linked** to a
+person (`users.person_id` is empty), and it has **none of the admin-given switches** (Finance, Announcements,
+Attendance, Bible studies, Small groups team, Course managers, Edit the app, Website editor).
+
+| Who | Waiting? |
+|---|---|
+| A plain volunteer account with no linked person (this is every self sign-up under "anyone" whose email matches a person, plus accounts an admin added without choosing a person) | **Yes** |
+| Any volunteer linked to a person | No |
+| Leader, staff and admin, linked or not | No: access granted by role stays (an admin or a staff member added by an admin is a deliberate grant) |
+| A volunteer an admin gave a switch to, linked or not | No: the switch is a deliberate grant |
+| A check-in station | No (it is not an account) |
+
+**One place decides it.** `limitUnlinked` runs at the top of `/api` (`server/index.js`), so every route,
+including any added later, is **closed to a waiting account by default** with a `403`
+("Your account isn’t connected to your church profile yet…", `not_linked: true`). It opens only:
+
+- **Its own account basics:** `GET /me`, `PATCH /me` (theme), `POST /me/link-request`, `GET /app/config`
+  (which carries `user.limited`, so the app can say why).
+- **What a signed-out visitor can already reach**, handled as if signed out (the account is not passed to
+  the route at all): public events (`GET /events`, `/events/:id`, sign-ups and `/event-signups/*`, so
+  members-only events are 404 and a sign-up is recorded as a visitor's, never tied to the account), Watch
+  (`/watch`, `/watch/:id`, `POST /media/views`), the giving page and checkout (`/giving/config`,
+  `/giving/checkout`, `/giving/session/:id`), `/public/*` (connect cards, forms, email reply links) and
+  the guest push routes.
+- The uploaded photo folder (`/uploads`, which holds photos of children) also refuses a waiting account
+  (`requireLinked`).
+
+Everything else is closed: services and rosters, `/my/schedule`, groups, chats (including the live
+stream), search, people, teams, tasks, notifications, songs, campuses, settings, forms lists, classes,
+studies, giving history, feedback, dashboards.
+
+**What the person sees.** The member app draws the visitor view plus "Almost there" with the kind note
+and a Sign out button; the Serve, Chat and Tasks tabs and the serving, tasks and This week cards are hidden
+(not shown as errors). The Hub sends a waiting account to the member app. The note asks the office once a
+week (`POST /me/link-request`), which notifies admins.
+
+**How staff clear it.** Unchanged and still **admin only**, by hand: Settings → Sign-in & accounts →
+"Accounts not linked to a person" lists each waiting account (the ones that asked first), with a one-click
+suggestion where exactly one person has the same email ([account-links.md](account-links.md)). Nothing
+links by email. Linking takes effect on the account's next request: no sign-out needed. Unlinking puts it
+back to waiting.
+
+**Not covered by this rule (owner to decide):** someone brand new to the church who signs up with their
+name is added to People as a `guest` and their account is born **linked** to that new record (see above),
+so it is not waiting. That path still opens the volunteer-level screens. Options: treat an account linked to
+a still-unconfirmed new guest (`signed_up_at` set, status guest) as waiting too, or add a staff "welcome"
+step before it opens.
 
 ### The sign-in policy decides who may sign in, not who they are
 

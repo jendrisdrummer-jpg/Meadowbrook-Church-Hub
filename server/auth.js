@@ -92,6 +92,10 @@ function toUser(row) {
     // Admins who cover every campus always can; a campus-limited admin needs the switch like anyone else (owner decision, 29 Nov 2026).
     siteEditor: Boolean(row.site_editor) || (row.role === 'admin' && !row.campus_ids),
     homeLayout: parseLayout(row.home_layout),
+    // Waiting to be linked (audit M4): a plain volunteer account with no person in People and no
+    // switch an admin turned on. It sees only what a visitor sees until an admin links it.
+    limited: row.role === 'volunteer' && !row.person_id
+      && !(row.finance || row.attendance || row.studies || row.life_groups || row.courses || row.announce || row.app_editor || row.site_editor),
   };
 }
 
@@ -128,6 +132,45 @@ export function requireRole(min) {
     if (rank(req.user.role) < rank(min)) return res.status(403).json({ error: 'You don’t have access to that.' });
     next();
   };
+}
+
+// ---------------------------------------------------------------- accounts waiting to be linked
+// With sign-in set to "anyone", a stranger can verify an email and get a volunteer account. Until an
+// admin links that account to a person (user.limited), it reaches only what a signed-out visitor
+// can, plus its own account basics. One place decides it, applied to all of /api (and the photo
+// folder), so a new route is locked by default and nothing is scattered through the routers.
+// Staff, leaders, admins and any account an admin gave a switch are never limited.
+export const NOT_LINKED_YET = 'Your account isn’t connected to your church profile yet. Someone from the church office will connect it soon.';
+
+// Routes a waiting account may use as itself: who am I, my theme, ask the office to link me, and the
+// app's config (which tells the app it is waiting).
+const OWN_ROUTES = new Set(['GET /me', 'PATCH /me', 'POST /me/link-request', 'GET /app/config']);
+// Routes open to visitors that look at who is asking. A waiting account is treated as signed out
+// here, so members-only events and "my sign-up" never reach it.
+const VISITOR_ROUTES = [
+  ['GET', /^\/events\/?$/], ['GET', /^\/events\/\d+\/?$/], ['POST', /^\/events\/\d+\/signups\/?$/],
+  ['GET', /^\/event-signups\/\d+\/?$/], ['POST', /^\/event-signups\/\d+\/cancel\/?$/],
+  ['GET', /^\/watch(\/\d+)?\/?$/], ['POST', /^\/media\/views\/?$/],
+  ['GET', /^\/giving\/config\/?$/], ['POST', /^\/giving\/checkout\/?$/], ['GET', /^\/giving\/session\/[^/]+\/?$/],
+  ['GET', /^\/public\//], ['POST', /^\/public\//],
+  ['GET', /^\/push\/key\/?$/], ['POST', /^\/push\/guest\/?$/], ['DELETE', /^\/push\/guest\/?$/],
+];
+
+export function limitUnlinked(req, res, next) {
+  if (!req.user?.limited) return next();
+  if (OWN_ROUTES.has(`${req.method} ${req.path.replace(/\/+$/, '') || '/'}`)) return next();
+  if (VISITOR_ROUTES.some(([m, re]) => m === req.method && re.test(req.path))) {
+    req.account = req.user;
+    req.user = null;
+    return next();
+  }
+  res.status(403).json({ error: NOT_LINKED_YET, not_linked: true });
+}
+
+// For anything outside /api that needs a linked account (the uploaded photos).
+export function requireLinked(req, res, next) {
+  if (req.user?.limited) return res.status(403).json({ error: NOT_LINKED_YET, not_linked: true });
+  next();
 }
 
 // Editing the member app (App Builder, its pictures and saved layout): admins always, plus any active

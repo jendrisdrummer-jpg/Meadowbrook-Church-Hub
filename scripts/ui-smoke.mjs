@@ -107,6 +107,8 @@ async function main() {
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(env.MB_DB);
     db.prepare("INSERT INTO users (email, role) VALUES ('leader@meadowbrook.church', 'leader')").run();
+    // Signed up on its own and not linked to a person yet: sees only public things (audit M4).
+    db.prepare("INSERT INTO users (email, role, theme) VALUES ('waiting@meadowbrook.church', 'volunteer', 'device')").run();
     db.prepare("INSERT INTO users (email, role, finance) VALUES ('finance@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, studies) VALUES ('coordinator@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, site_editor) VALUES ('siteeditor@meadowbrook.church', 'volunteer', 1)").run();
@@ -1723,6 +1725,46 @@ async function main() {
       else if (out < 0 || del > out) problems.push('the push subscription must be removed before /auth/logout');
       results.push({ area, page: '(sign out removes this device from push)', who, size: 'desktop', ok: !problems.length, problems, screenshot: '' });
       await ctx.close();
+    }
+    // An account waiting to be linked: the member app shows the kind note, hides the locked sections without
+    // errors, in light and dark on a phone; and the Hub sends it to the member app.
+    if (!only || only === 'app') {
+      for (const scheme of ['light', 'dark']) {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+        const page = await ctx.newPage();
+        let problems = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => {
+          if (r.url().startsWith(base) && (r.status() >= 500 || (r.status() === 403 && r.url().includes('/api/')))) problems.push(`${r.status()}: ${r.url().slice(base.length)}`);
+        });
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', 'waiting@meadowbrook.church');
+        await page.click('#dev button');
+        await page.waitForURL(`${base}/**`);
+        await page.goto(`${base}/`);
+        await page.waitForURL(`${base}/app/**`, { timeout: 8000 }).catch(() => problems.push('the Hub did not send a waiting account to the app'));
+        const locked = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.tabs.filter((t) => ['serve', 'chat', 'tasks'].includes(t.type)).map((t) => t.id));
+        for (const [name, hash] of [['home', '/'], ['more', '/more'], ['serve', '/serve'], ['chat', '/chat'], ['tasks', '/tasks'], ['events', '/events'], ['watch', '/watch']]) {
+          problems = [];
+          await page.goto(`${base}/app/#${hash}`);
+          await page.waitForTimeout(900);
+          const st = await page.evaluate((lockedIds) => ({
+            note: /isn’t connected to your church profile yet/.test(document.body.textContent) && /Someone from the church office will connect it soon/.test(document.body.textContent),
+            bad: [...document.querySelectorAll('.alert.bad')].map((a) => a.textContent.trim()).slice(0, 2),
+            tabs: [...document.querySelectorAll('[data-tabs] a')].map((a) => a.getAttribute('href')).filter((h) => lockedIds.some((id) => h === `#/${id}`)),
+            overflow: document.documentElement.scrollWidth - 390,
+          }), locked);
+          const wantsNote = !['events', 'watch'].includes(name);
+          if (wantsNote && !st.note) problems.push(`${name}: the “not connected yet” note is missing`);
+          if (st.bad.length) problems.push(`${name}: an error showed instead of being hidden: ${st.bad.join(' | ')}`);
+          if (st.tabs.length) problems.push(`${name}: a locked tab is still shown (${st.tabs.join(', ')})`);
+          if (st.overflow > 1) problems.push(`${name}: sideways scroll (${st.overflow}px)`);
+          const shot = `app-unlinked-phone-${scheme}-${name}.png`;
+          await page.screenshot({ path: path.join(out, shot), fullPage: true });
+          results.push({ area: 'app', page: `/${name} (waiting to be linked, ${scheme})`, who: 'waiting', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: shot });
+        }
+        await ctx.close();
+      }
     }
   } finally {
     await browser.close();

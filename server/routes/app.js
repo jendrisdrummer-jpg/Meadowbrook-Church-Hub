@@ -162,7 +162,7 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
       hub_url: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
       giving: stripeConfigured(),
       ...(publicDemoOn() ? { demo: true } : {}),
-      user: req.user ? { name: req.user.name, role: req.user.role, linked: Boolean(req.user.personId), person_id: req.user.personId ?? null, campus_id: personCampus(req), photo: req.user.photo, theme: req.user.theme } : null,
+      user: req.user ? { name: req.user.name, role: req.user.role, linked: Boolean(req.user.personId), limited: req.user.limited, person_id: req.user.personId ?? null, campus_id: personCampus(req), photo: req.user.photo, theme: req.user.theme } : null,
     });
   });
 

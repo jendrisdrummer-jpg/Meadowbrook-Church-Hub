@@ -169,6 +169,8 @@ async function boot() {
     location.href = '/login';
     return;
   }
+  // An account the office hasn't connected to a person yet has no staff or volunteer tools; the member app explains.
+  if (state.me.limited) { location.replace('/app/'); return; }
   [state.campuses, state.settings] = await Promise.all([get('/campuses'), get('/settings')]);
   setCourseLabels(state.settings);
   // Below staff, the Courses page is for accounts with the Course managers switch (in /me), and for people named as a manager of one (asked once here).

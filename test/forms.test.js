@@ -28,7 +28,7 @@ before(async () => {
   db.exec(`INSERT INTO campuses (id, name, short_name, timezone) VALUES (1, 'North Campus', 'North', 'America/Chicago'), (2, 'South Campus', 'South', 'America/Chicago');`);
   db.exec(`INSERT INTO people (id, first_name, last_name, email) VALUES (101, 'Linda', 'Linked', 'linda@example.com'), (102, 'Ed', 'Existing', 'ed@example.com')`);
   const accounts = [['admin', 'admin', null, null], ['staff', 'staff', null, null], ['north', 'staff', '[1]', null], ['south', 'staff', '[2]', null],
-    ['leader', 'leader', null, null], ['vol', 'volunteer', null, 101], ['northvol', 'volunteer', '[1]', null], ['northadmin', 'admin', '[1]', null]];
+    ['leader', 'leader', null, null], ['vol', 'volunteer', null, 101], ['northvol', 'volunteer', '[1]', 102], ['northadmin', 'admin', '[1]', null]];
   for (const [key, role, campuses, person] of accounts) {
     const id = db.prepare('INSERT INTO users (email, role, campus_ids, person_id) VALUES (?, ?, ?, ?)').run(`${key}@mb.org`, role, campuses, person).lastInsertRowid;
     ids[key] = Number(id);

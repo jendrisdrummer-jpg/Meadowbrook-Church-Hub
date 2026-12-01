@@ -115,6 +115,8 @@ a.w:hover { text-decoration: none; }
 .m-list > * + * { border-top: 1px solid var(--line); }
 .m-list .ic { width: 20px; height: 20px; color: var(--muted); }
 .m-list span.grow { margin-right: auto; }
+.m-waiting { display: grid; gap: 8px; text-align: center; justify-items: center; padding: 22px 18px; }
+.m-waiting .ic { width: 36px; height: 36px; color: var(--accent-text); }
 .m-banner { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); color: var(--text); margin-bottom: 14px; }
 .m-banner .grow { margin-right: auto; font-size: 0.875rem; }
 .m-plan-row:first-child { border-top: 0; }
