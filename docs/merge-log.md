@@ -127,4 +127,21 @@ No migrations. The owner merged it after a fresh backup; Render showed Live and 
 
 Held: #194 (Bible study sessions, migration 50; owner decisions given 30 Nov, being finished) and #163 (the Mux and YouTube archive; 49 is shipped and 50 is taken by #194, so it becomes 51). The held child-safety stack renumbers after it.
 
+**Deployed 1 December 2026, 4:31 PM CT:** PR #221 (`release/2026-12-01b`; it replaced #211 because the owner chose one deploy). It held:
+- Approved on the preview on 30 Nov: #206 (Home redesign and the Away page), #194 (Bible study sessions, migration 50), #209 (Bible studies "Share a summary"), #207 (video views and Media stats, migration 51), #205 (profile "Teams and serving"), #208 (My profile and a Home link in sidebar areas).
+- Overnight on 1 Dec:
+  - #212: security audit fixes (push off on sign-out and deactivate, chat upload limit and clean-up, shared-email gifts, audit gaps, no guest names on lock screens, church name from Settings, large imports).
+  - #213: fixes from the every-role test pass.
+  - #215: leaving a slow page no longer overwrites the next page's header.
+  - #216: design and usability fixes (dialogs close on page change, one No access screen, 44px phone targets).
+  - #219: switches no longer squashed (found by the owner on the preview).
+  - #214: only leaders and up manage group chat members.
+  - #217: website step 6, photos (migration 52).
+  - #218: website step 7, site settings.
+- Docs only: #220 (the owner approved keeping the website photo signing key in `settings`).
+
+Migrations 50, 51 and 52. The owner merged it after a fresh backup; Render showed Live and Checks were all green. Rollback: none so far.
+
+Next: the sign-up change (audit M4: accounts waiting until staff link or confirm them, owner chose option (a)) is being built for the next deploy. #163 (Mux and YouTube archive) is still held and now needs migration 53 or later.
+
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
