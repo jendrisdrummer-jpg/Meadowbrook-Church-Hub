@@ -21,8 +21,16 @@ import { myInfoPage } from './myinfo.js';
 import { myClassesList, classPage, stepPage } from './classes.js';
 import { setCourseLabels, coursesLc } from '../labels.js';
 import { loadThisWeek } from './thisweek.js';
+import { homeFor, customiseHome, syncLayout } from './customise.js';
+import { greetingForHour, greetingName } from '../greeting.js';
+import { deleteAccountPage } from '../delete-account.js';
 
 const $ = (s) => document.querySelector(s);
+// Inside the iPhone shell the app already moves the web view below the status bar, so Home doesn't add the safe-area inset a second
+// time (member.css, --m-inset). Setting localStorage mb.inset to 'env' turns that off, for the real-phone check.
+let insetOverride = null;
+try { insetOverride = localStorage.getItem('mb.inset'); } catch { /* private window */ }
+if (inShell && insetOverride !== 'env') document.documentElement.classList.add('in-shell');
 let app; // { church_name, brand_color, config, times, campuses, user, hub_url }
 // Only inside the App Builder's own frame; opened on its own, ?preview does nothing.
 const preview = new URLSearchParams(location.search).has('preview') && window.parent !== window;
@@ -32,6 +40,8 @@ const editing = preview && new URLSearchParams(location.search).has('edit');
 // Only inside the builder's own iframe, and it only ever hides things (user becomes null here, in
 // this page; the server never hears about it), so it can't be used to see or do anything more.
 const previewGuest = new URLSearchParams(location.search).get('preview') === 'guest' && window.parent !== window;
+// "Preview as a member": the same idea, for leaders (an admin building the app sees leader cards otherwise).
+const previewMember = new URLSearchParams(location.search).get('preview') === 'member' && window.parent !== window;
 let selectedWidget = null;
 
 const ROLES = ['volunteer', 'leader', 'staff', 'admin'];
@@ -41,17 +51,30 @@ const atLeast = (role) => app.user && ROLES.indexOf(app.user.role) >= ROLES.inde
 const LOCKED_TABS = ['serve', 'chat', 'tasks'];
 const LOCKED_WIDGETS = ['serving', 'tasks', 'thisweek'];
 const LOCKED_PAGES = ['plan', 'classes', 'my-info', 'inbox', 'giving', 'tasks', 'chat', 'form'];
-const tabs = () => app.config.tabs.filter((t) => t.on && !(app.account && LOCKED_TABS.includes(t.type)));
+// The bottom bar. Signed-in people get the church's tabs. Visitors and accounts still waiting to be connected have no use for
+// Serve, Chat or Tasks, so those drop off and Events and Give come on (room allowing): Home, Events, Watch, Give, More.
+function tabs() {
+  const on = app.config.tabs.filter((t) => t.on);
+  if (app.user) return on;
+  const list = on.filter((t) => !LOCKED_TABS.includes(t.type));
+  const add = (type, at) => {
+    const t = app.config.tabs.find((x) => x.type === type);
+    if (t && !list.some((x) => x.type === type) && list.length < 5) list.splice(at(), 0, { ...t, on: true });
+  };
+  add('events', () => list.findIndex((t) => t.type === 'home') + 1);
+  add('give', () => Math.max(0, list.length - 1));
+  return list;
+}
+// The tab to light up for a screen: its own when it's on the bar, otherwise More (where it's listed).
+const barId = (t) => (t && tabs().some((x) => x.id === t.id) ? t.id : 'more');
 const signInHref = (back) => `/login?next=${encodeURIComponent(`/app/#${back}`)}`;
 
-// Guests have no saved choice, so index.html starts them on "device" (follow the phone's light or dark);
-// only a signed-in person's saved theme is cached and applied.
+// Light/dark is per device: theme.js already applied this browser's choice (or "device", which follows the
+// phone's light or dark setting). Only the brand colour comes from the church.
 function applyTheme() {
   const root = document.documentElement;
-  if (app.user?.theme) root.dataset.theme = app.user.theme;
   if (/^#[0-9a-f]{6}$/i.test(app.brand_color)) root.style.setProperty('--accent', app.brand_color);
   try {
-    if (app.user) localStorage.setItem('mb.theme', root.dataset.theme);
     localStorage.setItem('mb.accent', app.brand_color);
   } catch { /* private window */ }
 }
@@ -70,9 +93,12 @@ function trackHistory() {
 
 // Every screen's title bar ends with the bell and, to its right, the chat button.
 let focusTitleNext = false; // set when the person moves to another screen, so keyboard and screen reader users land at its title
-function setTitle(title, actions = '') {
+function setTitle(title, actions = '', { eyebrow = '', heading = null } = {}) {
   const h = $('[data-title]');
-  h.textContent = title;
+  if (heading) mount(h, heading); else h.textContent = title;
+  const e = $('[data-eyebrow]');
+  e.textContent = eyebrow;
+  e.hidden = !eyebrow;
   if (focusTitleNext) { focusTitleNext = false; h.focus({ preventScroll: true }); }
   document.title = `${title} · ${app.church_name}`;
   mount($('[data-back]'), backTo ? html`<a class="m-back" href="${backTo}" data-go-back>${icon('back')}<span>Back</span></a>` : '');
@@ -84,6 +110,7 @@ async function boot() {
   app = await get('/app/config');
   setCourseLabels(app); // the church's word for classes (Settings → Church)
   if (previewGuest) app.user = null;
+  if (previewMember && app.user) app.user = { ...app.user, role: 'volunteer', switches: {} };
   applyTheme();
   if (app.user?.limited) {
     app.account = app.user;
@@ -125,6 +152,7 @@ async function boot() {
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'navigate') location.href = e.data.url; });
   }
   wireShellLinks();
+  syncLayout(app).catch(() => {});
   route();
 }
 
@@ -154,6 +182,8 @@ async function route() {
   $('[data-content]').replaceChildren(el);
   window.scrollTo(0, 0);
   try {
+    // Open to a waiting account too: the person made this sign-in themselves and may ask for it to be deleted.
+    if (parts[0] === 'delete-account') { backTo = '#/more'; drawTabs('more'); return await deleteAccountPage(el, { app, setTitle, signInHref, onSignOut: signOutThenHome }); }
     if (app.account) {
       const lockedTab = app.config.tabs.find((t) => t.id === parts[0] && LOCKED_TABS.includes(t.type));
       if (lockedTab || LOCKED_PAGES.includes(parts[0])) { drawTabs('more'); return waitingPage(el); }
@@ -181,22 +211,22 @@ async function route() {
     }
     if (parts[0] === 'give') {
       const t = app.config.tabs.find((x) => x.type === 'give') || { id: 'give', label: 'Give' };
-      drawTabs(t.on ? t.id : 'more');
+      drawTabs(barId(t));
       return await give(el, t, q);
     }
     if (parts[0] === 'events' && parts[1]) {
       const t = app.config.tabs.find((x) => x.type === 'events');
       backTo = `#/${t?.id || 'events'}`;
-      drawTabs(t?.on ? t.id : 'more');
+      drawTabs(barId(t));
       return await eventPage(el, parts[1], q, { app, setTitle, signInHref });
     }
     const wt = app.config.tabs.find((x) => x.type === 'watch') || { id: 'watch', label: 'Watch', on: false };
-    if (parts[1] && (parts[0] === 'watch' || parts[0] === wt.id)) { backTo = `#/${wt.id}`; drawTabs(wt.on ? wt.id : 'more'); return await videoPage(el, wt, parts[1], q, { setTitle }); }
-    if (parts[0] === 'tasks') { if (parts[1]) backTo = '#/tasks'; drawTabs(tasksTab()?.on ? tasksTab().id : 'more'); return await tasks(el, tasksTab() || { label: 'Tasks' }, parts[1], q); }
-    if (parts[0] === 'chat') { drawTabs(chatTab()?.on ? chatTab().id : 'more'); return await chat(el, chatTab() || { label: 'Chat' }, parts[1]); }
+    if (parts[1] && (parts[0] === 'watch' || parts[0] === wt.id)) { backTo = `#/${wt.id}`; drawTabs(barId(wt)); return await videoPage(el, wt, parts[1], q, { setTitle }); }
+    if (parts[0] === 'tasks') { if (parts[1]) backTo = '#/tasks'; drawTabs(barId(tasksTab())); return await tasks(el, tasksTab() || { label: 'Tasks' }, parts[1], q); }
+    if (parts[0] === 'chat') { drawTabs(barId(chatTab())); return await chat(el, chatTab() || { label: 'Chat' }, parts[1]); }
     // Tabs that are off still open (from the More tab or a home screen button).
     const tab = app.config.tabs.find((t) => t.id === parts[0] && t.type !== 'link') || tabs()[0];
-    drawTabs(tab.on ? tab.id : 'more');
+    drawTabs(barId(tab));
     await (PAGES[tab.type] || page)(el, tab, q);
   } catch (e) {
     if (mine !== seq) return;
@@ -223,25 +253,51 @@ async function signOutThenHome() {
 }
 
 // ---------------------------------------------------------------- home
+// The top of Home: today's date and a greeting for a signed-in person, "Welcome" and the church's name for a visitor.
+function homeHeading() {
+  const now = new Date();
+  const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  if (app.user) {
+    const name = greetingName(app.user.name);
+    return { title: app.church_name, eyebrow: date, heading: html`${greetingForHour(now.getHours())}${name ? html`, <em>${name}</em>` : ''}` };
+  }
+  return { title: app.church_name, eyebrow: 'Welcome', heading: html`${app.church_name}` };
+}
+
+// One card for every request waiting on the person, each with its own Accept and Can't make it. It appears by itself, first, and is
+// not one of the cards that can be hidden.
+function replyCard(waiting) {
+  if (!waiting.length) return '';
+  return html`<section class="m-reply m-reply-card" aria-labelledby="reply-h" data-reply><h2 id="reply-h">${icon('alert')} Please reply${waiting.length > 1 ? html` <span class="m-reply-n">${waiting.length} requests</span>` : ''}</h2>
+    ${waiting.map((a) => html`<div class="m-req"><a class="m-req-what" href="#/plan/${a.service_id}"><b>${a.position}${a.team ? ` · ${a.team}` : ''}</b>
+        <span>${fmtDate(a.starts_at, { weekday: 'short', month: 'short', day: 'numeric' })} · ${fmtTime(a.starts_at)}${a.campus && app.campuses.length > 1 ? ` · ${a.campus}` : ''}</span></a>
+      <div class="m-reply-actions"><button class="btn small primary" data-accept="${a.id}">Accept</button><button class="btn small" data-decline="${a.id}">Can’t make it</button></div></div>`)}
+  </section>`;
+}
+
 let homeShown = null; // redraws the home screen in place (App Builder preview)
 async function home(el, tab) {
-  setTitle(tab.label === 'Home' ? app.church_name : tab.label);
-  const widgets = app.config.home;
-  const has = (type) => widgets.some((w) => w.type === type);
-  const mine = (has('serving') || has('thisweek')) && app.user?.linked ? await get('/my/schedule').catch(() => null) : null;
+  const head = homeHeading();
+  const signIn = !app.user && !app.account && !preview ? html`<a class="btn small primary m-signin" href="${signInHref('/')}">Sign in</a>` : '';
+  setTitle(head.title, signIn, head);
+  // Only the cards this person may see, in their own order. The App Builder preview shows the church's order.
+  const cards = homeFor(app, { all: preview });
+  const has = (type) => cards.some((w) => w.type === type);
+  const leader = atLeast('leader');
+  // The Please reply card needs the schedule whether or not a card on Home would show it.
+  const mine = app.user?.linked && (!preview || has('serving') || has('thisweek')) ? await get('/my/schedule').catch(() => null) : null;
   const myTasks = has('tasks') && app.user && !preview ? await get('/tasks?view=mine').catch(() => []) : [];
   const week = has('thisweek') ? await loadThisWeek(app, { preview }) : null;
   const events = has('events') ? await get('/events?limit=6').catch(() => []) : [];
   const watching = has('sermon') ? await get('/watch').catch(() => null) : null;
+  // Leaders' cards read the same dashboard the hub's Home does; it decides what this account gets back.
+  const dash = leader && (has('attention') || has('weekservices')) ? await get('/dashboard').catch(() => null) : null;
   const draw = () => {
-    const ctx = { replyBanner: false, app, mine, week, tasks: myTasks, events, sermon: watching?.items[0], live: watching?.live, edit: editing, signInHref, videoEmbed };
-    // A request waiting for an answer comes first, before the "You're serving" widget.
+    const ctx = { app, mine, week, tasks: myTasks, events, dash, sermon: watching?.items[0], live: watching?.live, edit: editing, signInHref, videoEmbed };
     const waiting = !editing && !preview ? (mine?.assignments || []).filter((a) => a.status === 'pending').sort((a, b) => a.starts_at.localeCompare(b.starts_at)) : [];
-    ctx.replyBanner = waiting.length > 0; // widgets skip their own "reply" button when this banner is up
-    const serveTab = app.config.tabs.find((t) => t.type === 'serve')?.id || 'serve';
-    const replyCard = waiting.length ? html`<div class="m-reply m-reply-card"><a class="grow" href="#/${serveTab}"><b>Please reply</b>${waiting[0].position} · ${fmtDate(waiting[0].starts_at, { weekday: 'short', month: 'short', day: 'numeric' })}${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ''}</a>
-      <div class="m-reply-actions"><button class="btn small primary" data-accept="${waiting[0].id}">Accept</button><button class="btn small" data-decline="${waiting[0].id}">Can’t make it</button></div></div>` : '';
-    mount(el, html`${app.account ? waitingNote() : ''}${installBanner()}${replyCard}${homeGrid(app.config.home, ctx)}${editing && !app.config.home.length ? html`<p class="muted" style="text-align:center">Add a widget from the list on the left.</p>` : ''}`);
+    const custom = app.user && !app.account && !preview && !editing;
+    mount(el, html`${app.account ? waitingNote() : ''}${installBanner()}${replyCard(waiting)}${homeGrid(cards, ctx)}${editing && !cards.length ? html`<p class="muted" style="text-align:center">Add a card from the list on the left.</p>` : ''}
+      ${custom ? html`<button class="btn small ghost m-cust-btn" data-customise>${icon('settings')} Customise Home</button>` : ''}`);
     if (editing) editHome(el.querySelector('[data-grid]'), app.config.home, selectedWidget);
   };
   tickCountdowns(el);
@@ -257,6 +313,7 @@ async function home(el, tab) {
       if (b.dataset.decline) { if (await declineAssignment(b.dataset.decline)) home(el, tab); }
       if (b.matches('[data-install-now]')) { await promptInstall(); home(el, tab); }
       if (b.matches('[data-hide-banner]')) { localStorage.setItem('mb.app.banner', '1'); home(el, tab); }
+      if (b.matches('[data-customise]')) await customiseHome(app, { done: () => home(el, tab) });
     } catch (err) { fail(err); }
   };
 }
@@ -514,7 +571,9 @@ async function guestPushCard(box) {
 
 async function more(el, tab, q) {
   setTitle(tab.label);
-  const extra = app.config.tabs.filter((t) => !t.on && t.type !== 'more' && ['page', 'link', 'watch', 'give', 'connect'].includes(t.type));
+  // Tabs that aren't on the bottom bar are listed here (Events too, so it's always reachable).
+  const onBar = tabs();
+  const extra = app.config.tabs.filter((t) => !onBar.some((x) => x.id === t.id) && t.type !== 'more' && ['page', 'link', 'watch', 'give', 'connect', 'events'].includes(t.type));
   const share = html`<svg class="share-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>`;
   const showInstall = !isInstalled() && (isMobile || q.get('install'));
   const forms = app.user && !preview ? await get('/forms').catch(() => []) : []; // forms for signed-in people
@@ -523,13 +582,9 @@ async function more(el, tab, q) {
       ? html`<div class="row"><a class="m-me-row" href="#/my-info">${avatar({ first_name: app.user.name, photo: app.user.photo })}<span class="m-me-text"><b>${app.user.name}</b><span class="muted small">My profile</span></span></a><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
       : app.account ? html`<div class="row"><span class="m-me-text"><b>${app.account.name}</b><span class="muted small">${app.account.linked ? 'Waiting to be confirmed' : 'Waiting to be connected'}</span></span><span class="spacer"></span><button class="btn small ghost" data-logout>Sign out</button></div>`
       : html`<div class="row"><span>Signed out</span><span class="spacer"></span><a class="btn small primary" href="${signInHref('/more')}">Sign in</a></div>`}</div>
-    ${showInstall ? html`<div class="card"><h2>Get the app</h2>${isIOS
-      ? html`<ol class="steps-inline small"><li>Open this page in <b>Safari</b>.</li><li>Tap the Share button ${share}.</li><li>Choose <b>Add to Home Screen</b>.</li></ol>`
-      : canPromptInstall() ? html`<button class="btn primary" data-install>${icon('phone')} Add to home screen</button>`
-        : html`<p class="small" style="margin:0">Open your browser’s menu (⋮) and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>`}</div>` : ''}
-    ${app.user ? html`<div class="card app-card" data-notify></div>` : html`<div class="card" data-guest-push></div>`}
     <div class="card m-list">
       ${app.user ? html`<a href="#/my-info">${icon('user')}<span class="grow">My info</span></a>` : ''}
+      ${app.user ? html`<button data-customise>${icon('menu')}<span class="grow">Customise Home<span class="muted small" style="display:block">Show, hide and reorder your cards</span></span></button>` : ''}
       ${classes.length ? html`<a href="#/classes">${icon('cap')}<span class="grow">My ${coursesLc()}</span></a>` : ''}
       ${app.user ? html`<a href="#/inbox">${icon('bell')}<span class="grow">Notifications</span></a>` : ''}
       ${app.user && app.giving ? html`<a href="#/giving">${icon('heart')}<span class="grow">My giving</span></a>` : ''}
@@ -539,11 +594,20 @@ async function more(el, tab, q) {
       ${forms.map((x) => html`<a href="#/form/${x.slug}">${icon('file')}<span class="grow">${x.title}</span></a>`)}
       ${extra.map((t) => html`<a href="${t.type === 'link' ? t.url : `#/${t.id}`}" ${t.type === 'link' ? raw('target="_blank" rel="noopener"') : ''}>${icon(t.icon)}<span class="grow">${t.label}</span></a>`)}
       ${app.campuses.filter((c) => c.address).map((c) => html`<a href="https://maps.google.com/?q=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">${icon('map')}<span class="grow">${c.name}<br><span class="muted small">${c.address}</span></span></a>`)}
-      ${app.user ? html`<button data-theme-cycle>${icon('settings')}<span class="grow">Appearance</span><span class="muted small">${{ light: 'Light', dark: 'Dark', device: 'Match my device' }[document.documentElement.dataset.theme] || 'Light'}</span></button>` : ''}
+      ${app.user ? html`<button data-theme-cycle>${icon('settings')}<span class="grow">Appearance<span class="muted small" style="display:block">On this device</span></span><span class="muted small">${{ light: 'Light', dark: 'Dark', device: 'Match my device' }[window.mbTheme?.get()] || 'Match my device'}</span></button>` : ''}
       ${app.user ? html`<a href="#/help">${icon('info')}<span class="grow">Help</span></a>` : ''}
       ${app.user ? html`<button data-feedback>${icon('chat')}<span class="grow">Send feedback</span></button>` : ''}
       ${atLeast('leader') ? html`<a href="${app.hub_url ? `${app.hub_url}/` : '/'}">${icon('external')}<span class="grow">Staff dashboard</span></a>` : ''}
-    </div>`);
+    </div>
+    ${showInstall ? html`<div class="card"><h2>Get the app</h2>${isIOS
+      ? html`<ol class="steps-inline small"><li>Open this page in <b>Safari</b>.</li><li>Tap the Share button ${share}.</li><li>Choose <b>Add to Home Screen</b>.</li></ol>`
+      : canPromptInstall() ? html`<button class="btn primary" data-install>${icon('phone')} Add to home screen</button>`
+        : html`<p class="small" style="margin:0">Open your browser’s menu (⋮) and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>`}</div>` : ''}
+    ${app.user ? html`<div class="card app-card" data-notify></div>` : html`<div class="card" data-guest-push></div>`}
+    ${app.user || app.account ? html`<div class="card m-list" data-account-card aria-labelledby="m-account-h">
+      <h2 id="m-account-h" class="small muted" style="margin:0 0 4px">Account</h2>
+      <a href="#/delete-account" data-delete-account>${icon('trash')}<span class="grow">Delete my account</span></a>
+    </div>` : ''}`);
   if (app.user) myGroups(el.querySelector('[data-groups]'));
   if (app.user) {
     const nbox = el.querySelector('[data-notify]');
@@ -566,6 +630,7 @@ async function more(el, tab, q) {
       location.href = '/app/';
     }
     if (b.matches('[data-install]')) { await promptInstall(); more(el, tab, q); }
+    if (b.matches('[data-customise]')) await customiseHome(app, { done: () => { location.hash = '#/'; } });
     if (b.matches('[data-feedback]')) {
       const sent = await dialog({
         title: 'Send feedback',
@@ -580,10 +645,7 @@ async function more(el, tab, q) {
     }
     if (b.matches('[data-theme-cycle]')) {
       const order = ['light', 'dark', 'device'];
-      const next = order[(order.indexOf(document.documentElement.dataset.theme) + 1) % 3];
-      app.user.theme = next;
-      applyTheme();
-      patch('/me', { theme: next }).catch(fail);
+      window.mbTheme?.set(order[(order.indexOf(window.mbTheme?.get()) + 1) % 3]);
       more(el, tab, q);
     }
   };
@@ -635,7 +697,7 @@ async function chat(el, tab, id) {
 
 // ---------------------------------------------------------------- notifications
 function headerButtons() {
-  return app.user && !preview ? html`<a class="icon-btn bell" href="#/inbox" aria-label="Notifications">${icon('bell')}</a><a class="icon-btn m-chat-btn" href="#/chat" aria-label="Chat">${icon('chat')}<span class="nav-badge hidden" data-badge="chat"></span></a><a class="icon-btn m-me-btn" href="#/my-info" aria-label="My profile, ${app.user.name}">${avatar({ first_name: app.user.name, photo: app.user.photo })}</a>` : '';
+  return app.user && !preview ? html`<a class="icon-btn bell" href="#/inbox" aria-label="Notifications">${icon('bell')}</a>${chatTab()?.on ? '' : html`<a class="icon-btn m-chat-btn" href="#/chat" aria-label="Chat">${icon('chat')}<span class="nav-badge hidden" data-badge="chat"></span></a>`}<a class="icon-btn m-me-btn" href="#/my-info" aria-label="My profile, ${app.user.name}">${avatar({ first_name: app.user.name, photo: app.user.photo })}</a>` : '';
 }
 
 async function inbox(el) {

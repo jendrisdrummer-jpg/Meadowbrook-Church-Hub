@@ -239,7 +239,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   const pub = path.join(root, 'public');
   // Public demo only: the same pages with the "made up" bar added (the live Hub serves them untouched).
   if (publicDemoOn()) {
-    const withBanner = (file) => (_req, res) => res.type('html').send(
+    const withBanner = (file) => (_req, res) => res.set('Cache-Control', 'no-cache').type('html').send(
       fs.readFileSync(path.join(pub, file), 'utf8').replace('</head>', '  <link rel="stylesheet" href="/css/demo.css">\n  <script src="/js/demo-banner.js" defer></script>\n</head>'));
     for (const [urls, file] of [[['/', '/app.html'], 'app.html'], [['/login', '/login.html'], 'login.html'], [['/app/', '/app/index.html'], 'app/index.html'],
       [['/checkin', '/checkin.html'], 'checkin.html'], [['/give', '/give.html'], 'give.html'], [['/privacy', '/privacy.html'], 'privacy.html']]) app.get(urls, withBanner(file));
@@ -248,8 +248,12 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   // fetches a font with CORS, so these open fonts (SIL Open Font License) say any page may use them.
   app.use('/site/fonts', (_req, res, next) => { res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'); next(); },
     express.static(path.join(pub, 'site', 'fonts'), { maxAge: '7d', fallthrough: false, index: false, dotfiles: 'ignore' }));
-  app.use(express.static(pub, { extensions: ['html'], index: false }));
-  const page = (file) => (_req, res) => res.sendFile(path.join(pub, file));
+  // Pages, scripts and styles are always re-checked with the server (ETag; a quick 304 when unchanged), so a
+  // browser never runs a mix of old and new files after an update. There is no build step to add version
+  // numbers to file names, and a stale app.js beside a new theme.js once undid the per-device light/dark choice.
+  const fresh = (res, file) => { if (/\.(html|js|mjs|css|webmanifest)$/i.test(file)) res.setHeader('Cache-Control', 'no-cache'); };
+  app.use(express.static(pub, { extensions: ['html'], index: false, setHeaders: fresh }));
+  const page = (file) => (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(pub, file)); };
   app.get('/login', page('login.html'));
   app.get('/checkin', page('checkin.html'));
   app.get('/', page('app.html'));

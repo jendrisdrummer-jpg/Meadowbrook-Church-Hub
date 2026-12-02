@@ -99,6 +99,7 @@ export function toUser(row) {
     // Admins who cover every campus always can; a campus-limited admin needs the switch like anyone else (owner decision, 29 Nov 2026).
     siteEditor: Boolean(row.site_editor) || (row.role === 'admin' && !row.campus_ids),
     homeLayout: parseLayout(row.home_layout),
+    appLayout: parseLayout(row.app_layout), // the member app's own Home choice (a different set of cards from the hub's)
     // Waiting (audit M4, owner decision 1 Dec 2026): a plain volunteer account with no admin-given switch
     // that has no person in People, or whose person is an unconfirmed self sign-up (signed_up_at set and
     // status not regular/member; NOT IN so "inactive" doesn't open access). Until staff confirm them (set
@@ -155,7 +156,11 @@ export const NOT_LINKED_YET = 'Your account isn’t connected to your church pro
 
 // Routes a waiting account may use as itself: who am I, my theme, ask the office to link me, and the
 // app's config (which tells the app it is waiting).
-const OWN_ROUTES = new Set(['GET /me', 'PATCH /me', 'POST /me/link-request', 'GET /app/config']);
+// "Delete my account" (Apple 5.1.1(v)) is the account's own business too: a waiting account made its sign-in
+// itself and must be able to ask for it to go. These act only on req.user's own account; the person's
+// People record is never touched (an admin reviews the request).
+const OWN_ROUTES = new Set(['GET /me', 'PATCH /me', 'POST /me/link-request', 'GET /app/config',
+  'GET /me/deletion-request', 'POST /me/deletion-request', 'DELETE /me/deletion-request']);
 // Routes open to visitors that look at who is asking. A waiting account is treated as signed out
 // here, so members-only events and "my sign-up" never reach it.
 const VISITOR_ROUTES = [

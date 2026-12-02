@@ -5,6 +5,7 @@ import { inSiteSpace, siteNav, siteSearchItems } from './website/space.js';
 import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
 import { setCourseLabels, courses } from './labels.js';
+import { openDeleteAccountDialog } from './delete-account.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
@@ -66,14 +67,15 @@ const HELP_LINKS = [
 
 const THEMES = [['light', 'Light'], ['dark', 'Dark'], ['device', 'Match my device']];
 
-export function applyTheme(theme, accent) {
+// Light/dark is per device (kept in this browser by theme.js), never the account's; only the brand colour comes from the church.
+export const deviceTheme = () => window.mbTheme?.get() || 'device';
+export function applyTheme(accent) {
   const root = document.documentElement;
-  root.dataset.theme = theme || 'light';
+  root.dataset.theme = deviceTheme();
   if (/^#[0-9a-f]{6}$/i.test(accent || '')) root.style.setProperty('--accent', accent);
   try {
-    localStorage.setItem('mb.theme', root.dataset.theme);
     if (accent) localStorage.setItem('mb.accent', accent);
-  } catch { /* private window: the choice still applies to this page */ }
+  } catch { /* private window: the colour still applies to this page */ }
 }
 
 const ROUTES = [
@@ -181,7 +183,7 @@ async function boot() {
   state.campusId = visibleCampuses().some((c) => c.id === saved) ? saved : (visibleCampuses().length === 1 ? visibleCampuses()[0].id : null);
   $('[data-church]').textContent = state.settings.church_name;
   drawBrandMark();
-  applyTheme(state.me.theme, state.settings.brand_color);
+  applyTheme(state.settings.brand_color);
   drawChrome();
   watchPressed();
   // The skip link must not touch the address (pages are routed by it), so it moves focus by hand.
@@ -424,12 +426,13 @@ function openMore() {
     })()}
     ${camps.length > 1 ? html`<label class="field">Campus<select data-campus></select></label>` : ''}
     ${groups.map((g) => html`<section aria-label="${g.group || 'Everyday'}"><div class="sheet-group">${g.group || 'Everyday'}</div><div class="sheet-tiles">${g.items.map(tile)}</div></section>`)}
-    <div class="sheet-group">Appearance</div>
-    <div class="seg" role="group" aria-label="Appearance">${THEMES.map(([v, label]) => html`<button type="button" data-theme-pick="${v}" aria-pressed="${String(state.me.theme === v)}" class="${state.me.theme === v ? 'on' : ''}">${label}</button>`)}</div>
+    <div class="sheet-group">Appearance <span class="muted small">On this device</span></div>
+    <div class="seg" role="group" aria-label="Appearance, on this device">${THEMES.map(([v, label]) => html`<button type="button" data-theme-pick="${v}" aria-pressed="${String(deviceTheme() === v)}" class="${deviceTheme() === v ? 'on' : ''}">${label}</button>`)}</div>
     <div class="sheet-foot">
       ${can('admin') ? html`<a href="#/settings">${icon('settings')} Settings</a>` : ''}
       <a href="#/help">${icon('info')} Help</a>
       <a href="#/feedback">${icon('bulb')} Feedback</a>
+      <button type="button" data-delete-account>${icon('trash')} Delete my account</button>
       <button type="button" data-logout>${icon('logout')} Sign out</button>
     </div>
   </div>`);
@@ -444,11 +447,10 @@ function openMore() {
     if (e.target === dlg || e.target.closest('[data-close]') || e.target.closest('a')) return close();
     const pick = e.target.closest('[data-theme-pick]');
     if (pick) {
-      state.me.theme = pick.dataset.themePick;
-      applyTheme(state.me.theme, state.settings.brand_color);
-      patch('/me', { theme: state.me.theme }).catch(fail);
+      window.mbTheme?.set(pick.dataset.themePick);
       dlg.querySelectorAll('[data-theme-pick]').forEach((b) => { const on = b === pick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     }
+    if (e.target.closest('[data-delete-account]')) { close(); openDeleteAccountDialog(); return; }
     if (e.target.closest('[data-logout]')) signOut();
   });
   dlg.showModal();
@@ -474,9 +476,10 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
     ${open ? html`<div class="menu" role="menu" aria-label="Your menu">
       ${mine ? html`<a role="menuitem" href="${mine}" data-profile>${icon('user')} My profile</a>`
         : html`<button type="button" role="menuitem" aria-disabled="true" data-profile-off aria-describedby="me-note">${icon('user')} My profile</button><p class="menu-note small muted" id="me-note">${NOT_LINKED_NOTE}</p>`}
-      <hr><div class="menu-head">Appearance</div>
-      ${THEMES.map(([v, label]) => html`<button type="button" role="menuitemradio" aria-checked="${String(state.me.theme === v)}" data-theme-pick="${v}" class="${state.me.theme === v ? 'on' : ''}">${state.me.theme === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
-      <hr><button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
+      <hr><div class="menu-head">Appearance <span class="muted small">On this device</span></div>
+      ${THEMES.map(([v, label]) => html`<button type="button" role="menuitemradio" aria-checked="${String(deviceTheme() === v)}" data-theme-pick="${v}" class="${deviceTheme() === v ? 'on' : ''}">${deviceTheme() === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
+      <hr><button type="button" role="menuitem" data-delete-account>${icon('trash')} Delete my account</button>
+      <button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
     </div>` : ''}`);
   const close = (refocus) => { drawMe(false, sel); if (refocus) $(sel).querySelector('[data-me-btn]')?.focus(); };
   box.onclick = async (e) => {
@@ -486,14 +489,13 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
     if (e.target.closest('[data-profile]')) return close(false); // the link itself navigates
     const pick = e.target.closest('[data-theme-pick]');
     if (pick) {
-      state.me.theme = pick.dataset.themePick;
-      applyTheme(state.me.theme, state.settings.brand_color);
-      patch('/me', { theme: state.me.theme }).catch(fail);
-      return drawMe(true, sel, `[data-theme-pick="${state.me.theme}"]`);
+      window.mbTheme?.set(pick.dataset.themePick);
+      return drawMe(true, sel, `[data-theme-pick="${deviceTheme()}"]`);
     }
     if (e.target.closest('[data-logout]')) {
       return signOut();
     }
+    if (e.target.closest('[data-delete-account]')) { close(false); return openDeleteAccountDialog(); }
     if (e.target.closest('[data-me-btn]')) { if (open) close(true); else drawMe(true, sel, '[data-profile], [data-profile-off]'); }
   };
   box.onkeydown = (e) => {

@@ -80,7 +80,7 @@ swatch and a one-click "Use #xxxxxx" shade (same hue, lightness adjusted). Savin
 is still allowed: it is the church's choice, but it is warned. Never hard-code text colours over `--accent`;
 use `--accent-ink`.
 
-**Dark mode:** `html[data-theme="dark"]` and `data-theme="device"` (follows the OS). Every new
+**Dark mode:** `html[data-theme="dark"]` and `data-theme="device"` (follows the OS). The choice (Light, Dark, Match my device) is **per device**, stored in `localStorage` `mb.themeChoice` and applied by `js/theme.js` (`window.mbTheme.get/set`); it is never saved to the account, and with nothing stored the page uses `device`. Pickers say “On this device” beside Appearance. Every new
 colour must come from tokens so both themes work. Check both.
 
 Breakpoints in use: `820px` (hub switches to the phone layout with bottom navigation), `900px`,
@@ -106,8 +106,13 @@ Use these before writing new CSS.
 | Dialogs and feedback | `dialog()`, `confirm()`, `toast()`, `toastAction()` (undo), `pickPerson()` from `lib.js` |
 | Page frame | `setTitle(title, actions)` in the hub puts the title and the page's buttons in the top bar |
 
-Member app home screen widgets have their own system (`js/app-widgets.js`): sizes S/M/T/W/L/F on a
-four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size in everyday words for the App Builder.
+Member app home screen widgets have their own system (`js/app-widgets.js`): each card is **full or half width**
+(`WIDGETS[type].full` / `.half`, drawn from the SIZES grid cells; older saved sizes S/M/T/W/L/F are mapped by `normaliseSize`),
+on a four-column grid. **Highlight** (the church color, `st-accent`) replaces the old looks; a saved Custom color keeps drawing.
+Every card has an **audience** (`AUDIENCES`: Everyone, Visitors, Signed in, Leaders) shown as a `.b-tag` in the App Builder; `canSeeCard` decides who gets it.
+Quick links and Quick actions are `.w.w-bare` cards (a `.w-sec` heading and a row of `.w-quick` tiles on the page itself, 44px+ high); Needs your attention uses `.w-attn` tiles; services use `.w-svc` with a `.w-meter`; **Please reply** is `.m-reply-card` (one `.m-req` row per request, Accept and Can't make it 44px). The Home header is a small uppercase `.m-eyebrow` (the date, or "Welcome") over a serif `h1` whose name is italic in the accent. In the real app (not the App Builder
+preview), a Medium or Square button tile left alone beside an empty half (say "Give" for a visitor, when Serving is
+hidden) is drawn Wide instead (`widenLoneButtons` in `member/widgets.js`), so it never sits tall and half-empty.
 
 ## Patterns
 
@@ -162,6 +167,7 @@ four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size 
   anything would clip it. The header (title plus search, bell and avatar) stays on one line.
 - **Banner with folded options:** a one-line state plus its button, with the extra choices in a
   `<details>` underneath (`.notify-banner`, `.notify-options`), as for notifications on My schedule.
+- **Customise Home (member app):** the same `.cust-list` dialog (rows with a `.switch`, a name, a one-line description and 44px up/down buttons), with a fixed first row for the always-on Please reply card (`.cust-fixed`, a lock and “Always on”), locked announcements without a switch, and a “Use the church’s layout” button under the list.
 - **Show/hide and reorder list (`.cust-list`, Customise Home):** a dialog list of rows, each a `.switch` with the name and two 44px `.cust-move` up/down icon buttons (no dragging, so it works with a thumb or a keyboard; the end rows disable the button that cannot move). Reset changes the dialog only; Save writes.
 - **Side panel / sheet (`dialog.md-panel`, Media):** to edit one item from a grid without leaving it. A native `<dialog>` (focus trapped, Escape closes) pinned to the right edge, 540px wide on a laptop and the whole screen on a phone (≤700px). Head (title and a 44px close button), a scrolling body, and a foot with the actions (on a phone Cancel and Save come first, full width). Closing with unsaved changes asks first. The address keeps the item (`#/media/12`, set with `history.replaceState`, so a deep link opens the panel over its page). Rarely used fields fold into `.md-more` details.
 - **Filter chips with counts (`.md-fchip`):** big (44px) pill buttons that switch one list between groups, each with a count (`.md-n`); a group that needs action turns amber (`.needs`) until opened. A one-line hint under the chips says what the group means.
@@ -232,7 +238,7 @@ four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size 
 - Fixed bottom bars leave room for the iPhone home indicator (`env(safe-area-inset-bottom)`).
 - Inputs use the right `type`/`inputmode` so phones show the right keyboard.
 - Long tables collapse or scroll inside their card, never the page. A card holding a `table.list`
-  scrolls it sideways on phones as a safety net. Add `stack-sm` to the table (the Away list uses it, so it is a card list on phones) (`table.list.stack-sm`) when
+  scrolls it sideways on phones as a safety net (Connect → App sign-ups uses `stack-sm signups`: name and status, date, then the action on its own 44px row). Add `stack-sm` to the table (the Away list uses it, so it is a card list on phones) (`table.list.stack-sm`) when
   rows carry long text: on a phone each row becomes a small card (first cell is the title line, the rest wrap
   after it, `data-label="Key"` on a cell shows a label before its value, empty cells hide). Desktop is
   unchanged. Repeating services (`series-list`) use the same idea with a fixed title / rhythm / campus ·
@@ -276,3 +282,5 @@ inside a card (`.home-act`, `.home-line`) sit above the stretched link with thei
 second card pattern on Home: new cards use this one. The glance cards (`.g-*`) are unchanged and run the full width.
 
 **Long values on phones.** Contact values (email on a profile) and roll call names use `overflow-wrap: anywhere` inside a `min-width: 0` flex/grid child (`.person-info`, `.roll-name`, `.roll-family`), so one unbroken string wraps inside its card and never stretches the page. Grid tracks use `minmax(min(280px, 100%), 1fr)`. The smoke run checks a long email and long roll names at 390px. **Favicon:** `public/icons/favicon.svg` is deliberately neutral (no church mark); `/favicon.ico` redirects to it. **Inline notice under a field:** `.chat-limit` (warn-soft) is the pattern for a limit message above the composer.
+
+- **App Builder (Publish bar and Add a card sheet):** a sticky `.b-foot` bar holds the plain state (“3 changes, not published yet” or “Everything is published”), Discard and a primary **Publish N changes**; on a phone it sits above the bottom bar. “Add a card” is a dialog of `.b-addcard` rows grouped under small uppercase headings, each with an icon, name, one-line description and `.b-tag`. Tabs have a `To More` or `Put on bar` / `Swap onto bar` button instead of a checkbox.

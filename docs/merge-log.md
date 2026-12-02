@@ -151,4 +151,12 @@ Next: the sign-up change (audit M4: accounts waiting until staff link or confirm
 
 No migrations. The owner merged it after a fresh backup; Render showed Live and Checks reported "Nothing here blocks real use" (sign-in set to "directory" on purpose). Rollback: none so far.
 
+**Deployed 1 December 2026, 9:43 PM CT:** PR #230 (`release/2026-12-02`, `main` at `854d930`). It held:
+- #227: light/dark is chosen per device (default "Match my device") and no longer copied across the account.
+- #229: pages, scripts and styles are served with `Cache-Control: no-cache`, so a browser can't keep an old `app.js` next to a new `theme.js` (the cause of light/dark reverting).
+- #228: App sign-ups as cards on a phone; the lone Give tile on member Home is a compact row.
+- Docs only: #226 (merge log).
+
+No migrations (schema stays at 52). The owner merged it after a fresh backup; Render showed Live and Checks reported nothing wrong. The owner confirmed light/dark now stays per device on their phone and laptop. Rollback: none so far.
+
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).

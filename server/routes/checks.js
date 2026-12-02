@@ -82,6 +82,13 @@ export function productionChecks(db, env = process.env, { ip, codeCapHitAt = 0 }
     waiting ? `${waiting} ${waiting === 1 ? 'account is' : 'accounts are'} waiting and can only see public things. Accounts with no person: an admin links them in Settings → Sign-in & accounts. Sign-ups: look in Connect → App sign-ups and set the person’s status to Regular attender or Member.`
       : 'No one is waiting.');
 
+  // People who asked, in the app, to have their account deleted (Apple 5.1.1(v)). The app tells them the office replies within a
+  // few days, so this is where an admin sees the clock. Review them in Settings → Sign-in & accounts.
+  const asked = db.prepare('SELECT COUNT(*) n, MIN(deletion_requested_at) oldest FROM users WHERE deletion_requested_at IS NOT NULL').get();
+  add('deletion_requests', 'Account deletion requests', asked.n ? 'warn' : 'ok',
+    asked.n ? `${asked.n} ${asked.n === 1 ? 'person has' : 'people have'} asked to delete their account (the oldest on ${asked.oldest} UTC). The app promises a reply within a few days. Review them in Settings → Sign-in & accounts. Deleting an account never removes the person’s record in People.`
+      : 'No one is waiting.');
+
   return { hosted, checks: out, ready: !out.some((c) => c.status === 'bad') };
 }
 

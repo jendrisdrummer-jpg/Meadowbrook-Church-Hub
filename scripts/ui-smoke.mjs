@@ -46,7 +46,7 @@ const freePort = () => new Promise((resolve) => {
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
   '/events', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/connect?tab=signups', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
-const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
+const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/delete-account', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
   ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church'], ['siteeditor', 'siteeditor@meadowbrook.church']];
@@ -114,6 +114,12 @@ async function main() {
     // A brand-new self sign-up: linked to a new guest person at once, but waiting until staff confirm them.
     const newbie = Number(db.prepare("INSERT INTO people (first_name, last_name, email, status, signed_up_at) VALUES ('Sam', 'Signedup', 'signup@meadowbrook.church', 'guest', '2026-11-30 10:00:00')").run().lastInsertRowid);
     db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES ('signup@meadowbrook.church', 'volunteer', ?, 'device')").run(newbie);
+    // People who will ask to delete their account (one per colour scheme, linked), and one waiting account: they are used up at the end.
+    for (const scheme of ['light', 'dark']) {
+      const pid = Number(db.prepare(`INSERT INTO people (first_name, last_name, email, status) VALUES ('Lee', 'Leaving${scheme}', 'leaver-${scheme}@meadowbrook.church', 'member')`).run().lastInsertRowid);
+      db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES (?, 'volunteer', ?, 'device')").run(`leaver-${scheme}@meadowbrook.church`, pid);
+    }
+    db.prepare("INSERT INTO users (email, role, theme) VALUES ('waitleaver@meadowbrook.church', 'volunteer', 'device')").run();
     db.prepare("INSERT INTO users (email, role, finance) VALUES ('finance@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, studies) VALUES ('coordinator@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, site_editor) VALUES ('siteeditor@meadowbrook.church', 'volunteer', 1)").run();
@@ -1910,6 +1916,144 @@ async function main() {
     }
     // An account waiting to be linked: the member app shows the kind note, hides the locked sections without
     // errors, in light and dark on a phone; and the Hub sends it to the member app.
+    // Redesigned member app Home (phase 1) at 390px, light and dark: a member's, a leader's and a visitor's Home, the Customise sheet (saved on
+    // the account, not the device), and the App Builder's Add a card, Publish count and tab swap.
+    if (!only || only === 'app') {
+      const login = async (page, email) => {
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', email);
+        await page.click('#dev button');
+        await page.waitForURL(`${base}/`);
+      };
+      for (const scheme of ['light', 'dark']) {
+        for (const [who, email] of [['volunteer', 'volunteer@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['visitor', null]]) {
+          const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const page = await ctx.newPage();
+          let problems = [];
+          page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+          page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`server ${r.status()}: ${r.url().slice(base.length)}`); });
+          if (email) await login(page, email);
+          await page.goto(`${base}/app/#/`);
+          await page.waitForSelector('.w-grid', { timeout: 6000 }).catch(() => problems.push('Home drew no cards'));
+          await page.waitForTimeout(600);
+          const st = await page.evaluate(async () => {
+            const q = (s) => document.querySelectorAll(s).length;
+            const sched = await fetch('/api/my/schedule').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+            return {
+              header: Math.round(document.querySelector('.m-top').getBoundingClientRect().height),
+              eyebrow: document.querySelector('[data-eyebrow]')?.hidden === false ? document.querySelector('[data-eyebrow]').textContent : '',
+              h1: document.querySelector('[data-title]').textContent.trim(),
+              tabs: [...document.querySelectorAll('[data-tabs] a span:first-of-type')].map((a) => a.textContent.trim()).join('|'),
+              welcome: q('.w-welcome'), asNew: [...document.querySelectorAll('.w-welcome .btn, .w a')].filter((a) => /new here/i.test(a.textContent)).length,
+              reply: q('.m-reply-card'), accept: q('.m-reply-card [data-accept]'), decline: q('.m-reply-card [data-decline]'),
+              pending: (sched?.assignments || []).filter((a) => a.status === 'pending').length,
+              dupes: [...document.querySelectorAll('.w-thisweek, .w-serving')].filter((e) => /Needs a reply|Tap to reply/.test(e.textContent)).length,
+              quick: q('.w-quicklinks .w-quick a'), attention: q('.w-attention'), services: q('.w-weekservices'), actions: q('.w-quickactions .w-quick a'),
+              chatBtn: q('.m-chat-btn'), signIn: q('.m-signin'), customise: q('[data-customise]'), overflow: document.documentElement.scrollWidth - 390,
+            };
+          });
+          if (st.overflow > 1) problems.push(`Home scrolls sideways by ${st.overflow}px`);
+          if (st.quick < 3) problems.push(`Quick links shows ${st.quick} tiles, expected at least 3`);
+          if (who === 'visitor') {
+            if (st.tabs !== 'Home|Events|Give|More') problems.push(`visitor tabs are ${st.tabs}`);
+            if (!st.welcome) problems.push('the visitor Home has no Welcome card');
+            if (!st.asNew) problems.push('the visitor Home has no “I’m new here”');
+            if (!st.signIn) problems.push('the visitor header has no Sign in');
+            if (st.reply || st.attention || st.actions) problems.push('a visitor sees member or leader cards');
+          } else {
+            if (st.tabs !== 'Home|Serve|Give|Chat|More') problems.push(`signed-in tabs are ${st.tabs}`);
+            if (st.welcome || st.asNew) problems.push('a signed-in Home shows the Welcome card or “I’m new here”');
+            if (!/^Good (morning|afternoon|evening)/.test(st.h1) || !st.eyebrow) problems.push(`the greeting header reads “${st.eyebrow} / ${st.h1}”`);
+            if (st.header > 100) problems.push(`the Home header is ${st.header}px tall`);
+            if (st.chatBtn) problems.push('the header chat icon shows while the Chat tab is on');
+            if (st.accept !== st.pending || st.decline !== st.pending) problems.push(`the Please reply card has ${st.accept} Accept buttons for ${st.pending} waiting requests`);
+            if (st.reply > 1) problems.push('more than one Please reply card');
+            if (st.dupes) problems.push('a waiting request is repeated outside the Please reply card');
+            if (who === 'staff' && (!st.attention || !st.services || st.actions < 2)) problems.push(`the leader Home is missing cards (attention ${st.attention}, services ${st.services}, actions ${st.actions})`);
+            if (who === 'volunteer' && (st.attention || st.services || st.actions)) problems.push('a volunteer sees leader cards');
+            if (!st.customise) problems.push('no Customise Home button');
+          }
+          const shot = `app-redesign-${who}-${scheme}-home.png`;
+          await page.screenshot({ path: path.join(out, shot), fullPage: true });
+          results.push({ area: 'app', page: `/ (redesigned Home, ${who}, ${scheme})`, who, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: shot });
+
+          // Customise Home, on the member: hide Quick links, it stays hidden on this account after the device forgets, then use the church's layout.
+          if (who === 'volunteer') {
+            problems = [];
+            await page.click('[data-customise]');
+            await page.waitForSelector('dialog[open] .cust-row', { timeout: 3000 }).catch(() => problems.push('Customise Home did not open'));
+            if (!(await page.locator('dialog[open] .cust-fixed:has-text("Please reply")').count())) problems.push('Customise Home does not list the locked Please reply card');
+            await page.screenshot({ path: path.join(out, `app-redesign-customise-${scheme}.png`) });
+            await page.locator('dialog[open] .cust-row:has-text("Quick links") input.switch').uncheck();
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 4000 }).catch(() => problems.push('Customise Home did not close after Save'));
+            await page.waitForTimeout(400);
+            if (await page.locator('.w-quicklinks').count()) problems.push('Quick links is still on Home after hiding it');
+            await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+            await page.reload();
+            await page.waitForSelector('.w-grid', { timeout: 4000 });
+            if (await page.locator('.w-quicklinks').count()) problems.push('the hidden card came back after this device forgot (it should follow the account)');
+            await page.click('[data-customise]');
+            await page.waitForSelector('dialog[open] .cust-row');
+            await page.click('dialog[open] [data-reset]');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 4000 }).catch(() => problems.push('Use the church’s layout did not close'));
+            await page.waitForTimeout(400);
+            if (!(await page.locator('.w-quicklinks').count())) problems.push('Use the church’s layout did not bring Quick links back');
+            results.push({ area: 'app', page: `/ (Customise Home, ${scheme})`, who, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-redesign-customise-${scheme}.png` });
+          }
+          await ctx.close();
+        }
+        // The App Builder as an admin, on a phone: Add a card, the count of changes, Publish, and swapping a tab onto the bar.
+        {
+          const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const page = await ctx.newPage();
+          let problems = [];
+          page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+          await login(page, 'pastor@meadowbrook.church');
+          const original = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config);
+          const put = (cfg) => page.evaluate(async (c) => (await fetch('/api/app/config', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify(c) })).status, cfg);
+          await page.goto(`${base}/#/app-builder`);
+          await page.waitForSelector('[data-add-card]', { timeout: 6000 }).catch(() => problems.push('the App Builder showed no Add a card button'));
+          if ((await page.locator('[data-state]').textContent()).trim() !== 'Everything is published') problems.push('a fresh builder does not say Everything is published');
+          if (!(await page.locator('[data-publish]').isDisabled())) problems.push('Publish is enabled with nothing changed');
+          await page.screenshot({ path: path.join(out, `app-redesign-builder-${scheme}.png`), fullPage: true });
+          await page.click('[data-add-card]');
+          await page.waitForSelector('dialog[open] .b-addsheet [data-pick-card]', { timeout: 3000 }).catch(() => problems.push('Add a card did not open its sheet'));
+          const tags = await page.locator('dialog[open] .b-addcard .b-tag').allTextContents();
+          if (!tags.includes('Leaders') || !tags.includes('Visitors')) problems.push(`the Add a card sheet is missing audience tags (${tags.join(', ')})`);
+          await page.screenshot({ path: path.join(out, `app-redesign-builder-add-${scheme}.png`) });
+          await page.click('dialog[open] [data-pick-card="text"]');
+          await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(300);
+          if (!/^1 change, not published yet$/.test((await page.locator('[data-state]').textContent()).trim())) problems.push(`after adding a card the page says “${await page.locator('[data-state]').textContent()}”`);
+          if (!/Publish 1 change/.test(await page.locator('[data-publish]').textContent())) problems.push('Publish does not show the count');
+          if (!(await page.locator('.w-row.on [data-width]').count())) problems.push('a new card has no Full and Half choice');
+          await page.click('.w-row.on [data-width$=":half"]');
+          if (!/^2 changes/.test((await page.locator('[data-state]').textContent()).trim()) && !/^1 change/.test((await page.locator('[data-state]').textContent()).trim())) problems.push('changing the width did not keep a count');
+          await page.click('[data-publish]');
+          await page.waitForFunction(() => document.querySelector('[data-state]').textContent.trim() === 'Everything is published', null, { timeout: 6000 }).catch(() => problems.push('Publish did not finish'));
+          const published = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.home.map((w) => `${w.type}:${w.size}`));
+          if (published[1] !== 'text:T') problems.push(`the new card was not published at index 1 as half width (${published.slice(0, 3).join(', ')})`);
+          // The bar is full (Home, Serve, Give, Chat, More): Swap onto bar asks which tab moves to More.
+          const swap = page.locator('[data-onto-bar]').first();
+          if (!(await swap.count()) || !/Swap onto bar/.test(await swap.textContent())) problems.push('a full bar shows no Swap onto bar');
+          else {
+            await swap.click();
+            await page.waitForSelector('dialog[open] input[name=swap]', { timeout: 3000 }).catch(() => problems.push('Swap onto bar did not ask which tab to move'));
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForTimeout(300);
+            const on = await page.evaluate(() => [...document.querySelectorAll('.b-row:not(.off) .b-main input[type=text]')].map((i) => i.value).join('|'));
+            if (on.split('|').length !== 5) problems.push(`after a swap the bar has ${on.split('|').length} tabs (${on})`);
+            if (!/^1 change/.test((await page.locator('[data-state]').textContent()).trim()) && !/changes?, not published/.test(await page.locator('[data-state]').textContent())) problems.push('a swap did not count as changes');
+            await page.screenshot({ path: path.join(out, `app-redesign-builder-tabs-${scheme}.png`), fullPage: true });
+          }
+          if ((await put(original)) !== 200) problems.push('could not put the church’s layout back after the builder checks');
+          results.push({ area: 'app', page: `/app-builder (Add a card, Publish, swap, ${scheme})`, who: 'admin', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-redesign-builder-${scheme}.png` });
+          await ctx.close();
+        }
+      }
+    }
     if (!only || only === 'app') {
       for (const [wemail, wnote, wtag] of [
         ['waiting@meadowbrook.church', /isn’t connected to your church profile yet/, 'unlinked'],
@@ -1949,6 +2093,132 @@ async function main() {
           await page.screenshot({ path: path.join(out, shot), fullPage: true });
           results.push({ area: 'app', page: `/${name} (waiting, ${wtag}, ${scheme})`, who: wtag, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: shot });
         }
+        await ctx.close();
+      }
+    }
+    // "Delete my account": the member app screen as a linked person (light and dark) and as a waiting account, sending the
+    // request and taking it back; then the admin's list in Settings (Delete account, Cancel request), the Checks row, and the
+    // Hub's own menu entry. Run last: asking signs the account's other devices out.
+    if (!only || only === 'app') {
+      const phrases = ['Your sign-in account will be deleted', 'usually within a few days', 'giving statements', 'serving history', 'Questions?'];
+      for (const [email, tag, scheme] of [['leaver-light@meadowbrook.church', 'linked', 'light'], ['leaver-dark@meadowbrook.church', 'linked', 'dark'], ['waitleaver@meadowbrook.church', 'waiting', 'light']]) {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+        const page = await ctx.newPage();
+        const problems = [];
+        const posts = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => {
+          if (!r.url().startsWith(base)) return;
+          if (r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`);
+          if (r.status() === 403 && r.url().includes('/api/me/deletion-request')) problems.push(`403: ${r.url().slice(base.length)} (a waiting account must be allowed)`);
+        });
+        page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/api/me/deletion-request')) posts.push(`${r.method()} ${r.headers()['x-mb'] || 'no x-mb'}`); });
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', email);
+        await page.click('#dev button');
+        await page.waitForURL((u) => !u.pathname.startsWith('/login')); // `/**` would match the login page itself and race the redirect
+        // Signing in lands on the Hub; open the app's own page first, then More (a bare hash change on the Hub would not leave it).
+        await page.goto(`${base}/app/`).catch(() => {}); // a waiting account is sent here by the Hub, which can abort this navigation
+        await page.waitForURL(`${base}/app/**`, { timeout: 8000 }).catch(() => problems.push('did not reach the member app'));
+        await page.waitForLoadState('load');
+        await page.evaluate(() => { location.hash = '#/more'; });
+        await page.waitForSelector('[data-delete-account]', { timeout: 6000 }).catch(() => problems.push('More has no “Delete my account” link under Account'));
+        const accountCard = await page.locator('[data-account-card]').textContent().catch(() => '');
+        if (!/Account/.test(accountCard)) problems.push('the Account heading is missing on More');
+        await page.screenshot({ path: path.join(out, `app-delete-${tag}-phone-${scheme}-more.png`), fullPage: true });
+        await page.click('[data-delete-account]');
+        await page.waitForSelector('[data-delete-notes]', { timeout: 6000 }).catch(() => problems.push('the confirm screen did not open'));
+        const text = await page.evaluate(() => document.body.textContent);
+        for (const ph of phrases) if (!text.includes(ph)) problems.push(`the confirm screen does not say “${ph}”`);
+        if (!/Meadowbrook Church/.test(text)) problems.push('the screen does not use the church’s own name');
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - 390);
+        if (wide > 1) problems.push(`sideways scroll (${wide}px)`);
+        const small = await page.evaluate(() => [...document.querySelectorAll('[data-send], [data-withdraw]')].filter((b) => b.getBoundingClientRect().height < 44).length);
+        if (small) problems.push('a button is shorter than 44px');
+        await page.screenshot({ path: path.join(out, `app-delete-${tag}-phone-${scheme}-confirm.png`), fullPage: true });
+        await page.click('[data-send]');
+        await page.waitForSelector('[data-delete-sent]', { timeout: 6000 }).catch(() => problems.push('no “Your request is in” after sending'));
+        await page.screenshot({ path: path.join(out, `app-delete-${tag}-phone-${scheme}-sent.png`), fullPage: true });
+        if (tag === 'linked' && scheme === 'light') {
+          // Changing their mind, then asking again so the admin has something to review.
+          await page.click('[data-withdraw]');
+          await page.waitForSelector('[data-send]', { timeout: 6000 }).catch(() => problems.push('cancelling did not bring the question back'));
+          await page.click('[data-send]');
+          await page.waitForSelector('[data-delete-sent]', { timeout: 6000 }).catch(() => problems.push('asking again did not work'));
+        }
+        if (!posts.every((x) => !x.includes('no x-mb'))) problems.push(`a request went without x-mb: ${posts.join(', ')}`);
+        results.push({ area: 'app', page: `/delete-account (${tag}, ${scheme})`, who: tag, size: 'phone', ok: !problems.length, problems, screenshot: `app-delete-${tag}-phone-${scheme}-confirm.png` });
+        await ctx.close();
+      }
+    }
+    if (!only || only === 'hub') {
+      for (const [size, viewport] of SIZES) {
+        const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch });
+        const page = await ctx.newPage();
+        const problems = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', 'pastor@meadowbrook.church');
+        await page.click('#dev button');
+        await page.waitForURL(`${base}/`);
+        const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+        await page.goto(`${base}/#/settings/accounts`);
+        await page.waitForSelector('[data-deletion-requests]', { timeout: 6000 }).catch(() => problems.push('Settings → Sign-in & accounts does not list the requests'));
+        const rows = () => page.locator('[data-deletion-requests] [data-deletion-approve]').count();
+        const n = await rows();
+        // The desktop pass decides two of the three (below), so the phone pass, which runs next, finds the one left.
+        const want = size === 'desktop' ? 3 : 1;
+        if (n !== want) problems.push(`the list shows ${n} requests (want ${want})`);
+        const card = await page.locator('[data-deletion-requests]').textContent().catch(() => '');
+        if (!/record in People stays/i.test(card)) problems.push('the list does not say the People record stays');
+        if (size === 'phone' && (await page.evaluate(() => document.documentElement.scrollWidth - 390)) > 1) problems.push('sideways scroll on the requests card');
+        await page.locator('[data-deletion-requests]').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-requests-light.png`), fullPage: true });
+        await dark(true); await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-requests-dark.png`), fullPage: true }); await dark(false);
+        // Cancel one (keeps the account), then delete one (the account only): once, on desktop.
+        if (size === 'desktop') {
+        await page.click('[data-deletion-cancel]');
+        await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Cancel request did not ask first'));
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-cancel-dialog.png`) });
+        await page.click('dialog[open] button[type=submit]');
+        await page.waitForFunction((want) => document.querySelectorAll('[data-deletion-requests] [data-deletion-approve]').length === want, 2, { timeout: 5000 }).catch(() => problems.push('Cancel request did not remove the row'));
+        await page.click('[data-deletion-approve]');
+        await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Delete account did not ask first'));
+        await page.click('dialog[open] button[type=submit]');
+        await page.waitForFunction((want) => document.querySelectorAll('[data-deletion-requests] [data-deletion-approve]').length === want, 1, { timeout: 5000 }).catch(() => problems.push('Delete account did not remove the row'));
+        } else {
+          // On a phone, the dialog opens and fits; leave the request alone.
+          await page.click('[data-deletion-cancel]');
+          await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Cancel request did not ask first'));
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-cancel-dialog.png`) });
+          await page.click('dialog[open] button[data-close]:not(.icon-btn)');
+          await page.waitForTimeout(300);
+        }
+        // Checks shows a row while one is waiting.
+        await page.goto(`${base}/#/settings/checks`);
+        await page.waitForTimeout(900);
+        if (!/Account deletion requests/.test(await page.evaluate(() => document.body.textContent))) problems.push('Settings → Checks has no “Account deletion requests” row');
+        // The person's own menu in the Hub opens the same question in a dialog.
+        await page.goto(`${base}/#/`);
+        if (size === 'phone') {
+          await page.waitForSelector('[data-more]');
+          await page.click('[data-more]');
+          await page.waitForSelector('dialog.sheet [data-delete-account]', { timeout: 3000 }).catch(() => problems.push('the More sheet has no Delete my account'));
+          await page.locator('dialog.sheet [data-delete-account]').scrollIntoViewIfNeeded().catch(() => {});
+          await page.click('dialog.sheet [data-delete-account]');
+        } else {
+          await page.click('[data-me] [data-me-btn]');
+          await page.waitForSelector('[data-me] .menu [data-delete-account]', { timeout: 3000 }).catch(() => problems.push('the account menu has no Delete my account'));
+          await page.click('[data-me] .menu [data-delete-account]');
+        }
+        await page.waitForSelector('dialog[open] [data-delete-notes]', { timeout: 4000 }).catch(() => problems.push('the Hub dialog did not open'));
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-delete-my-account-dialog-light.png`) });
+        await dark(true); await page.screenshot({ path: path.join(out, `hub-admin-${size}-delete-my-account-dialog-dark.png`) }); await dark(false);
+        await page.click('dialog[open] button[data-close]:not(.icon-btn)');
+        await page.waitForTimeout(300);
+        if (await page.locator('dialog[open]').count()) problems.push('Not now did not close the dialog');
+        results.push({ area: 'hub', page: '/settings/accounts (account deletion requests, Checks row, My account menu)', who: 'admin', size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-deletion-requests-light.png` });
         await ctx.close();
       }
     }

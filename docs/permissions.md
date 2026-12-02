@@ -72,7 +72,8 @@ including any added later, is **closed to a waiting account by default** with a 
 ("Your account isn’t connected to your church profile yet…", `not_linked: true`). It opens only:
 
 - **Its own account basics:** `GET /me`, `PATCH /me` (theme), `POST /me/link-request`, `GET /app/config`
-  (which carries `user.limited`, so the app can say why).
+  (which carries `user.limited`, so the app can say why), and `GET`, `POST` and `DELETE /me/deletion-request`
+  ("Delete my account", below): an account that made its own sign-in can ask for it to go.
 - **What a signed-out visitor can already reach**, handled as if signed out (the account is not passed to
   the route at all): public events (`GET /events`, `/events/:id`, sign-ups and `/event-signups/*`, so
   members-only events are 404 and a sign-up is recorded as a visitor's, never tied to the account), Watch
@@ -101,6 +102,31 @@ Staff find them in Connect → App sign-ups ("Waiting for confirmation"), and Se
   one person has the same email ([account-links.md](account-links.md)). Nothing links by email. Linking
   takes effect on the account's next request: no sign-out needed. Unlinking puts it back to waiting.
 - **Self sign-up:** staff set the person's status (Connect → App sign-ups, or People), as above.
+
+### Delete my account (a request an admin reviews; Apple 5.1.1(v), owner approved 1 Dec 2026)
+
+Every signed-in account, waiting ones included, can ask for its **own** sign-in account to be deleted
+(member app: More → Account → Delete my account; Hub: your name's menu → Delete my account).
+
+- **The person's routes** (`GET`/`POST`/`DELETE /me/deletion-request`) act only on `req.user`'s own account, never on an id
+  from the request, so nobody can ask for, see or take back anyone else's. `POST` needs `x-mb`, is limited to 5 tries an hour
+  per account (asking again and taking it back share the limit), is idempotent (the first time stays; no second notice or audit
+  line) and is refused in the public demo.
+- **At once, on the first ask:** the account's *other* sessions end and its push subscriptions are removed for every device, this one
+  included, so notifications are off everywhere (this device stays signed in so the person can read what happens next). Nothing else changes; the account still works until an admin decides.
+- **Admins decide** (`POST /users/:id/deletion-request/approve` or `/cancel`, both `requireRole('admin')`), under the same campus
+  rules as account management: a campus-limited admin sees and decides only accounts in reach (`accountInReach`), never their own
+  or another admin's. Nobody can approve their own request (400, "Ask another admin"), and the only admin can't be deleted.
+  Approve is refused (409) for an account that never asked, so it is not a second way to delete someone; the
+  campus check comes first, so an admin outside the account's campus gets 403 either way and learns nothing.
+- **Approve runs the existing account-delete code** (`removeAccount` in `routes/setup.js`, also behind `DELETE /users/:id`): the
+  account row (sessions and other sign-in rows cascade), push subscriptions, open streams and check-in access are removed, and
+  `user.deletion_approve` is audited with the admin who did it.
+- **It never touches People.** The person's record, family, giving, attendance, serving history and notes stay. Staff archive or
+  edit the person by hand. Signing in again with the same email later makes a new, empty account that waits to be linked (it is not blocked), as after any account delete.
+- **Who is told:** every other active admin who could manage that account (admins covering every campus always; a campus-limited admin only in reach), at most once per account per 24 hours, in the inbox and on the lock screen, in generic words (no name or email on either);
+  Settings → Sign-in & accounts lists who asked, and Settings → Checks has an "Account deletion requests" row that turns to
+  "Check" while any are waiting (it counts every request, whatever the campus, as Checks does for its other rows, and shows no names).
 
 ### The sign-in policy decides who may sign in, not who they are
 
@@ -519,3 +545,7 @@ Until then, review the authorised list in Settings → Sign-in & accounts (accou
 
 Tracked in [tech-debt.md](tech-debt.md): a page an account can't open shows "Something went
 wrong" instead of "You don't have access" (the server correctly refuses with 403).
+
+## Member app Home cards (redesign A)
+
+Which Home card an account gets is decided by `canSeeCard` in `public/js/app-widgets.js` (the server uses the same function to validate `PUT /me/app-layout`). Visitors and waiting accounts: the visitors' cards. Signed in: Your week, My tasks and the rest. Leaders (leader, staff, admin): Needs your attention and This week's services, which read `GET /dashboard` (its own role and campus rules decide the numbers). Quick actions: leaders, plus any account with the Attendance switch (the Take attendance link only; Schedule and People are leaders'). The cards never grant anything: each link opens a hub page that applies its own guard. `/app/config` now tells the app the account's own switches. A person's layout (`users.app_layout`) can only hide or reorder cards they may already see; announcements and the Please reply card can't be hidden.
