@@ -1415,6 +1415,25 @@ const MIGRATIONS = [
   );
   CREATE INDEX calendar_source_events_uid ON calendar_source_events (source_id, uid);
   `,
+  // 56: the staff cards on the member app Home (Last Sunday, Bible studies, Life groups; staff and admins only, owner 2 Dec).
+  // A church that already saved its Home layout gets each of them once, right after This week's services (or first, if
+  // it has none), when it has no card of that kind and none already using the same id. Nobody else can see them.
+  `
+  UPDATE settings SET value = json_set(value, '$.home', json((
+      SELECT json_group_array(json(v) ORDER BY k) FROM (
+        SELECT '{"id":"lastsunday","type":"lastsunday","size":"F","style":"card"}' v,
+               COALESCE((SELECT CAST(key AS REAL) FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'weekservices' LIMIT 1), -1.0) + 0.1 k
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'lastsunday' OR json_extract(value, '$.id') = 'lastsunday')
+        UNION ALL SELECT '{"id":"biblestudies","type":"biblestudies","size":"F","style":"card"}',
+               COALESCE((SELECT CAST(key AS REAL) FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'weekservices' LIMIT 1), -1.0) + 0.2
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'biblestudies' OR json_extract(value, '$.id') = 'biblestudies')
+        UNION ALL SELECT '{"id":"lifegroups","type":"lifegroups","size":"F","style":"card"}',
+               COALESCE((SELECT CAST(key AS REAL) FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'weekservices' LIMIT 1), -1.0) + 0.3
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'lifegroups' OR json_extract(value, '$.id') = 'lifegroups')
+        UNION ALL SELECT value, key FROM json_each(settings.value, '$.home')
+      ))))
+    WHERE key = 'app_config' AND CASE WHEN json_valid(value) THEN json_type(value, '$.home') = 'array' ELSE 0 END;
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

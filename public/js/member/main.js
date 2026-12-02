@@ -98,7 +98,7 @@ function setTitle(title, actions = '', { eyebrow = '', heading = null } = {}) {
   const h = $('[data-title]');
   if (heading) mount(h, heading); else h.textContent = title;
   const e = $('[data-eyebrow]');
-  e.textContent = eyebrow;
+  if (typeof eyebrow === 'string') e.textContent = eyebrow; else mount(e, eyebrow);
   e.hidden = !eyebrow;
   if (focusTitleNext) { focusTitleNext = false; h.focus({ preventScroll: true }); }
   document.title = `${title} · ${app.church_name}`;
@@ -258,7 +258,7 @@ async function signOutThenHome() {
 // The top of Home: today's date and a greeting for a signed-in person, "Welcome" and the church's name for a visitor.
 function homeHeading() {
   const now = new Date();
-  const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const date = html`<span class="d-long">${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span><span class="d-short">${now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>`;
   if (app.user) {
     const name = greetingName(app.user.name);
     return { title: app.church_name, eyebrow: date, heading: html`${greetingForHour(now.getHours())}${name ? html`, <em>${name}</em>` : ''}` };

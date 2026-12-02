@@ -206,7 +206,7 @@ export function widget(w, ctx) {
         return /^https:\/\//i.test(t.url || '') && t.label ? { label: t.label, ic: t.icon || 'link', to: t.url, web: true } : null;
       }).filter(Boolean);
       if (!tiles.length) return ctx.edit ? placeholder(w, 'None of the tiles can open for this person yet') : null;
-      return box(w, html`<span class="w-sec">${w.title || 'Quick links'}</span><div class="w-quick">${tiles.map((t) => html`<a href="${t.to}" ${t.web ? raw('target="_blank" rel="noopener"') : ''}>${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });
+      return box(w, html`<span class="w-sec">${w.title || 'Quick links'}</span><div class="w-quick" data-n="${tiles.length}">${tiles.map((t) => html`<a href="${t.to}" ${t.web ? raw('target="_blank" rel="noopener"') : ''}>${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });
     }
     case 'attention': {
       // Read only: the counts the hub's dashboard already works out for this account, nothing more.
@@ -225,7 +225,7 @@ export function widget(w, ctx) {
       const list = ctx.dash?.services;
       if (!list) return ctx.edit ? placeholder(w, 'Shows leaders this week’s services') : null;
       return box(w, html`<div class="card-head"><h2>${w.title || 'This week’s services'}</h2></div>
-        ${list.length ? list.slice(0, 6).map((s) => html`<div class="w-svc"><div class="row"><span class="grow"><b>${fmtDate(s.starts_at, { weekday: 'short' })} · ${fmtTime(s.starts_at)}</b><br><span class="w-sub">${s.campus_short || s.campus}${s.title ? ` · ${s.title}` : ''}</span></span>
+        ${list.length ? list.slice(0, 6).map((s) => html`<div class="w-svc"><div class="row"><span class="grow"><b>${fmtDate(s.starts_at, { weekday: 'short' })} · ${fmtTime(s.starts_at)}</b><span class="w-sub" title="${s.campus_short || s.campus}${s.title ? ` · ${s.title}` : ''}">${s.campus_short || s.campus}${s.title ? ` · ${s.title}` : ''}</span></span>
           ${s.needed ? (s.open_total ? html`<span class="pill warn">${s.open_total} open</span>` : html`<span class="pill good">${icon('check')} Filled</span>`) : html`<span class="pill">No spots set</span>`}</div>
           ${s.needed ? html`<span class="w-meter" role="img" aria-label="${s.filled} of ${s.needed} spots filled"><i style="width:${Math.min(100, Math.round((s.filled / s.needed) * 100))}%"></i></span>` : ''}</div>`)
           : html`<p class="w-sub tw-none">No services this week.</p>`}`, { link: '' });
@@ -239,7 +239,7 @@ export function widget(w, ctx) {
         leader ? { label: 'People', ic: 'people', to: hubHref(app, '#/people') } : null,
       ].filter(Boolean);
       if (!acts.length) return ctx.edit ? placeholder(w, 'Shows leaders their shortcuts') : null;
-      return box(w, html`<span class="w-sec">${w.title || 'Quick actions'}</span><div class="w-quick">${acts.map((t) => html`<a class="${t.hot ? 'hot' : ''}" href="${t.to}">${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });
+      return box(w, html`<span class="w-sec">${w.title || 'Quick actions'}</span><div class="w-quick" data-n="${acts.length}">${acts.map((t) => html`<a class="${t.hot ? 'hot' : ''}" href="${t.to}">${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });
     }
     case 'lastsunday': {
       // Staff and admins. ctx.staff.attendance comes from /attendance/summary (leader and up, campus-scoped); null means it

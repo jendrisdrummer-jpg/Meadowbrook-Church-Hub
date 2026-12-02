@@ -159,4 +159,16 @@ No migrations. The owner merged it after a fresh backup; Render showed Live and 
 
 No migrations (schema stays at 52). The owner merged it after a fresh backup; Render showed Live and Checks reported nothing wrong. The owner confirmed light/dark now stays per device on their phone and laptop. Rollback: none so far.
 
+**Deployed 2 December 2026, 2:50 PM CT:** PR #240 (`release/2026-12-02b`, `main` at `30e8d8e`). It held:
+- #233 and #241: member app redesign A, phase 1 (tabs with Give in the middle, new Home, leader cards, Customise Home, simpler App Builder); "Needs your attention" left off the standard Home (owner feedback).
+- #242: staff cards on the app Home (Last Sunday, Bible studies, Life groups; staff and admin only) and editable Quick links (2 to 6 tiles), plus a small Groups screen.
+- #231: in-app Delete my account request (Apple 5.1.1(v)).
+- #236: Calendar Phase 0, a read-only copy of the church's Google calendar (off until `MB_CALENDAR_SOURCE_URL` is set).
+- #234 and #239: website step 8 controls, with the Theme screen hidden until the new design gallery.
+- #238: brand palette (optional extra colours in Settings; Hub and app still use the primary).
+- #235 and #237: demo only (Switch role stays in the app; Visitor and Waiting account).
+- Docs only: #232 (merge log).
+
+Migrations 53 (`users.deletion_requested_at`), 54 (`users.app_layout`, and leader cards and Quick links added once to a saved Home layout) and 55 (`calendar_sources`, `calendar_source_events`), all additive. The owner merged it after a fresh backup; Render showed Live and Settings → Checks reported everything good. Rollback: none so far.
+
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).

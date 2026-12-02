@@ -133,6 +133,10 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 | `gift_batches` | Offering counts. |
 | `statement_sends` | Year-end statements sent. |
 
+### Member app staff cards (migration 56)
+
+No new table. A church whose `settings.app_config` already has a saved Home layout gets the staff cards (`lastsunday`, `biblestudies`, `lifegroups`; staff and admins only) once, right after This week's services (or first when there is none), unless a card of that kind or with that id is already there. A damaged `app_config` is left alone. Owner decision, 2 Dec.
+
 ### Calendar (migration 55)
 | Table | Purpose |
 |---|---|
