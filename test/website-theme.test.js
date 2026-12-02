@@ -226,7 +226,7 @@ test('footer: contact, social, app links and small print, every value checked ag
     assert.match(out, /Apple App Store/); assert.ok(!/Google Play/.test(out));
     assert.match(out, /© 2031 Grace Church/); assert.match(out, /Powered by Steeple/);
     assert.match(out, /href="\/site-preview\/about\/leaders"/, 'folder pages are listed in the footer');
-    assert.equal(variant === 'big', out.includes('ft-big'));
+    assert.equal(variant === 'big', out.includes('ft-sign'));
     assert.ok(clean(out) && !/<script/.test(out));
   }
   const off = renderFooter({ general: GEN({ powered_by: false }), look: {}, menu: null, name: 'G' }, {});

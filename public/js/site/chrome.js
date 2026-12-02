@@ -89,7 +89,7 @@ export function renderFooter({ general = {}, look = {}, menu = null, name = '', 
   if (variant === 'minimal') {
     body = html`<div class="ft-row">${b}<nav aria-label="Footer menu"><ul class="ft-inline">${links}</ul></nav></div>${contact.length || social.length || apps.length ? html`<ul class="ft-inline ft-meta">${contact}${social}${apps}</ul>` : ''}<div class="ft-base">${small}</div>`;
   } else {
-    body = html`${variant === 'big' ? html`<p class="ft-big" aria-hidden="true">${name}</p>` : ''}
+    body = html`${variant === 'big' ? html`<p class="ft-sign" aria-hidden="true">${name}</p>` : ''}
       <div class="ft-cols"><div class="ft-col ft-about">${b}</div>
       ${links.length ? html`<div class="ft-col"><h2 class="ft-h">Pages</h2><nav aria-label="Footer menu"><ul class="ft-list">${links}</ul></nav></div>` : ''}
       ${group('Contact us', contact)}${group('Follow us', social)}${group('Get our app', apps)}</div>
