@@ -2312,6 +2312,52 @@ async function main() {
         await ctx.close();
       }
     }
+    // Small phones and larger text: Home at 320px and 360px wide, at normal and 130% text, for a leader, a staffer, a member and a visitor.
+    // Nothing may scroll sideways, and nothing inside the header, Quick actions, the service rows or the welcome card may stick out of its box.
+    if (!only || only === 'app') {
+      for (const [who, email] of [['leader', 'leader@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['member', 'volunteer@meadowbrook.church'], ['visitor', null]]) {
+        for (const width of [320, 360]) {
+          for (const zoom of [100, 130]) {
+            const scheme = zoom === 100 ? 'light' : 'dark';
+            const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+            const page = await ctx.newPage();
+            const problems = [];
+            page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+            if (email) {
+              await page.goto(`${base}/login`);
+              await page.fill('#dev input[name=email]', email);
+              await page.click('#dev button');
+              await page.waitForURL(`${base}/`);
+            }
+            await page.goto(`${base}/app/#/`);
+            await page.waitForSelector('.w-grid', { timeout: 6000 }).catch(() => problems.push('Home drew no cards'));
+            await page.addStyleTag({ content: `html { font-size: ${zoom}% !important; }` }); // stands in for iOS Larger Text
+            await page.waitForTimeout(700);
+            const r = await page.evaluate((vw) => {
+              const out = [];
+              if (document.documentElement.scrollWidth - vw > 1) out.push(`the page scrolls sideways by ${document.documentElement.scrollWidth - vw}px`);
+              for (const el of document.querySelectorAll('.m-top *, .w-quick *, .w-svc *, .w-welcome *')) {
+                const box = el.closest('.w-quick a, .w-svc, .w-welcome, .m-top-text');
+                if (!box) continue;
+                const a = el.getBoundingClientRect();
+                const b = box.getBoundingClientRect();
+                if (a.width && (a.right > b.right + 1 || a.left < b.left - 1)) out.push(`${el.tagName}.${el.className} sticks out of its box`);
+                if (el.closest('.w-quick, .w-svc') && getComputedStyle(el).textOverflow !== 'ellipsis' && getComputedStyle(el).display !== 'inline' && el.scrollWidth > el.clientWidth + 1) out.push(`${el.tagName}.${el.className} overflows its box`);
+              }
+              for (const t of document.querySelectorAll('.w-quick a')) if (t.getBoundingClientRect().height < 44) out.push('a Quick tile is under 44px tall');
+              const h = document.querySelector('[data-eyebrow]');
+              if (h && !h.hidden && h.getBoundingClientRect().height > 2 * parseFloat(getComputedStyle(h).lineHeight)) out.push('the date line wraps');
+              return [...new Set(out)];
+            }, width);
+            problems.push(...r);
+            const shot = `app-small-${who}-${width}-${zoom}.png`;
+            await page.screenshot({ path: path.join(out, shot), fullPage: true });
+            results.push({ area: 'app', page: `/ (small phone Home, ${who}, ${width}px, ${zoom}% text)`, who, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: shot });
+            await ctx.close();
+          }
+        }
+      }
+    }
     // "Delete my account": the member app screen as a linked person (light and dark) and as a waiting account, sending the
     // request and taking it back; then the admin's list in Settings (Delete account, Cancel request), the Checks row, and the
     // Hub's own menu entry. Run last: asking signs the account's other devices out.
