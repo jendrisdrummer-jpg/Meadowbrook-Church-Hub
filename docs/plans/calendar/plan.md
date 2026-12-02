@@ -1,6 +1,14 @@
 # Church calendar: implementation plan
 
 Status: **Phase 0 built** on branch `claude/calendar-phase0` (commit dfd32d2, migration 55; pushed, not yet merged or deployed). Everything else is still a proposal. See the Phase 0 status in section 0.
+**Owner answers, 2 Dec (night):** R1 yes (one optional announcement per release, off unless ticked). R2: the planning
+group is the Pastoral, Operations and Strategic teams by default, changeable per release. R3 no (Calendar editors outside
+the planning group don't see unreleased events). R4 yes (releases, import and copy-year come right after Phase 0).
+Meeting links in Google descriptions: undecided for Phase 0 (shown to staff as built); the owner's direction for the Hub
+calendar is that a team meeting links to that team's chat (and its call) instead of pasted Zoom/Meet links, so the
+meeting stays tied to the calendar per team. A possible **Pastor** option (pastor-focused reports and permissions) is
+being scoped separately; if it lands, it is a natural default member of the planning group.
+
 Author: Chief Architect. **Revision 5** adds the owner's Phase 0 answers and the senior pastor's
 **scheduled release of planned events** (section 4a). **Revision 4** recorded the owner's 2 Dec answers to the open questions
 (section 16) and adds **Phase 0** (section 0). **Revision 3:** Revision 2 folded in the real `security-specialist` review
