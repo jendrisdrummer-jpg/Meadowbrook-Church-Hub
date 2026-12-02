@@ -128,7 +128,7 @@ async function church(panel) {
   const form = panel.querySelector('form');
   const preview = () => {
     panel.querySelector('[data-hex]').textContent = form.brand_color.value;
-    applyTheme(state.me.theme, form.brand_color.value);
+    applyTheme(form.brand_color.value);
     checkContrast();
   };
   // Low contrast is the owner's choice, so this only warns; saving is never blocked.

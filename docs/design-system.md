@@ -80,7 +80,7 @@ swatch and a one-click "Use #xxxxxx" shade (same hue, lightness adjusted). Savin
 is still allowed: it is the church's choice, but it is warned. Never hard-code text colours over `--accent`;
 use `--accent-ink`.
 
-**Dark mode:** `html[data-theme="dark"]` and `data-theme="device"` (follows the OS). Every new
+**Dark mode:** `html[data-theme="dark"]` and `data-theme="device"` (follows the OS). The choice (Light, Dark, Match my device) is **per device**, stored in `localStorage` `mb.themeChoice` and applied by `js/theme.js` (`window.mbTheme.get/set`); it is never saved to the account, and with nothing stored the page uses `device`. Pickers say “On this device” beside Appearance. Every new
 colour must come from tokens so both themes work. Check both.
 
 Breakpoints in use: `820px` (hub switches to the phone layout with bottom navigation), `900px`,
