@@ -155,7 +155,11 @@ export const NOT_LINKED_YET = 'Your account isn’t connected to your church pro
 
 // Routes a waiting account may use as itself: who am I, my theme, ask the office to link me, and the
 // app's config (which tells the app it is waiting).
-const OWN_ROUTES = new Set(['GET /me', 'PATCH /me', 'POST /me/link-request', 'GET /app/config']);
+// "Delete my account" (Apple 5.1.1(v)) is the account's own business too: a waiting account made its sign-in
+// itself and must be able to ask for it to go. These act only on req.user's own account; the person's
+// People record is never touched (an admin reviews the request).
+const OWN_ROUTES = new Set(['GET /me', 'PATCH /me', 'POST /me/link-request', 'GET /app/config',
+  'GET /me/deletion-request', 'POST /me/deletion-request', 'DELETE /me/deletion-request']);
 // Routes open to visitors that look at who is asking. A waiting account is treated as signed out
 // here, so members-only events and "my sign-up" never reach it.
 const VISITOR_ROUTES = [

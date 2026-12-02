@@ -5,6 +5,7 @@ import { inSiteSpace, siteNav, siteSearchItems } from './website/space.js';
 import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
 import { setCourseLabels, courses } from './labels.js';
+import { openDeleteAccountDialog } from './delete-account.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
@@ -433,6 +434,7 @@ function openMore() {
       ${can('admin') ? html`<a href="#/settings">${icon('settings')} Settings</a>` : ''}
       <a href="#/help">${icon('info')} Help</a>
       <a href="#/feedback">${icon('bulb')} Feedback</a>
+      <button type="button" data-delete-account>${icon('trash')} Delete my account</button>
       <button type="button" data-logout>${icon('logout')} Sign out</button>
     </div>
   </div>`);
@@ -450,6 +452,7 @@ function openMore() {
       window.mbTheme?.set(pick.dataset.themePick);
       dlg.querySelectorAll('[data-theme-pick]').forEach((b) => { const on = b === pick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     }
+    if (e.target.closest('[data-delete-account]')) { close(); openDeleteAccountDialog(); return; }
     if (e.target.closest('[data-logout]')) signOut();
   });
   dlg.showModal();
@@ -477,7 +480,8 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
         : html`<button type="button" role="menuitem" aria-disabled="true" data-profile-off aria-describedby="me-note">${icon('user')} My profile</button><p class="menu-note small muted" id="me-note">${NOT_LINKED_NOTE}</p>`}
       <hr><div class="menu-head">Appearance <span class="muted small">On this device</span></div>
       ${THEMES.map(([v, label]) => html`<button type="button" role="menuitemradio" aria-checked="${String(deviceTheme() === v)}" data-theme-pick="${v}" class="${deviceTheme() === v ? 'on' : ''}">${deviceTheme() === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
-      <hr><button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
+      <hr><button type="button" role="menuitem" data-delete-account>${icon('trash')} Delete my account</button>
+      <button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
     </div>` : ''}`);
   const close = (refocus) => { drawMe(false, sel); if (refocus) $(sel).querySelector('[data-me-btn]')?.focus(); };
   box.onclick = async (e) => {
@@ -493,6 +497,7 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
     if (e.target.closest('[data-logout]')) {
       return signOut();
     }
+    if (e.target.closest('[data-delete-account]')) { close(false); return openDeleteAccountDialog(); }
     if (e.target.closest('[data-me-btn]')) { if (open) close(true); else drawMe(true, sel, '[data-profile], [data-profile-off]'); }
   };
   box.onkeydown = (e) => {

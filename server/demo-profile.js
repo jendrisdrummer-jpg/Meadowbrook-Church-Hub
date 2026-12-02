@@ -69,6 +69,7 @@ const BLOCKED = [
   [/^(POST|DELETE)$/, /^\/api\/backups\/(run|drive)$/i],
   // Push notifications and video calls.
   [/^(POST|DELETE)$/, /^\/api\/push\//i],
+  [/^(POST|DELETE)$/, /^\/api\/me\/deletion-request$/i], // the demo's accounts stay; nobody is asked to review a request there
   [/^POST$/, /^\/api\/(chats\/[^/]+\/calls|calls\/[^/]+\/(join|end))$/i],
 ];
 // Express 5 matches paths without regard to case and with or without a trailing slash, so the path

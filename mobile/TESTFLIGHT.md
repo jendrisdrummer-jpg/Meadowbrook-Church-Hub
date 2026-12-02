@@ -277,5 +277,13 @@ links, unread badge, share sheet) and the other store rules: in-app **account de
 Apple** if Google sign-in is offered in the app (4.8), and giving outside the app (3.2.1/3.2.2). See
 [docs/plans/mobile-and-multichurch/plan.md](../docs/plans/mobile-and-multichurch/plan.md) (the "Apple 4.2" item) and
 [master-product-roadmap.md](../docs/master-product-roadmap.md) (section 12, items 21 and 22). The beta build has
-**none of the push, Face ID or account-deletion work yet**, so passing TestFlight review does **not** mean a later
-App Store review will pass. Expect another round of review work before the real update.
+**none of the push or Face ID work yet**, so passing TestFlight review does **not** mean a later
+App Store review will pass.
+
+**Account deletion (5.1.1(v)) is now addressed, request-based.** The member app has More → Account → Delete my account
+(also in the Hub's name menu). It explains what happens, how long it takes (the office reviews it, usually within a few
+days) and who to contact, and sends a request that an admin approves or cancels in Settings → Sign-in & accounts. Apple
+allows a manual review step as long as the person is told this. Before submitting, the church should set **Settings →
+Church → Account questions** (who to contact), make sure an admin checks Settings → Checks for waiting requests, and say so
+in the review notes. Deleting an account never removes the person's record in People (family, giving statements, serving
+history), and the screen says so. See [docs/permissions.md](../docs/permissions.md). Expect another round of review work before the real update.
