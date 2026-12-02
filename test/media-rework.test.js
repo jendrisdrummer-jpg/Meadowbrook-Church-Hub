@@ -67,7 +67,10 @@ function youtube(t, { key = false } = {}) {
     if (u.pathname === '/api/playlistItems') {
       const id = u.searchParams.get('playlistId');
       const list = id === PL ? yt.playlist : id === `UU${CH.slice(2)}` ? yt.channel : [];
-      return send({ items: list.map((videoId) => ({ contentDetails: { videoId } })) }, 'application/json');
+      // 50 a page, like YouTube, with a page token for the rest.
+      const at = Number(u.searchParams.get('pageToken') || 0);
+      const page = list.slice(at, at + 50);
+      return send({ items: page.map((videoId) => ({ contentDetails: { videoId } })), ...(at + 50 < list.length ? { nextPageToken: String(at + 50) } : {}) }, 'application/json');
     }
     if (u.pathname === '/api/videos') {
       return send({ items: u.searchParams.get('id').split(',').filter((id) => yt.videos[id]).map((id) => {
@@ -317,4 +320,23 @@ test('staff only, the app header, series spelling, and Mux and the podcast stay 
   assert.equal(pod.status, 400);
   assert.match(pod.data.error, /isn’t set up/);
   assert.equal((await fetch(`${base}/podcast.xml`)).status, 404);
+});
+
+test('a messages playlist longer than one page: the newest video at the end of the playlist is found', async (t) => {
+  reset();
+  const yt = await youtube(t, { key: true });
+  // 60 older messages already in the app, in playlist order (oldest first, as YouTube adds new videos at the end).
+  const old = Array.from({ length: 60 }, (_, i) => `old${String(i).padStart(8, '0')}`);
+  yt.videos = { newestNNNNN: { title: 'The Newest Message', secs: 3600, at: `${SUN}T16:30:00Z` } };
+  yt.playlist = [...old, 'newestNNNNN'];
+  yt.channel = [];
+  assert.equal((await api('admin', 'PUT', '/media/setup', { channel: CH })).status, 200);
+  assert.equal((await api('admin', 'PUT', '/media/setup', { playlist: PL })).status, 200);
+  for (const id of old) insertMedia(db, { video_id: id, title: id, thumbnail: '', recorded_at: '2025-01-05 16:00:00', day: '2025-01-05', service_id: null, campus_id: null, speaker: '', series: '', was_live: 0, duration: 3600 });
+  yt.requests.length = 0;
+  const r = await api('admin', 'POST', '/media/sync', {});
+  assert.equal(r.status, 200);
+  assert.equal(r.data.added, 1, 'not "up to date": the newest message is on the second page of the playlist');
+  assert.equal(rowOf('newestNNNNN').status, 'published');
+  assert.equal(yt.requests.filter((q) => q.startsWith('/api/playlistItems')).length, 2, 'both pages were read');
 });
