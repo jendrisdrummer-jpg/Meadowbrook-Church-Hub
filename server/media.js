@@ -193,7 +193,11 @@ async function playlistVideoIds(playlistId, pages) {
 async function latestVideos(db, cfg, { deep = false, knownIds = new Set() } = {}) {
   const inPlaylist = Boolean(cfg.playlist_id);
   if (hasApiKey()) {
-    const ids = await playlistVideoIds(inPlaylist ? cfg.playlist_id : `UU${cfg.channel_id.slice(2)}`, deep ? 40 : 1);
+    // The channel's uploads list is newest first, so its first page holds anything new. A messages playlist
+    // is in the playlist's own order, and YouTube adds new videos at the END by default: once it passed 50
+    // videos, the first page never held the newest ones and every check said "up to date". So a playlist is
+    // read to the end (20 pages, 1,000 videos, at most; one quota unit a page).
+    const ids = await playlistVideoIds(inPlaylist ? cfg.playlist_id : `UU${cfg.channel_id.slice(2)}`, inPlaylist ? (deep ? 40 : 20) : (deep ? 40 : 1));
     const want = ids.filter((id) => !knownIds.has(id));
     return (await videoDetails(want)).map((v) => ({ ...v, in_playlist: inPlaylist }));
   }
