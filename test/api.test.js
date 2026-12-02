@@ -508,7 +508,8 @@ test('member app: public config, App Builder rules, connect cards', async () => 
   ];
   const w1 = await api('admin', 'PUT', '/app/config', { ...base2, home });
   assert.equal(w1.status, 200);
-  assert.deepEqual(w1.data.home[0], { id: 'g', type: 'button', size: 'T', style: 'color', color: '#aa3300', label: 'Give', icon: 'gift', tab: 'give' });
+  // A Square button (saved before there were two widths) is half width now: Medium. Its custom color is kept.
+  assert.deepEqual(w1.data.home[0], { id: 'g', type: 'button', size: 'M', style: 'color', color: '#aa3300', label: 'Give', icon: 'gift', tab: 'give' });
   assert.deepEqual([w1.data.home[1].size, w1.data.home[1].style], ['F', 'card']); // not a size this widget comes in
   assert.equal((await api('admin', 'PUT', '/app/config', { ...base2, home: [{ id: 'p', type: 'image', size: 'L', image: 'https://evil.example/x.jpg' }] })).status, 400);
   assert.equal((await api('admin', 'PUT', '/app/config', { ...base2, home: [{ id: 'p', type: 'image', size: 'L' }] })).status, 400);
