@@ -504,6 +504,16 @@ Total roughly 150-200 hours, against about 16-22 for the R9 it replaces plus 24-
 7. R8 deploy: **hide the Theme screen** until WD4.
 8. Fonts for Cinema and Atlas: not asked separately; follow the recommendation (OFL, self-hosted, one family per theme).
 
+9. **Church-uploaded fonts (owner idea, 2 Dec night): website only, never the Hub or member app.** The Hub keeps its
+   fixed design (only the primary colour follows the church) so churches can't break its UI. Proposed later step
+   (after WD4, before WD12), to be planned and security-reviewed first:
+   - Admins and website editors upload WOFF2 (or WOFF) files only: up to 4 files per family (regular, italic, bold,
+     bold italic), about 500 KB each; magic-byte check, no SVG or other font formats, stored and signed like site images.
+   - A required "We have a licence to use this font on our website" tick, recorded with who uploaded it and when.
+   - The family name is cleaned to letters, numbers and spaces; every use has a safe fallback stack, so a bad file only
+     falls back to the theme font. A legibility check warns if body text would be too thin or small.
+   - Used as "heading" or "body" (or "label") in place of the theme's font, per site.
+
 ## 13. Owner decisions needed
 
 1. **Approve the approach**: themes are render-time layouts per section kind with one header and footer each; pages are
