@@ -65,6 +65,12 @@ async function church(panel) {
     </div>
     <div class="row end"><button class="btn primary">Save</button></div>
   </form>
+  <form class="card stack" style="max-width:640px" data-contact>
+    <h2 style="margin:0">Account questions</h2>
+    <p class="muted small" style="margin:0">When someone asks to delete their account in the app, they’re told to contact this person or address with questions. Leave it empty to say “the church office”.</p>
+    <label class="field">Who to contact<input type="text" name="account_contact" value="${s.account_contact || ''}" maxlength="200" placeholder="e.g. office@yourchurch.org"></label>
+    <div class="row end"><button class="btn primary">Save</button></div>
+  </form>
   <form class="card stack" style="max-width:640px" data-app>
     <h2 style="margin:0">App</h2>
     <p class="muted small" style="margin:0">People can install this site on their phone’s home screen (My schedule shows them how). These set how it looks there and when it reminds volunteers.</p>
@@ -106,6 +112,11 @@ async function church(panel) {
       refreshCourseLabels();
       church(panel);
     } catch (err) { fail(err); }
+  };
+  const contact = panel.querySelector('[data-contact]');
+  contact.onsubmit = async (e) => {
+    e.preventDefault();
+    try { await save({ account_contact: contact.account_contact.value.trim() }); toast('Saved.'); } catch (err) { fail(err); }
   };
   const app = panel.querySelector('[data-app]');
   app.onsubmit = async (e) => {
@@ -393,6 +404,14 @@ async function accounts(panel, q = '') {
       <span class="muted small">Staff can also <b>Lock</b> a single service so only admins can change it.</span></label>
     <div class="row end"><button class="btn primary">Save</button></div>
   </form>`}
+  ${list.deletion_requests?.length ? html`<div class="card" style="margin-top:14px" data-deletion-requests>
+    <h2>${list.deletion_requests.length === 1 ? 'One person has' : `${list.deletion_requests.length} people have`} asked to delete their account</h2>
+    <p class="muted small">They were told the office would reply within a few days. <b>Delete account</b> removes only the sign-in (the account, its sessions, devices and notifications). <b>Their record in People stays</b>: family, giving statements, serving history and notes are not touched, and you can archive or edit the person by hand. <b>Cancel request</b> keeps the account.</p>
+    ${list.deletion_requests.map((u) => html`<div class="row" style="flex-wrap:wrap;gap:8px;padding:8px 0;border-top:1px solid var(--line, rgba(128,128,128,.25))">
+      <div style="flex:1;min-width:200px"><span style="overflow-wrap:anywhere">${u.email}</span> <span class="pill">${u.role}</span>
+        <div class="small muted">${u.person_name ? html`<a href="#/people/${u.person_id}">${u.person_name}</a> in People · ` : 'Not linked to a person · '}Asked ${fmtUtcDate(u.requested_at)}</div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn small danger" data-deletion-approve="${u.id}">${icon('trash')} Delete account</button><button class="btn small" data-deletion-cancel="${u.id}">Cancel request</button></div></div>`)}
+  </div>` : ''}
   ${list.duplicate_links?.length ? html`<div class="card" style="margin-top:14px" data-duplicates>
     <h2>${list.duplicate_links.length === 1 ? 'One person has' : `${list.duplicate_links.length} people have`} more than one account</h2>
     <p class="muted small">Each person should have one account. Nothing has been changed. For each person below, decide which account should stay linked, then press <b>Find</b> next to the other one, open it and choose <b>Unlink</b>. Please don’t delete accounts to fix this. Once it’s sorted out, the hub enforces the rule by itself.</p>
@@ -495,6 +514,20 @@ async function accounts(panel, q = '') {
   };
   panel.querySelector('[data-search]').onsubmit = (e) => { e.preventDefault(); accounts(panel, e.target.q.value.trim()); };
   panel.onclick = async (e) => {
+    const delBtn = e.target.closest('[data-deletion-approve]');
+    if (delBtn) {
+      const u = list.deletion_requests.find((x) => x.id === Number(delBtn.dataset.deletionApprove));
+      if (!(await confirm('Delete this account?', `${u.email} can’t sign in after this, and it can’t be undone. Their record in People${u.person_name ? ` (${u.person_name})` : ''}, giving, attendance and serving history all stay. You can archive or edit the person there by hand.`))) return;
+      try { await post(`/users/${u.id}/deletion-request/approve`); toast('Account deleted. Their record in People is unchanged.'); accounts(panel, q); } catch (err) { fail(err); }
+      return;
+    }
+    const cancelBtn = e.target.closest('[data-deletion-cancel]');
+    if (cancelBtn) {
+      const u = list.deletion_requests.find((x) => x.id === Number(cancelBtn.dataset.deletionCancel));
+      if (!(await confirm('Cancel this request?', `${u.email} keeps their account. They won’t be told automatically, so you may want to let them know.`, 'Cancel request', { danger: false }))) return;
+      try { await post(`/users/${u.id}/deletion-request/cancel`); toast('Request cancelled.'); accounts(panel, q); } catch (err) { fail(err); }
+      return;
+    }
     const findBtn = e.target.closest('[data-find]');
     if (findBtn) return accounts(panel, findBtn.dataset.find);
     const linkBtn = e.target.closest('[data-link-account]');

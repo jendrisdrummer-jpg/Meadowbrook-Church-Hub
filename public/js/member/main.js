@@ -21,6 +21,7 @@ import { myInfoPage } from './myinfo.js';
 import { myClassesList, classPage, stepPage } from './classes.js';
 import { setCourseLabels, coursesLc } from '../labels.js';
 import { loadThisWeek } from './thisweek.js';
+import { deleteAccountPage } from '../delete-account.js';
 
 const $ = (s) => document.querySelector(s);
 let app; // { church_name, brand_color, config, times, campuses, user, hub_url }
@@ -154,6 +155,8 @@ async function route() {
   $('[data-content]').replaceChildren(el);
   window.scrollTo(0, 0);
   try {
+    // Open to a waiting account too: the person made this sign-in themselves and may ask for it to be deleted.
+    if (parts[0] === 'delete-account') { backTo = '#/more'; drawTabs('more'); return await deleteAccountPage(el, { app, setTitle, signInHref, onSignOut: signOutThenHome }); }
     if (app.account) {
       const lockedTab = app.config.tabs.find((t) => t.id === parts[0] && LOCKED_TABS.includes(t.type));
       if (lockedTab || LOCKED_PAGES.includes(parts[0])) { drawTabs('more'); return waitingPage(el); }
@@ -543,7 +546,11 @@ async function more(el, tab, q) {
       ${app.user ? html`<a href="#/help">${icon('info')}<span class="grow">Help</span></a>` : ''}
       ${app.user ? html`<button data-feedback>${icon('chat')}<span class="grow">Send feedback</span></button>` : ''}
       ${atLeast('leader') ? html`<a href="${app.hub_url ? `${app.hub_url}/` : '/'}">${icon('external')}<span class="grow">Staff dashboard</span></a>` : ''}
-    </div>`);
+    </div>
+    ${app.user || app.account ? html`<div class="card m-list" data-account-card aria-labelledby="m-account-h">
+      <h2 id="m-account-h" class="small muted" style="margin:0 0 4px">Account</h2>
+      <a href="#/delete-account" data-delete-account>${icon('trash')}<span class="grow">Delete my account</span></a>
+    </div>` : ''}`);
   if (app.user) myGroups(el.querySelector('[data-groups]'));
   if (app.user) {
     const nbox = el.querySelector('[data-notify]');

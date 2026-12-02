@@ -1350,6 +1350,11 @@ const MIGRATIONS = [
   ALTER TABLE site_assets ADD COLUMN crop TEXT NOT NULL DEFAULT '';
   ALTER TABLE site_assets ADD COLUMN rev INTEGER NOT NULL DEFAULT 1;
   `,
+  // 53: "Delete my account" requests (Apple 5.1.1(v)). The moment an account asked to be deleted, or NULL. It only
+  // marks a request for an admin to review: nothing is deleted by it, and it goes away with the account.
+  `
+  ALTER TABLE users ADD COLUMN deletion_requested_at TEXT;
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).
