@@ -190,7 +190,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     res.json(publicDemoOn() ? { ...me, demo: true } : me); // demo: tells the pages to say "Not available in the demo"
   });
 
-  // Personal preferences anyone can change for themselves.
+  // Personal preferences anyone can change for themselves. `theme` is no longer used by the UI: light/dark
+  // is now chosen per device (localStorage 'mb.themeChoice'); the column and this route stay, harmlessly.
   r.patch('/me', requireRole('volunteer'), (req, res) => {
     if (req.body?.theme !== undefined) {
       db.prepare('UPDATE users SET theme = ? WHERE id = ?').run(oneOf(req.body.theme, ['light', 'dark', 'device'], 'light'), req.user.id);
