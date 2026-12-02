@@ -1422,7 +1422,7 @@ async function main() {
           const frames = await page.evaluate(() => [...document.querySelectorAll('.th-card iframe')].map((f) => [f.getAttribute('sandbox'), f.hasAttribute('inert')]));
           if (!frames.length || frames.some(([sb, inert]) => sb !== '' || !inert)) problems.push('the theme pictures are not inert, fully sandboxed frames');
           // The pictures load as they scroll in: bring each card into view, one at a time, so every one is drawn before the screenshots.
-          for (let i = 0; i < await page.locator('.th-card').count(); i++) { await page.locator('.th-card').nth(i).scrollIntoViewIfNeeded(); await page.waitForTimeout(450); }
+          for (let i = 0; i < await page.locator('.th-card').count(); i++) { await page.locator('.th-card').nth(i).scrollIntoViewIfNeeded(); await page.waitForTimeout(1000); }
           await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
           const over = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
           if (over > 1) problems.push(`the Theme screen scrolls sideways by ${over}px`);
