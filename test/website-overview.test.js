@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/index.js';
 import { startSession } from '../server/auth.js';
-import { inSiteSpace, normalise, siteNav, sitePick, siteSearchItems, SITE_MENU } from '../public/js/website/space.js';
+import { inSiteSpace, normalise, siteNav, sitePick, siteSearchItems, SITE_MENU, buildSiteMenu, THEME_SCREEN_ENABLED } from '../public/js/website/space.js';
 
 let server, base, db, upDir;
 const cookies = {};
@@ -136,8 +136,20 @@ test('the embedded preview shows nothing to people who may not see it', async ()
   assert.doesNotMatch(signedOut.text + vol.text, /Welcome to Test Church/);
 });
 
-test('the Website menu: six items and a help link, with the current one marked', () => {
-  assert.deepEqual(SITE_MENU.map((m) => m.label), ['Overview', 'Pages', 'Theme', 'Images', 'Settings', 'Forms']);
+test('the Theme screen is hidden until the theme gallery (WD4): one flag, nothing deleted', () => {
+  assert.equal(THEME_SCREEN_ENABLED, false, 'WD4 turns this on when the new gallery replaces the old cards');
+  assert.ok(!SITE_MENU.some((m) => m.path === '/website/theme'));
+  assert.deepEqual(buildSiteMenu(true).map((m) => m.label), ['Overview', 'Pages', 'Theme', 'Images', 'Settings', 'Forms'], 'the flag brings it back');
+  assert.ok(!/\/website\/theme/.test(String(siteNav('/website', 'Test Church'))));
+  assert.ok(!/Theme/.test(String(sitePick('/website'))));
+  assert.ok(!siteSearchItems().some((i) => /Theme/.test(i.label)));
+  // The route and the screen's code are still there, so the address opens it for testing.
+  assert.match(fs.readFileSync(new URL('../public/js/pages/website.js', import.meta.url), 'utf8'), /path === '\/website\/theme'/);
+  assert.ok(fs.existsSync(new URL('../public/js/website/theme.js', import.meta.url)));
+});
+
+test('the Website menu: five items and a help link, with the current one marked', () => {
+  assert.deepEqual(SITE_MENU.map((m) => m.label), ['Overview', 'Pages', 'Images', 'Settings', 'Forms']);
   const text = (p) => String(siteNav(p, 'Test Church'));
   assert.match(text('/website'), /aria-current="page"[^>]*>.*?<span>Overview/s);
   assert.equal((text('/website/pages').match(/aria-current="page"/g) || []).length, 1);
@@ -159,12 +171,12 @@ test('the space is #/website/... except the editor; the phone gets a dropdown of
   assert.equal(normalise('/website/settings'), '/website/settings/general');
   const pick = String(sitePick('/website/pages'));
   assert.match(pick, /<option value="\/website\/pages" selected>Pages/);
-  for (const w of ['Overview', 'Theme', 'Images', 'Settings: General', 'Settings: SEO', 'Forms']) assert.ok(pick.includes(w), w);
+  for (const w of ['Overview', 'Images', 'Settings: General', 'Settings: SEO', 'Forms']) assert.ok(pick.includes(w), w);
 });
 
 test('the Hub’s search finds the space’s screens, never Overview twice or the Forms link again', () => {
   const labels = siteSearchItems().map((i) => i.label);
-  assert.deepEqual(labels, ['Website: Pages', 'Website: Theme', 'Website: Images', 'Website: Settings: General', 'Website: Settings: SEO']);
+  assert.deepEqual(labels, ['Website: Pages', 'Website: Images', 'Website: Settings: General', 'Website: Settings: SEO']);
 });
 
 test('every iframe on the Overview is fully sandboxed (no allow- flags at all)', () => {

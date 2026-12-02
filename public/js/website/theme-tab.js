@@ -4,6 +4,7 @@
 // the server checks it again and moves any colour to a shade that reads well (explained here in plain words, never silently).
 // Controls are native radios, switches, selects and colour inputs, so the keyboard and screen readers work as they do anywhere.
 import { get, put, html, mount, icon, toast } from '../lib.js';
+import { THEME_SCREEN_ENABLED } from './space.js';
 import {
   PRESETS, FONTS, FONT_PAIRS, SHAPES, BUTTONS, DENSITIES, SCALES, SIZES, HEADERS, FOOTERS, FOOTER_TONES, MOTIONS, isHex,
   fontsFor, presetLook, derive, pairName,
@@ -98,7 +99,7 @@ export function createThemeTab({ root, announce, onApplied }) {
   function drawer(name) {
     const title = THEME_DRAWERS[name] || 'Theme';
     return html`<div class="se-dh"><h2 class="se-dt" data-heading tabindex="-1">${title}</h2><button type="button" class="icon-btn" data-act="close-drawer" aria-label="Close the ${title.toLowerCase()} drawer">${icon('x')}</button></div>
-      <div class="se-dbody" data-thd="${name}">${T ? html`<p class="muted small th-using">${T.mine_id ? `Changing “${T.mine.find((m) => m.id === T.mine_id)?.name || 'your theme'}”.` : `Changing ${PRESETS[T.active.preset].name}.`} Every change is saved at once. <a href="#/website/theme">Choose a different theme</a></p>${BODIES[name]()}` : html`<p class="muted small" role="status">Loading your theme…</p>`}</div>
+      <div class="se-dbody" data-thd="${name}">${T ? html`<p class="muted small th-using">${T.mine_id ? `Changing “${T.mine.find((m) => m.id === T.mine_id)?.name || 'your theme'}”.` : `Changing ${PRESETS[T.active.preset].name}.`} Every change is saved at once.${THEME_SCREEN_ENABLED ? html` <a href="#/website/theme">Choose a different theme</a>` : ''}</p>${BODIES[name]()}` : html`<p class="muted small" role="status">Loading your theme…</p>`}</div>
       ${T ? html`<div class="se-dfoot"><button type="button" class="btn ghost small" data-th-reset="${name}">Reset to the theme’s look</button></div>` : ''}`;
   }
 

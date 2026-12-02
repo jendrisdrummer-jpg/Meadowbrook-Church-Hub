@@ -543,7 +543,8 @@ async function main() {
           await page.waitForSelector('.site-shot.mobile');
           if (size === 'desktop') {
             const menu = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.textContent.trim().replace(/\s+/g, ' ')));
-            const want = ['Back to the Hub', 'Overview', 'Pages', 'Theme', 'Images', 'Settings', 'Forms (opens another part of the Hub)', 'Help'];
+            // The Theme screen is hidden from the menu until the theme gallery (WD4); it still opens by address (checked below and in the Theme section).
+            const want = ['Back to the Hub', 'Overview', 'Pages', 'Images', 'Settings', 'Forms (opens another part of the Hub)', 'Help'];
             if (menu.join('|') !== want.join('|')) problems.push(`the Website menu shows [${menu.join(', ')}], want [${want.join(', ')}]`);
             if ((await page.locator('[data-nav] [data-area]').count()) !== 0) problems.push('the Hub sidebar is still showing beside the Website menu');
             if ((await page.locator('[data-nav] a[aria-current="page"]').textContent()).trim() !== 'Overview') problems.push('Overview is not marked as the current screen');
@@ -573,11 +574,16 @@ async function main() {
           // The dropdown (phone) or a menu link (laptop) moves between screens; Back returns to the Hub.
           await page.goto(`${base}/#/website`);
           await page.waitForSelector('.site-ov');
+          // The Theme screen is hidden (THEME_SCREEN_ENABLED in website/space.js) until WD4: no link in the menu or dropdown, no link on
+          // the Overview, and the address still opens it so the coverage below keeps running. Phone and laptop move to Images instead.
+          if (await page.locator('[data-nav] a[href="#/website/theme"], [data-site-pick] option[value="/website/theme"], .site-ov a[href="#/website/theme"]').count()) problems.push('the hidden Theme screen is still linked from the Website area');
           if (size === 'phone') {
-            await page.selectOption('[data-site-pick]', '/website/theme');
+            await page.selectOption('[data-site-pick]', '/website/images');
           } else {
-            await page.click('[data-nav] a[href="#/website/theme"]');
+            await page.click('[data-nav] a[href="#/website/images"]');
           }
+          await page.waitForSelector('.im-head', { timeout: 8000 });
+          await page.goto(`${base}/#/website/theme`);
           await page.waitForSelector('.th-card');
           await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-theme-menu.png`) });
           if (size === 'desktop') {
