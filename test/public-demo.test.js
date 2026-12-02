@@ -69,12 +69,12 @@ test('only the exact value 1 turns demo mode on', async () => {
 });
 
 // ------------------------------------------------------------------ on: the one-click sign-in
-test('demo sign-in signs into the four fixed accounts and nothing else', async () => {
+test('demo sign-in signs into the five fixed accounts and nothing else', async () => {
   await withEnv({ MB_PUBLIC_DEMO: '1', MB_DEMO_DIR: path.join(tmp, 'signin') }, async () => {
     const demo = createDemo({ createApp, dir: path.join(tmp, 'signin') });
     const base = await listen(demo.handler);
     const options = await (await fetch(`${base}/auth/options`)).json();
-    assert.deepEqual(options.demo.map((a) => a.key), ['pastor', 'staff', 'leader', 'volunteer']);
+    assert.deepEqual(options.demo.map((a) => a.key), ['pastor', 'staff', 'leader', 'volunteer', 'waiting']);
     assert.equal(options.google, false); assert.equal(options.email, false); assert.equal(options.signups, false); assert.equal(options.dev, false);
     for (const [key, account] of Object.entries(DEMO_ACCOUNTS)) {
       const r = await json(base, '/auth/demo', { who: key });
@@ -115,8 +115,54 @@ test('switching role signs the first session out and the second is the new role'
     assert.equal(now.role, 'volunteer'); assert.equal(now.demo, true);
     // The menu's labels come from the sign-in options: Admin, not Pastor (admin).
     const options = await (await fetch(`${base}/auth/options`)).json();
-    assert.deepEqual(options.demo.map((a) => a.label), ['Admin', 'Staff', 'Team leader', 'Volunteer']);
+    assert.deepEqual(options.demo.map((a) => a.label), ['Admin', 'Staff', 'Team leader', 'Volunteer', 'Waiting account']);
     assert.ok(options.demo.every((a) => !a.note));
+  });
+});
+
+test('the Waiting account really is waiting, and a staff confirm lasts only until the next demo sign-in', async () => {
+  const email = DEMO_ACCOUNTS.waiting.email;
+  // Off: the key does not exist at all.
+  await withEnv({}, async () => {
+    const base = await listen(createApp({ db: openDb(':memory:'), uploadDir: tmp }));
+    assert.equal((await json(base, '/auth/demo', { who: 'waiting' })).status, 404);
+  });
+  await withEnv({ MB_PUBLIC_DEMO: '1' }, async () => {
+    const demo = createDemo({ createApp, dir: path.join(tmp, 'waiting'), log: () => {} });
+    const base = await listen(demo.handler);
+    const signIn = async (who) => (await json(base, '/auth/demo', { who })).headers.get('set-cookie').split(';')[0];
+    const get = (url, cookie) => fetch(base + url, { headers: { cookie } });
+    const row = () => demo.db.prepare('SELECT u.id, u.role, u.person_id, p.status, p.signed_up_at FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE u.email = ?').get(email);
+    // Seeded as a volunteer with no switches, linked to a self sign-up who is still a guest.
+    const seeded = row();
+    assert.equal(seeded.role, 'volunteer'); assert.equal(seeded.status, 'guest'); assert.ok(seeded.signed_up_at);
+    const waiting = await signIn('waiting');
+    const me = await (await get('/api/me', waiting)).json();
+    assert.equal(me.email, email); assert.equal(me.limited, true); assert.equal(me.demo, true);
+    // Locked like any waiting account: People answers 403 not_linked; the app's config and a visitor's routes stay open.
+    const locked = await get('/api/people', waiting);
+    assert.equal(locked.status, 403); assert.equal((await locked.json()).not_linked, true);
+    assert.equal((await get('/api/app/config', waiting)).status, 200);
+    // Staff confirm them (status Member): the account is no longer waiting...
+    const staff = await signIn('staff');
+    const confirm = await fetch(`${base}/api/people/${seeded.person_id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-mb': '1', cookie: staff }, body: JSON.stringify({ status: 'member' }) });
+    assert.equal(confirm.status, 200);
+    assert.equal((await (await get('/api/me', waiting)).json()).limited, false);
+    // ...and also link it elsewhere and promote it by hand; the next demo sign-in undoes all of it.
+    const other = demo.db.prepare("SELECT id FROM people WHERE id != ? AND id NOT IN (SELECT person_id FROM users WHERE person_id IS NOT NULL) ORDER BY id LIMIT 1").get(seeded.person_id).id;
+    demo.db.prepare("UPDATE users SET role = 'staff', person_id = ?, finance = 1 WHERE id = ?").run(other, seeded.id);
+    const again = await signIn('waiting');
+    const back = row();
+    assert.equal(back.person_id, seeded.person_id); assert.equal(back.status, 'guest'); assert.equal(back.role, 'volunteer');
+    assert.equal((await (await get('/api/me', again)).json()).limited, true);
+    assert.equal((await get('/api/people', again)).status, 403);
+    // If the person was removed, the account is simply unlinked, which is waiting too.
+    demo.db.prepare('UPDATE users SET person_id = NULL WHERE id = ?').run(seeded.id);
+    demo.db.prepare('DELETE FROM people WHERE id = ?').run(seeded.person_id);
+    const unlinked = await signIn('waiting');
+    assert.equal((await (await get('/api/me', unlinked)).json()).limited, true);
+    // Unknown keys still do not work.
+    for (const who of ['waiting@gracecommunity.example', 'Waiting', 'unconfirmed']) assert.equal((await json(base, '/auth/demo', { who })).status, 400, who);
   });
 });
 
@@ -402,7 +448,7 @@ test('the demo’s own accounts cannot be deleted or changed, and sign-in puts t
     // The sequence: delete the pastor, change the pastor's role, change the others.
     assert.equal((await call('DELETE', `/api/users/${id(DEMO_ACCOUNTS.pastor.email)}`)).status, 403);
     assert.equal((await call('PATCH', `/api/users/${id(DEMO_ACCOUNTS.pastor.email)}`, { role: 'volunteer' })).status, 403);
-    for (const k of ['staff', 'leader', 'volunteer']) {
+    for (const k of ['staff', 'leader', 'volunteer', 'waiting']) {
       assert.equal((await call('PATCH', `/api/users/${id(DEMO_ACCOUNTS[k].email)}`, { role: 'admin', finance: true })).status, 403, k);
       assert.equal((await call('DELETE', `/api/users/${id(DEMO_ACCOUNTS[k].email)}`)).status, 403, k);
     }
