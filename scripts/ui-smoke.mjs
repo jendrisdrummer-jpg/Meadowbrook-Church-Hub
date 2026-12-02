@@ -890,7 +890,7 @@ async function main() {
               const where = (await page.textContent('[data-block-where]').catch(() => '')) || '';
               if (!/between Text and Button/.test(where)) problems.push(`R5: the Blocks drawer says “${where}” for a gap between a text and a button`);
               const sp = await fr.locator('.b-spacer').count();
-              await page.click('[data-act=add-block-tile][data-type=spacer]');
+              await page.click('[data-act=add-block-tile][data-type=spacer]', { timeout: 5000 }).catch(() => problems.push('R5: the Spacer tile was not there to click (the “+” did not open the drawer in time)'));
               await page.waitForTimeout(400);
               const heroKinds = await fr.locator('[data-sid]').first().locator('.b').evaluateAll((els) => els.map((e) => e.className.split(' ')[1]));
               if ((await fr.locator('.b-spacer').count()) !== sp + 1 || heroKinds[heroKinds.indexOf('b-text') + 1] !== 'b-spacer') problems.push(`R5: a block added from “+” did not land in its gap (${heroKinds.join(', ')})`);
