@@ -12,6 +12,7 @@ import { closeStreams } from '../live.js';
 import { revokeCheckin, canCheckin } from './checkin.js';
 import { syncLeaderAccessFor } from './teams.js';
 import { linkSuggestion } from '../link-suggestion.js';
+import { EMPTY_PALETTE, normalisePalette, validatePalette } from '../../public/js/palette.js';
 import { GROUP_LABEL, GROUP_LABEL_PLURAL, GROUP_INTRO, MAX_GROUP_TYPES, MAX_GROUP_TYPE_LENGTH, MAX_GROUP_INTRO, cleanGroupTypes, cleanGroupIntro } from '../group-label.js';
 import { COURSE_DEFAULTS, cleanLabel } from '../classes.js';
 import { canSeeGoogle } from '../calendar-access.js';
@@ -111,7 +112,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     group_types: [],                           // this church's kinds of group (empty = none, and the type choice is hidden)
     group_intro: GROUP_INTRO,                  // the church's own words at the top of the groups page
     account_contact: '',                       // who to contact about an account or its data, shown on "Delete my account" (blank: the church office)
-    brand_color: '#135fd1',
+    brand_color: '#135fd1',                    // the primary colour: the Hub, the member app, emails and the website all read this
+    brand_palette: EMPTY_PALETTE,              // optional secondary, accent, dark, light ('' = worked out from the primary); website only for now
     workspace_domain: '',
     sign_in_policy: 'anyone',
     plan_edit_role: 'leader',
@@ -132,6 +134,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   r.get('/settings', requireRole('volunteer'), (req, res) => {
     res.json({
       ...Object.fromEntries(Object.entries(SETTINGS).filter(([k]) => req.user.role === 'admin' || !ADMIN_ONLY.includes(k)).map(([k, v]) => [k, getSetting(db, k, v)])),
+      brand_palette: normalisePalette(getSetting(db, 'brand_palette', null)), // always the four roles, '' where not set
       church_name: churchName(db),
       app_icon_version: getSetting(db, 'app_icon_version', 0),
       custom_app_icon: fs.existsSync(path.join(uploadDir, 'app-icon', '512.png')),
@@ -154,6 +157,11 @@ export default function setupRoutes(db, { uploadDir } = {}) {
         const text = cleanGroupIntro(v);
         if (text.length > MAX_GROUP_INTRO) throw bad(`Keep the description to ${MAX_GROUP_INTRO} letters or fewer.`);
         setSetting(db, k, text || GROUP_INTRO); continue; // blank puts the default back
+      }
+      if (k === 'brand_palette') {
+        const p = validatePalette(v);
+        if (p.error) throw bad(p.error);
+        setSetting(db, k, p.value); continue;
       }
       if (k === 'church_name' && !(v.trim() && v.length <= 120)) throw bad('Give the church name up to 120 letters.');
       if (typeof v === 'string' && v.length > 500) throw bad(`Keep ${k.replace(/_/g, ' ')} to 500 letters or fewer.`);

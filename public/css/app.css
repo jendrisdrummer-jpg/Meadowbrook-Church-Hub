@@ -440,6 +440,28 @@ dialog::backdrop { background: rgba(30, 22, 10, .5); }
 .color-row { display: flex; gap: 10px; align-items: center; }
 .color-row input[type=color] { width: 46px; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
 
+/* Settings → Church: the optional palette colours and their preview (WD1) */
+.pal-note { color: var(--text); }
+.pal { gap: 10px; }
+.pal-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name pick" "state clear"; gap: 6px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.pal-name { grid-area: name; display: flex; flex-direction: column; gap: 2px; font-weight: 600; }
+.pal-name .muted { font-weight: 400; }
+.pal-row input[type=color] { grid-area: pick; width: 56px; height: 44px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); justify-self: end; }
+.pal-state { grid-area: state; color: var(--text-2); }
+.pal-state.is-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pal-clear { grid-area: clear; min-height: 44px; justify-self: end; }
+@media (min-width: 560px) { .pal-row { grid-template-columns: minmax(160px, 1fr) 56px minmax(0, 1.2fr) auto; grid-template-areas: "name pick state clear"; } .pal-row input[type=color] { justify-self: start; } .pal-clear { justify-self: end; } }
+.pal-preview { display: grid; grid-template-columns: 1fr; border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; }
+@media (min-width: 560px) { .pal-preview { grid-template-columns: 1fr 1fr; } }
+.pal-band { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; padding: 16px; }
+.pal-b-light { background: var(--p-light, #fff); color: var(--p-dark, #111); }
+.pal-b-dark { background: var(--p-dark, #111); color: var(--p-light, #fff); }
+.pal-link { color: var(--p-primary, #135fd1); text-decoration: underline; font-weight: 600; }
+.pal-btn, .pal-btn2, .pal-chip { display: inline-block; padding: 8px 14px; border-radius: 999px; font-weight: 650; font-size: 0.875rem; }
+.pal-btn { background: var(--p-accent, #135fd1); color: var(--p-on-accent, #fff); }
+.pal-btn2 { background: var(--p-primary, #135fd1); color: var(--p-on-primary, #fff); }
+.pal-chip { background: var(--p-secondary, #135fd1); color: var(--p-on-secondary, #fff); }
+
 /* segmented control */
 .seg { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 3px; }
 .seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; font-weight: 550; color: var(--text-2); cursor: pointer; }
