@@ -517,7 +517,7 @@ async function accounts(panel, q = '') {
     const delBtn = e.target.closest('[data-deletion-approve]');
     if (delBtn) {
       const u = list.deletion_requests.find((x) => x.id === Number(delBtn.dataset.deletionApprove));
-      if (!(await confirm('Delete this account?', `${u.email} can’t sign in after this, and it can’t be undone. Their record in People${u.person_name ? ` (${u.person_name})` : ''}, giving, attendance and serving history all stay. You can archive or edit the person there by hand.`))) return;
+      if (!(await confirm('Delete this account?', `${u.email} is removed and signed out everywhere. If they sign in again later, they get a new account that is waiting to be linked. This can’t be undone. Their record in People${u.person_name ? ` (${u.person_name})` : ''}, giving, attendance and serving history all stay. You can archive or edit the person there by hand.`))) return;
       try { await post(`/users/${u.id}/deletion-request/approve`); toast('Account deleted. Their record in People is unchanged.'); accounts(panel, q); } catch (err) { fail(err); }
       return;
     }

@@ -240,6 +240,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   // A request, not an instant delete: an admin reviews it (Settings → Sign-in & accounts), because the person's record
   // in People (family, giving statements the church must keep, serving history) is the church's to handle by hand.
   // Open to a waiting account as well (limitUnlinked's own-account list). It only ever marks the caller's own account.
+  // Keys carry the email as well as the id: SQLite hands a deleted account's id to the next new account.
   const deletionLimit = createLimiter();
   const DELETION_ASKS_PER_HOUR = 5;
   const deletionState = (userId) => db.prepare('SELECT deletion_requested_at FROM users WHERE id = ?').get(userId)?.deletion_requested_at ?? null;
@@ -251,19 +252,26 @@ export default function setupRoutes(db, { uploadDir } = {}) {
 
   r.post('/me/deletion-request', requireRole('volunteer'), (req, res) => {
     if (publicDemoOn()) throw new HttpError(403, NOT_IN_DEMO);
-    if (!deletionLimit.hit(`ask:${req.user.id}`, DELETION_ASKS_PER_HOUR, 3600e3)) throw new HttpError(429, 'That’s a lot of tries. Please wait a little and try again.');
+    if (!deletionLimit.hit(`ask:${req.user.id}:${req.user.email}`, DELETION_ASKS_PER_HOUR, 3600e3)) throw new HttpError(429, 'That’s a lot of tries. Please wait a little and try again.');
     // Asking again changes nothing: one request, one notice, one audit line.
     const already = deletionState(req.user.id);
     if (already) return res.json({ requested: true, requested_at: already, already: true });
     db.prepare("UPDATE users SET deletion_requested_at = datetime('now') WHERE id = ? AND deletion_requested_at IS NULL").run(req.user.id);
-    // Safety step: other devices are signed out and stop getting pushes right away; this device stays so the
-    // person can read what happens next. (If they change their mind, notifications are turned on again in the app.)
+    // Safety step: other devices are signed out right away (this one stays signed in so the person can read what
+    // happens next), and push subscriptions are removed for every device, this one included, so notifications are off
+    // everywhere. (If they change their mind, they turn notifications on again in the app.)
     const others = db.prepare('SELECT token FROM sessions WHERE user_id = ? AND token != ?').all(req.user.id, req.sessionHash ?? '');
     db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(req.user.id, req.sessionHash ?? '');
     for (const o of others) closeStreams({ token: o.token });
     db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(req.user.id);
     // Generic words everywhere (inbox and lock screen): the list in Settings says who.
-    const admins = db.prepare("SELECT id FROM users WHERE active = 1 AND role = 'admin' AND id != ?").all(req.user.id).map((a) => a.id);
+    // At most one notice per account a day (asking, withdrawing and asking again is still recorded and audited), and only to
+    // admins who could manage that account: admins covering every campus always, a campus-limited admin only in reach.
+    const target = loadAccount(req.user.id);
+    const admins = deletionLimit.hit(`notice:${req.user.id}:${req.user.email}`, 1, 24 * 3600e3)
+      ? db.prepare("SELECT id, campus_ids FROM users WHERE active = 1 AND role = 'admin' AND id != ?").all(req.user.id)
+        .filter((a) => accountInReach({ id: a.id, campusIds: a.campus_ids ? JSON.parse(a.campus_ids) : null }, target)).map((a) => a.id)
+      : [];
     notify(db, admins, {
       kind: 'account',
       title: 'Someone asked to delete their account',
@@ -280,7 +288,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   // Changing their mind. Nothing was deleted, so this just clears the request.
   r.delete('/me/deletion-request', requireRole('volunteer'), (req, res) => {
     if (publicDemoOn()) throw new HttpError(403, NOT_IN_DEMO);
-    if (!deletionLimit.hit(`ask:${req.user.id}`, DELETION_ASKS_PER_HOUR, 3600e3)) throw new HttpError(429, 'That’s a lot of tries. Please wait a little and try again.');
+    if (!deletionLimit.hit(`ask:${req.user.id}:${req.user.email}`, DELETION_ASKS_PER_HOUR, 3600e3)) throw new HttpError(429, 'That’s a lot of tries. Please wait a little and try again.');
     if (deletionState(req.user.id)) {
       db.prepare('UPDATE users SET deletion_requested_at = NULL WHERE id = ?').run(req.user.id);
       audit(db, req, 'user.deletion_withdraw', req.user.email);
@@ -368,9 +376,12 @@ export default function setupRoutes(db, { uploadDir } = {}) {
 
   // A "Delete my account" request, decided by an admin: delete the account (as above; the person's record in People
   // is left alone, to archive or edit by hand) or cancel the request.
+  // Order matters: an admin outside this account's campus gets 403 whether or not it asked, so a 409 can't reveal it.
   const requestedAccount = (req) => {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
     if (!u) throw notFound('Account');
+    if (publicDemoOn() && isDemoAccount(u.email)) throw new HttpError(403, 'The demo’s own accounts can’t be changed or removed.');
+    checkReach(req, u);
     if (!u.deletion_requested_at) throw new HttpError(409, 'That account hasn’t asked to be deleted, or the request was already dealt with.');
     return u;
   };
@@ -380,8 +391,6 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   });
   r.post('/users/:id/deletion-request/cancel', requireRole('admin'), (req, res) => {
     const u = requestedAccount(req);
-    if (publicDemoOn() && isDemoAccount(u.email)) throw new HttpError(403, 'The demo’s own accounts can’t be changed or removed.');
-    checkReach(req, u);
     db.prepare('UPDATE users SET deletion_requested_at = NULL WHERE id = ?').run(u.id);
     audit(db, req, 'user.deletion_cancel', u.email);
     res.json({ ok: true });

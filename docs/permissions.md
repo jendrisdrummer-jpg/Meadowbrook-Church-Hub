@@ -112,20 +112,21 @@ Every signed-in account, waiting ones included, can ask for its **own** sign-in 
   from the request, so nobody can ask for, see or take back anyone else's. `POST` needs `x-mb`, is limited to 5 tries an hour
   per account (asking again and taking it back share the limit), is idempotent (the first time stays; no second notice or audit
   line) and is refused in the public demo.
-- **At once, on the first ask:** the account's *other* sessions end and its push subscriptions are removed (this device stays
-  signed in so the person can read what happens next). Nothing else changes; the account still works until an admin decides.
+- **At once, on the first ask:** the account's *other* sessions end and its push subscriptions are removed for every device, this one
+  included, so notifications are off everywhere (this device stays signed in so the person can read what happens next). Nothing else changes; the account still works until an admin decides.
 - **Admins decide** (`POST /users/:id/deletion-request/approve` or `/cancel`, both `requireRole('admin')`), under the same campus
   rules as account management: a campus-limited admin sees and decides only accounts in reach (`accountInReach`), never their own
   or another admin's. Nobody can approve their own request (400, "Ask another admin"), and the only admin can't be deleted.
-  Approve is refused (409) for an account that never asked, so it is not a second way to delete someone.
+  Approve is refused (409) for an account that never asked, so it is not a second way to delete someone; the
+  campus check comes first, so an admin outside the account's campus gets 403 either way and learns nothing.
 - **Approve runs the existing account-delete code** (`removeAccount` in `routes/setup.js`, also behind `DELETE /users/:id`): the
   account row (sessions and other sign-in rows cascade), push subscriptions, open streams and check-in access are removed, and
   `user.deletion_approve` is audited with the admin who did it.
 - **It never touches People.** The person's record, family, giving, attendance, serving history and notes stay. Staff archive or
-  edit the person by hand. A later sign-in with the same email would start a new account, as after any account delete.
-- **Who is told:** every other active admin, in the inbox and on the lock screen, in generic words (no name or email on either);
+  edit the person by hand. Signing in again with the same email later makes a new, empty account that waits to be linked (it is not blocked), as after any account delete.
+- **Who is told:** every other active admin who could manage that account (admins covering every campus always; a campus-limited admin only in reach), at most once per account per 24 hours, in the inbox and on the lock screen, in generic words (no name or email on either);
   Settings → Sign-in & accounts lists who asked, and Settings → Checks has an "Account deletion requests" row that turns to
-  "Check" while any are waiting.
+  "Check" while any are waiting (it counts every request, whatever the campus, as Checks does for its other rows, and shows no names).
 
 ### The sign-in policy decides who may sign in, not who they are
 

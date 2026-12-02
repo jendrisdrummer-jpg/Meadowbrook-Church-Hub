@@ -7,7 +7,7 @@ import { get, post, del, html, mount, icon, toast, fail, dialog, fmtUtcDate } fr
 export function deletionNotes(info) {
   const who = info.contact || `the ${info.church_name} office`;
   return html`<ul class="stack small" style="margin:0;padding-left:1.2em" data-delete-notes>
-    <li><b>Your sign-in account will be deleted.</b> You won’t be able to sign in with it any more. Your other devices are signed out and stop getting notifications as soon as you send the request.</li>
+    <li><b>Your sign-in account will be deleted and you’ll be signed out.</b> If you sign in again later, a new, empty account is made. Your other devices are signed out as soon as you send the request, and notifications are turned off on all your devices.</li>
     <li><b>The church office will review your request,</b> usually within a few days. Until then you can still use the app on this device, and you can change your mind.</li>
     <li><b>Your church record is handled by the office.</b> That is your family details, any giving statements the church has to keep, and your serving history. The office may keep what the church needs, and can change or remove the rest if you ask.</li>
     <li><b>Questions?</b> Please contact ${who}.</li></ul>`;
@@ -16,7 +16,7 @@ export function deletionNotes(info) {
 // The part after the request is in: when, what happens next, and a way to take it back.
 export const deletionSent = (info) => html`<div class="stack" data-delete-sent>
   <p style="margin:0"><b>Your request is in.</b> ${info.requested_at ? `You asked on ${fmtUtcDate(info.requested_at)}. ` : ''}The church office will review it, usually within a few days.</p>
-  <p class="muted small" style="margin:0">Until then your account still works on this device. If you change your mind, you can cancel the request here. Notifications on your other devices were turned off, so you’ll want to turn them on again.</p></div>`;
+  <p class="muted small" style="margin:0">Until then your account still works on this device. If you change your mind, you can cancel the request here. Notifications are turned off on all your devices, so you’ll want to turn them on again.</p></div>`;
 
 // The member app's screen. `app.user` or `app.account` (a waiting account) is who is asking.
 export async function deleteAccountPage(el, { app, setTitle, signInHref, onSignOut }) {

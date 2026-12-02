@@ -355,3 +355,99 @@ test('the screens say what happens, use the church’s own words, and are wired 
   assert.match(read('../public/js/member/main.js'), /parts\[0\] === 'delete-account'/);
   assert.match(read('../public/js/app.js'), /openDeleteAccountDialog/);
 });
+
+// ---------------------------------------------------------------- security review follow-ups (L1 to L5)
+import { userForEmail, toUser } from '../server/auth.js';
+import { setSetting } from '../server/db.js';
+
+test('L1: after approval, signing in again with that email makes a new, empty account that waits to be linked', async () => {
+  setSetting(db, 'sign_in_policy', 'anyone');
+  const pid = person('Rhea', 'Returns', 1, 'rhea@mb.org');
+  account('rhea', 'volunteer', { person: pid });
+  assert.equal((await call('rhea', 'POST', '/me/deletion-request')).status, 200);
+  const oldId = ids.rhea;
+  void oldId;
+  assert.equal((await call('admin', 'POST', `/users/${oldId}/deletion-request/approve`)).status, 200);
+  const again = userForEmail(db, 'rhea@mb.org', { first_name: 'Rhea' });
+  assert.ok(again && again.email === 'rhea@mb.org', 'sign-in is not blocked');
+  assert.equal(one('SELECT COUNT(*) n FROM users WHERE email = ?', 'rhea@mb.org').n, 1);
+  assert.equal(again.deletion_requested_at, null);
+  assert.equal(again.person_id, null, 'not linked to the old record');
+  const row = db.prepare('SELECT u.*, p.status person_status, p.signed_up_at person_signed_up_at FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE u.id = ?').get(again.id);
+  assert.equal(toUser(row).limited, true, 'waiting to be linked');
+});
+
+test('L1, L2: the screens no longer say sign-in is blocked, and say notifications are off on all devices', () => {
+  const read = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
+  const ui = read('../public/js/delete-account.js');
+  const settings = read('../public/js/pages/settings.js');
+  assert.ok(!/won[’']t be able to sign in/i.test(ui) && !/can[’']t sign in after this/i.test(settings));
+  assert.ok(ui.includes('a new, empty account is made'));
+  assert.ok(settings.includes('they get a new account that is waiting to be linked'));
+  assert.ok(ui.includes('notifications are turned off on all your devices') && ui.includes('Notifications are turned off on all your devices'));
+  assert.ok(!ui.includes('on your other devices were turned off'));
+});
+
+test('L3: asking, withdrawing and asking again is recorded each time but tells the admins once', async () => {
+  account('repeat', 'volunteer', { person: person('Rex', 'Repeat') });
+  const notes = () => count("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND title = 'Someone asked to delete their account'", ids.admin);
+  const b = notes();
+  assert.equal((await call('repeat', 'POST', '/me/deletion-request')).status, 200);
+  assert.equal((await call('repeat', 'DELETE', '/me/deletion-request')).status, 200);
+  assert.equal((await call('repeat', 'POST', '/me/deletion-request')).status, 200);
+  assert.equal(notes(), b + 1);
+  assert.equal(audits('user.deletion_request').filter((a) => a.detail === 'repeat@mb.org').length, 2, 'every request is still audited');
+});
+
+test('L4: a campus-limited admin gets 403, never 409, for an account outside their campuses that never asked', async () => {
+  account('quiet', 'volunteer', { person: person('Quin', 'Quiet', 2) });
+  for (const act of ['approve', 'cancel']) {
+    assert.equal((await call('north', 'POST', `/users/${ids.quiet}/deletion-request/${act}`)).status, 403, act);
+    assert.equal((await call('admin', 'POST', `/users/${ids.quiet}/deletion-request/${act}`)).status, 409, `${act}: an unrestricted admin may learn it`);
+  }
+  assert.equal((await call('north', 'POST', '/users/999999/deletion-request/approve')).status, 404);
+});
+
+test('L5: a request is told only to admins who could manage that account', async () => {
+  account('southask', 'volunteer', { person: person('Sue', 'Southask', 2) });
+  const notes = (who) => count("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND title = 'Someone asked to delete their account'", ids[who]);
+  const b = { north: notes('north'), admin: notes('admin') };
+  assert.equal((await call('southask', 'POST', '/me/deletion-request')).status, 200);
+  assert.equal(notes('north'), b.north, 'the north admin hears nothing about a south account');
+  assert.equal(notes('admin'), b.admin + 1, 'an admin for every campus does');
+  account('northask', 'volunteer', { person: person('Nate', 'Northask', 1) });
+  const n2 = notes('north');
+  assert.equal((await call('northask', 'POST', '/me/deletion-request')).status, 200);
+  assert.equal(notes('north'), n2 + 1, 'but is told about their own campus');
+});
+
+test('a campus-limited admin cannot cancel their own request through the admin route', async () => {
+  account('north2', 'admin', { campuses: '[1]' });
+  assert.equal((await call('north2', 'POST', '/me/deletion-request')).status, 200);
+  assert.equal((await call('north2', 'POST', `/users/${ids.north2}/deletion-request/cancel`)).status, 403);
+  assert.equal(one('SELECT deletion_requested_at d FROM users WHERE id = ?', ids.north2).d !== null, true);
+  assert.equal((await call('north2', 'DELETE', '/me/deletion-request')).status, 200, 'their own route still works');
+});
+
+test('a waiting account still gets 403 on other deletion paths and its other routes', async () => {
+  account('waiter2', 'volunteer');
+  for (const url of ['/me/deletion-request/anything', '/ME/deletion-request', '/my/schedule']) {
+    const r = await call('waiter2', 'GET', url);
+    assert.equal(r.status, 403, url);
+  }
+  assert.equal((await call('waiter2', 'POST', '/me/deletion-request/anything')).status, 403);
+});
+
+test('asking closes the other devices’ live streams', async () => {
+  const { streams } = await import('../server/live.js');
+  account('streamy', 'volunteer', { person: person('Stu', 'Streamy') });
+  const hashes = db.prepare('SELECT token FROM sessions WHERE user_id = ?').all(ids.streamy).map((r) => r.token);
+  startSession(db, { secure: false }, { setHeader: () => {} }, ids.streamy);
+  const other = db.prepare('SELECT token FROM sessions WHERE user_id = ?').all(ids.streamy).map((r) => r.token).find((t) => !hashes.includes(t));
+  let ended = 0;
+  const fake = { userId: ids.streamy, token: other, res: { end() { ended++; } }, stop() {} };
+  streams.add(fake);
+  assert.equal((await call('streamy', 'POST', '/me/deletion-request')).status, 200);
+  assert.equal(ended, 1, 'the other device’s stream was ended');
+  assert.ok(!streams.has(fake));
+});
