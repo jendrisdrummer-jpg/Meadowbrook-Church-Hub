@@ -50,12 +50,15 @@ import siteSettingsRoutes from './routes/site-settings.js';
 import { settingsPhotoUse } from './site/settings.js';
 import previewRoutes from './site/preview.js';
 import classRoutes from './routes/classes.js';
+import calendarRoutes from './routes/calendar.js';
+import { refreshSource, sourceConfigured, REFRESH_EVERY_MS } from './calendar-source.js';
 import { sendReminders } from './notify.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 // now: the clock (tests pass a fixed one); classes work out "today" from it.
-export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS || path.join(root, 'data', 'uploads'), now = () => new Date() } = {}) {
+// calendar: test settings for the Google calendar copy's fetch (time and size limits, a stand-in for fetch, the environment).
+export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS || path.join(root, 'data', 'uploads'), now = () => new Date(), calendar = {} } = {}) {
   const app = express();
   app.disable('x-powered-by');
   // Behind a cloud load balancer / tunnel, trust its X-Forwarded-Proto so cookies are marked Secure.
@@ -130,7 +133,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(eventRoutes(db));
   api.use(searchRoutes(db));
   api.use(backupRoutes(db, { uploadDir }));
-  api.use(checkRoutes(db, { codeCapHitAt: auth.codeCapHitAt }));
+  api.use(checkRoutes(db, { codeCapHitAt: auth.codeCapHitAt, now }));
   api.use(mediaRoutes(db, { now }));
   api.use(announcementRoutes(db));
   api.use(chatRoutes(db, { uploadDir }));
@@ -147,6 +150,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(siteImageRoutes(db, { uploadDir, settingsUse: () => settingsPhotoUse(db) }));
   api.use(siteSettingsRoutes(db));
   api.use(classRoutes(db, { now }));
+  api.use(calendarRoutes(db, { now, fetching: calendar }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
   // A page's draft as a real web page, for the website team (the Hub's own host only).
@@ -313,6 +317,11 @@ function startLive(port) {
     // Video calls: meeting reminders, closing empty rooms, the monthly minutes limit.
     setInterval(() => syncCalls(db).catch((e) => console.error('Call sync failed:', e.message)), 60e3).unref();
     setInterval(() => sendDueAnnouncements(db), 60e3).unref();
+    // The read-only copy of the Google calendar (Calendar page): every 15 minutes, once the address is set in Render.
+    // It never throws and never writes to Google; a failed try keeps the last good copy.
+    const calendarCopy = () => { if (sourceConfigured()) refreshSource(db); };
+    setTimeout(calendarCopy, 45e3).unref();
+    setInterval(calendarCopy, REFRESH_EVERY_MS).unref();
     // Expired sessions and old sign-in codes, once a day (and shortly after start-up).
     const tidy = () => { try { purgeStale(db, new Date(), { uploadDir }); } catch (e) { console.error('Clean-up failed:', e.message); } };
     setTimeout(tidy, 5 * 60e3).unref();

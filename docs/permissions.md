@@ -188,12 +188,22 @@ whoever assigned a person any extra view: only staff enrol, and staff already se
 The right quiz answers (`correct`) go to staff and to Course managers switch holders (they build and edit the quizzes), never to a per-course manager or the enrolled person. Make-up videos and tests are not sent to a person until their make-up is open. Playback is
 YouTube, so a class video is only as private as an Unlisted link (anyone with the address can watch); don't put anything confidential in one.
 
+## Calendar: the Google copy (Phase 0)
+
+`server/calendar-access.js` is the one place that decides. **See it:** staff and up by default; an admin can change it to admins only or
+leaders and up (`calendar_sources.visible_to`, `PATCH /calendar/google/settings`, admins covering every campus). Volunteers (whatever
+switches they hold), waiting accounts, guests and the member app never see it, and it is not in search. **Campus limits do not apply**: Google
+events carry no campus, so a campus-limited staff member sees all of them (the page says so). **Refresh now:** any admin. **Confirm an empty
+answer, change who sees it or its name:** admins who cover every campus. The Calendar editor switch and the rest of the see-order come with
+the calendar PRs that follow. Every route checks `calendarAccess` after `requireRole`; the menu follows `canCalendar` in `GET /me`.
+
 ## Settings → Checks
 
 Admins only (`GET /admin/production-checks`). Shows whether this server is set up safely for real use; never
 shows a secret, only yes/no and non-secret values such as `MB_TRUST_PROXY`. It also shows the signed-in admin's own
 address as the server sees it (so they can compare it with a “what is my IP” site); that is returned only to that admin and isn't stored.
 **Empty families** (`GET /households/empty`, `POST /households/empty/remove`, admins only, campus-limited admins only for households at their own campuses, not church-wide ones): lists and removes households with no people at all (archived people count), no pickup people, no notes and no other table pointing at them. Removal is explicit (confirm naming the count), skips any family that gained a member since the list, runs in one transaction and is audited as `household.remove_empty` (ids and count).
+It also has a **Google calendar copy** row: not added yet (info), or set with the last good fetch time and the last error code (warn when the last try failed, an empty answer is held, the copy is over two hours old, or the test override is set on a live server). Never the address.
 It warns for an hour after the sign-in code limit for new accounts (`max_code_emails_per_hour`) was reached.
 
 **Sign-in policy in production:** use `invited` (or `directory`). Under `anyone`, sending a code to a new

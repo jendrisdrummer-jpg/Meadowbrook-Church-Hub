@@ -194,7 +194,7 @@ const stored = () => (fs.existsSync(siteDir()) ? fs.readdirSync(siteDir()).sort(
 const reset = () => { db.exec("DELETE FROM site_assets; DELETE FROM site_pages; DELETE FROM audit_log WHERE action LIKE 'site.%'"); fs.rmSync(siteDir(), { recursive: true, force: true }); };
 
 test('migration 52 adds what a photo needs to site_assets and nothing existing is changed', () => {
-  assert.equal(SCHEMA_VERSION, 52);
+  assert.ok(SCHEMA_VERSION >= 52, 'photos are the 52nd migration; later ones may follow');
   const cols = db.prepare('PRAGMA table_info(site_assets)').all().map((c) => c.name);
   for (const c of ['id', 'name', 'width', 'height', 'bytes', 'alt', 'uploaded_by', 'created_at', 'ext', 'small_ext', 'small_bytes', 'title', 'decorative', 'focal_x', 'focal_y', 'crop', 'rev']) assert.ok(cols.includes(c), c);
 });

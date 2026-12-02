@@ -68,6 +68,10 @@ Run the affected ones for every change, and all of them before a significant rel
 Campus eligibility tests (`campus eligibility:` in `test/api.test.js`) build two campuses, a church-wide
 team and volunteers with a home campus, a list and no campus at all. Dates come from `nextSunday()`.
 
+## Calendar (Phase 0)
+
+`test/calendar-ics.test.js` (time zones, the golden Google export in `test/fixtures/calendar/`, hostile and oversized input, repeat rules, all with fixed dates) and `test/calendar-google.test.js` (a stand-in Google server: fetch, 304, timeout, too big, wrong host, cross-host redirect, failures keep the copy, empty answer held, test override ignored on a live server, permission matrix, GET only, and a search of every response, log line and table for the secret address). The clock is `createApp({ now })`. `npm run test:ui` adds the Calendar page (month, list, Settings, light and dark, phone and desktop) against a local fake iCal server.
+
 ## Mobile and browser checks
 
 - `npm run test:ui` must pass (it fails on any sideways scroll at 390px, measured against the real 390px width, because on a phone `innerWidth` grows to fit wide content and would hide it).

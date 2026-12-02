@@ -9,10 +9,11 @@ import { mailConfigured } from '../mail.js';
 import { backupStatus } from '../backup.js';
 import { isOffline } from '../offline.js';
 import { devLoginAllowed, devLoginRequested } from '../devlogin.js';
+import { sourceConfigured, sourceRow, errorWords, testBaseRequested, testBaseAllowed } from '../calendar-source.js';
 
 // `ip` is the requesting admin's own address as this server sees it; it is shown to them and not stored.
 // `codeCapHitAt` is when the sign-in code limit for new accounts last refused someone (ms; 0 = never).
-export function productionChecks(db, env = process.env, { ip, codeCapHitAt = 0 } = {}) {
+export function productionChecks(db, env = process.env, { ip, codeCapHitAt = 0, now = () => new Date() } = {}) {
   const hosted = Boolean(env.RENDER);
   const out = [];
   const add = (id, label, status, detail) => out.push({ id, label, status, detail }); // status: ok | warn | bad | info
@@ -82,11 +83,24 @@ export function productionChecks(db, env = process.env, { ip, codeCapHitAt = 0 }
     waiting ? `${waiting} ${waiting === 1 ? 'account is' : 'accounts are'} waiting and can only see public things. Accounts with no person: an admin links them in Settings → Sign-in & accounts. Sign-ups: look in Connect → App sign-ups and set the person’s status to Regular attender or Member.`
       : 'No one is waiting.');
 
+  // The Google calendar copy (Calendar page). Only facts: set or not, last good fetch, last error code. Never the address.
+  // Optional, so "not added yet" is information, and a failed fetch is a warning (the last good copy stays on the page).
+  const cal = sourceRow(db);
+  const calSet = sourceConfigured(env);
+  const staleH = cal.last_ok_at ? (now().getTime() - Date.parse(cal.last_ok_at)) / 3600e3 : null;
+  const calIgnored = hosted && testBaseRequested(env) && !testBaseAllowed(env);
+  add('calendar_source', 'Google calendar copy', !calSet ? 'info' : cal.held_at || cal.error_code || calIgnored || staleH === null || staleH > 2 ? 'warn' : 'ok',
+    !calSet ? 'Not added yet. It is optional: add MB_CALENDAR_SOURCE_URL in Render (see docs/api.md) to show the Google calendar on the Calendar page.'
+      : [`Address set (MB_CALENDAR_SOURCE_URL).`,
+        cal.last_ok_at ? `Last good fetch: ${cal.last_ok_at.replace('T', ' ').slice(0, 19)} UTC.` : 'No good fetch yet.',
+        cal.error_code ? `Last error: ${cal.error_code} (${errorWords(cal.error_code)}); the last good copy is still shown.` : (staleH !== null && staleH > 2 ? 'The copy is over 2 hours old with no error: the Hub may have been restarted recently.' : ''),
+        calIgnored ? 'MB_CALENDAR_TEST_BASE is set but ignored, because this server looks live. Remove it from the environment settings.' : ''].filter(Boolean).join(' '));
+
   return { hosted, checks: out, ready: !out.some((c) => c.status === 'bad') };
 }
 
-export default function checkRoutes(db, { codeCapHitAt = () => 0 } = {}) {
+export default function checkRoutes(db, { codeCapHitAt = () => 0, now = () => new Date() } = {}) {
   const r = Router();
-  r.get('/admin/production-checks', requireRole('admin'), (req, res) => res.json(productionChecks(db, process.env, { ip: req.ip, codeCapHitAt: codeCapHitAt() })));
+  r.get('/admin/production-checks', requireRole('admin'), (req, res) => res.json(productionChecks(db, process.env, { ip: req.ip, codeCapHitAt: codeCapHitAt(), now })));
   return r;
 }

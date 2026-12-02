@@ -470,6 +470,37 @@ dialog::backdrop { background: rgba(30, 22, 10, .5); }
   .cal-svc .t ~ * { display: none; }
 }
 
+/* Calendar page: the read-only Google copy. Day cells are buttons (pick a day to read it); events are quiet chips, then dots on a phone. */
+.cal-day.pick { appearance: none; background: transparent; text-align: left; color: var(--text); font: inherit; border-top: 0; border-left: 0; cursor: pointer; }
+.cal-day.pick:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.cal-day.pick.out { background: var(--panel-2); }
+.cal-day.pick.sel { box-shadow: inset 0 0 0 2px var(--accent-text); }
+.cal-ev { display: block; font-size: 0.75rem; padding: 2px 6px; border-radius: 6px; background: var(--accent-soft); border-left: 3px solid var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-ev.busy { background: var(--panel-2); border-left-color: var(--line-input); color: var(--muted); }
+.cal-ev .t { font-weight: 700; }
+.cal-more { font-size: 0.6875rem; color: var(--muted); padding: 0 4px; }
+.cal-dots { display: none; gap: 3px; flex-wrap: wrap; padding: 0 3px; }
+.cal-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-text); }
+.gev { border-top: 1px solid var(--line); padding: 8px 0; }
+.gev:first-of-type { border-top: 0; }
+.gev-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+details.gev > summary { cursor: pointer; }
+.gev-when { color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 8.5rem; }
+.gev-title { font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
+.gev.busy .gev-title { color: var(--muted); font-weight: 550; }
+.gev-rep { color: var(--muted); }
+.gev-body { padding: 6px 0 2px; display: grid; gap: 6px; }
+.gev-body p { margin: 0; }
+.gev-desc { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+.gday-h { margin: 14px 0 0; font-size: 0.9375rem; font-weight: 650; }
+.gday-h.today { color: var(--accent-text); }
+@media (max-width: 820px) {
+  .cal-ev, .cal-more { display: none; }
+  .cal-dots { display: flex; }
+  .cal-day.pick { min-height: 56px; }
+  .gev-when { min-width: 0; flex-basis: 100%; }
+}
+
 /* positions-needed picker */
 .needs { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 .needs-team { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }

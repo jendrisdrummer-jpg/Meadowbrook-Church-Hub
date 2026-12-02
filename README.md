@@ -347,6 +347,21 @@ To send those emails from the church's Google Workspace (free, about 2,000 a day
 If your Workspace admin has turned off app passwords, allow them for that account in the Google
 Admin console (Security → Authentication → 2-Step Verification).
 
+### Google calendar copy (Calendar page)
+
+The **Calendar** page shows a read-only copy of the church's Google calendar, refreshed every 15 minutes. The Hub only reads it; it never
+changes anything in Google. It needs Google's **secret address in iCal format** for that calendar, set in Render as `MB_CALENDAR_SOURCE_URL`.
+
+1. In Google Calendar, open the calendar's **Settings**, find **Integrate calendar**, and copy **Secret address in iCal format** (a long
+   link starting `https://calendar.google.com/`).
+2. In Render, open the Hub's service → **Environment** → **Add Environment Variable**: `MB_CALENDAR_SOURCE_URL` = that link. Save; Render redeploys.
+3. In the Hub, open **Calendar**, and press **Refresh now** (or wait up to 15 minutes). **Settings → Checks** has a "Google calendar copy" row
+   that says whether it is set up and when it last worked. It never shows the link.
+
+**The link is like a password**: anyone who has it can read the whole calendar, with no sign-in. Paste it only into Render, never into chat,
+email or a document. If it is ever exposed, use **Reset** next to the secret address in Google (the old link stops working), then paste the new
+one into Render. By default staff and admins see the calendar in the Hub; an admin can change that on the Calendar page (Settings).
+
 ### Video calls (Daily)
 
 Calls in chats run on [Daily](https://www.daily.co). The free plan includes 10,000 participant-minutes

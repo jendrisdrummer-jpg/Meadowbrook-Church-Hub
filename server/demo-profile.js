@@ -33,6 +33,7 @@ export const REAL_ONLY = [
   ['MB_SMTP_USER', 'email'], ['MB_SMTP_PASS', 'email'],
   ['YOUTUBE_API_KEY', 'YouTube'], ['MUX_TOKEN_ID', 'Mux'], ['MUX_TOKEN_SECRET', 'Mux'],
   ['MB_DAILY_API_KEY', 'video calls'],
+  ['MB_CALENDAR_SOURCE_URL', 'the church\'s secret Google calendar address'],
   ['MB_ADMIN_EMAILS', 'real admin accounts'],
   ['MB_DEV_LOGIN', 'test sign-in'],
   // Settings that point at the live church's addresses, folders or sender name.
