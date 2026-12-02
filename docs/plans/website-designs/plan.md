@@ -490,9 +490,14 @@ Total roughly 150-200 hours, against about 16-22 for the R9 it replaces plus 24-
    (contrast-checked like the rest). Custom lands with the Theme tab v2 (WD4); WD1 stores the church palette only.
 3. Fold R8's seven into **Classic**: **yes**. So the gallery has **nine designs**: Classic (with seven styles) plus
    Harbor, Paper, Marquee, Mosaic, Quiet, Split, Cinema and Atlas.
-4. One layout per section kind per theme plus "plain layout": explained to the owner (a layout is how one kind of
-   section is arranged, for example service times as a card over a photo in Harbor or a table in Atlas); recommended
-   yes, treated as yes unless the owner says otherwise.
+4. **Mixing layouts: the owner wants freedom.** A church may pick, for any section, a layout from **any** theme (for
+   example Atlas's times table inside a Harbor site), not only its theme's own layout or "plain". Guardrails: the
+   borrowed layout is drawn with the **active theme's palette, fonts and spacing tokens**, so the site stays coherent;
+   the theme's own layout stays the default and the picker shows it first; "Reset to theme layout" is one click.
+   Engineering consequence: layout CSS must be written against shared tokens (not theme-specific values) and loaded
+   per layout in use, not only per theme; WD3 (kinds and slots) must store a per-section `layout` reference of the form
+   `<theme>/<kind>` and the Style popover becomes a layout picker. Chief-architect to fold this into sections 3, 6 and
+   12 before WD3 starts.
 5. `site.js` and order: **yes**. Work may continue overnight.
 6. Hub and app use primary only: **yes**, and Settings must say plainly that **the primary colour also changes how
    the Hub and the member app look**.
