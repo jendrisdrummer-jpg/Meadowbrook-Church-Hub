@@ -1408,7 +1408,7 @@ async function main() {
           // Try it: a bigger look, nothing changes until "Use this theme"; Back leaves it as it was.
           const before = await state();
           await page.click('[data-try=hearth]');
-          await page.waitForSelector('dialog[open] .site-shot-frame');
+          await page.waitForSelector('dialog[open] .site-shot.mobile .site-shot-frame');
           if (!(await page.locator('dialog[open] button', { hasText: 'Use this theme' }).count())) problems.push('Try it has no “Use this theme” button');
           await page.waitForTimeout(1200);
           await page.screenshot({ path: path.join(out, `r8-theme-try-${size}.png`) });
