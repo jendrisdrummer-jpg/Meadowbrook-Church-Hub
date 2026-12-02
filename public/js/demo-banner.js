@@ -41,7 +41,8 @@
     text.textContent = 'All names and data are made up. Changes reset every night. ';
     var here = document.createElement('span');
     here.className = 'demo-here';
-    here.textContent = 'You’re exploring ' + (inMemberApp ? 'the member app as ' + (now ? now.label : 'a visitor') : 'as ' + who) + '.';
+    here.textContent = !now && !inMemberApp ? 'You’re not signed in.'
+      : 'You’re exploring ' + (inMemberApp ? 'the member app as ' + (now ? now.label : 'a visitor') : 'as ' + who) + '.';
     text.append(here);
 
     var btn = document.createElement('button');
@@ -68,7 +69,8 @@
     // Moving between the Hub and the app keeps the current role (no new sign-in).
     var choices = list.map(function (a) { return { key: a.key, text: label(a), to: inMemberApp ? '/app/' : '/', on: a.key === current }; });
     if (inMemberApp) choices.push({ key: '', text: 'Visitor (not signed in)', to: '/app/', on: !now });
-    if (now) choices.push({ go: true, text: inMemberApp ? 'Open the Hub as ' + (now ? now.label : 'this role') : 'Open the member app as ' + (now ? now.label : 'this role'), to: inMemberApp ? '/' : '/app/' });
+    // A waiting account is sent to the member app wherever it goes, so "Open the Hub as" would only bounce back.
+    if (now && !(inMemberApp && now.key === 'waiting')) choices.push({ go: true, text: inMemberApp ? 'Open the Hub as ' + (now ? now.label : 'this role') : 'Open the member app as ' + (now ? now.label : 'this role'), to: inMemberApp ? '/' : '/app/' });
     var buttons = choices.map(function (c) {
       var b = document.createElement('button');
       b.type = 'button';

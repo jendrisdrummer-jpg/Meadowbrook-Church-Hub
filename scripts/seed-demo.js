@@ -27,7 +27,7 @@ export const PUBLIC_PROFILE = {
   campuses: [{ name: 'Grace Community North', short: 'North', address: '123 Example Street' }, { name: 'Grace Community South', short: 'South', address: '456 Example Avenue' }],
   place: { city: 'Exampleville', state: 'EX', zip: '00000' },
   emails: {
-    pastor: DEMO_ACCOUNTS.pastor.email, staff: DEMO_ACCOUNTS.staff.email, leader: DEMO_ACCOUNTS.leader.email, volunteer: DEMO_ACCOUNTS.volunteer.email,
+    pastor: DEMO_ACCOUNTS.pastor.email, staff: DEMO_ACCOUNTS.staff.email, leader: DEMO_ACCOUNTS.leader.email, volunteer: DEMO_ACCOUNTS.volunteer.email, waiting: DEMO_ACCOUNTS.waiting.email,
     south: `south@${DEMO_DOMAIN}`, grouplead: `grouplead@${DEMO_DOMAIN}`, coursemgr: `coursemgr@${DEMO_DOMAIN}`,
   },
   series: LOCAL_PROFILE.series,
@@ -109,6 +109,12 @@ export function seedDemo(db, P = LOCAL_PROFILE) {
     // The public demo also has a staff account for both campuses (the Bible studies coordinator) and a team leader.
     if (P.emails.staff) account(P.emails.staff, northAdults0[5], { role: 'staff', studies: 1 });
     if (P.emails.leader) account(P.emails.leader, northAdults0[7], { role: 'leader' });
+    // The public demo's "Waiting account": a made-up person who signed up in the app and is still a guest, so the
+    // account counts as waiting (WAITING_SQL) and staff see them under new sign-ups. No random numbers used here.
+    if (P.emails.waiting) {
+      const pid = ins('people', { first_name: 'Taylor', last_name: 'Waiting', email: P.emails.waiting, campus_id: north, status: 'guest', signed_up_at: new Date().toISOString().replace('T', ' ').slice(0, 19) });
+      ins('users', { email: P.emails.waiting, person_id: pid, role: 'volunteer' });
+    }
 
     // Teams and positions: worship and kids per campus, production church-wide.
     const adults = people.filter((p) => p.adult);

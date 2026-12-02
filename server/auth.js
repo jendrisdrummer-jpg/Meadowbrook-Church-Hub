@@ -561,7 +561,7 @@ export function authRoutes(app, db) {
     });
   }
 
-  // Public demo only: one click signs into one of four fixed, made-up accounts, with no password.
+  // Public demo only: one click signs into one of the fixed, made-up accounts, with no password.
   // The route does not exist unless MB_PUBLIC_DEMO=1 (the live Hub answers 404). The body names a
   // key, never an email, so nothing else can be signed into; a rate limit stops hammering.
   if (demo) {
@@ -575,6 +575,17 @@ export function authRoutes(app, db) {
       // A visitor playing admin may have changed these accounts; put role, switches and campuses back as seeded before signing in.
       db.prepare(`UPDATE users SET role = ?, active = 1, campus_ids = NULL, role_auto = 0, finance = 0, announce = 0, attendance = 0, app_editor = 0,
         studies = ?, courses = 0, life_groups = 0, site_editor = 0 WHERE id = ?`).run(account.role, account.studies ? 1 : 0, user.id);
+      // The waiting account is put back to waiting: linked to its made-up self sign-up, still a guest, so a staff "confirm"
+      // (status Regular or Member) or a link to someone else lasts only until the next click. If that person was removed it
+      // is left unlinked, which is waiting too.
+      if (account.waiting) {
+        const p = db.prepare('SELECT id FROM people WHERE email = ? ORDER BY id LIMIT 1').get(account.email);
+        if (p) {
+          db.prepare("UPDATE people SET status = 'guest', archived = 0, welcomed_at = NULL, signed_up_at = COALESCE(signed_up_at, datetime('now')) WHERE id = ?").run(p.id);
+          db.prepare('UPDATE users SET person_id = NULL WHERE person_id = ? AND id != ?').run(p.id, user.id);
+        }
+        db.prepare('UPDATE users SET person_id = ? WHERE id = ?').run(p?.id ?? null, user.id);
+      }
       startSession(db, req, res, user.id);
       res.json({ ok: true });
     });

@@ -12,13 +12,16 @@ export const NOT_IN_DEMO = 'Not available in the demo.';
 export const DEMO_DOMAIN = 'gracecommunity.example'; // .example never receives mail
 export const DEMO_CHURCH = 'Grace Community Church';
 
-// The four one-click accounts: the only accounts /auth/demo can ever sign into.
+// The five one-click accounts: the only accounts /auth/demo can ever sign into.
 // key: what the button sends; email: the pre-made account; role: what it is kept at.
 export const DEMO_ACCOUNTS = {
   pastor: { email: `pastor@${DEMO_DOMAIN}`, role: 'admin', label: 'Admin', note: '' },
   staff: { email: `staff@${DEMO_DOMAIN}`, role: 'staff', label: 'Staff', note: '', studies: 1 }, // the Bible studies coordinator switch
   leader: { email: `leader@${DEMO_DOMAIN}`, role: 'leader', label: 'Team leader', note: '' },
   volunteer: { email: `volunteer@${DEMO_DOMAIN}`, role: 'volunteer', label: 'Volunteer', note: '' },
+  // Someone who signed up but staff haven't confirmed yet (the "waiting" rule, limitUnlinked in auth.js). Seeded as a
+  // volunteer with no switches, linked to a self-signed-up guest; sign-in puts that back (see /auth/demo).
+  waiting: { email: `waiting@${DEMO_DOMAIN}`, role: 'volunteer', label: 'Waiting account', note: '', waiting: true },
 };
 
 export const isDemoAccount = (email) => Object.values(DEMO_ACCOUNTS).some((a) => a.email === String(email).trim().toLowerCase());
