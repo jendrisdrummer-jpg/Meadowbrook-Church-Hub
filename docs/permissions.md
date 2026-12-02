@@ -519,3 +519,7 @@ Until then, review the authorised list in Settings → Sign-in & accounts (accou
 
 Tracked in [tech-debt.md](tech-debt.md): a page an account can't open shows "Something went
 wrong" instead of "You don't have access" (the server correctly refuses with 403).
+
+## Member app Home cards (redesign A)
+
+Which Home card an account gets is decided by `canSeeCard` in `public/js/app-widgets.js` (the server uses the same function to validate `PUT /me/app-layout`). Visitors and waiting accounts: the visitors' cards. Signed in: Your week, My tasks and the rest. Leaders (leader, staff, admin): Needs your attention and This week's services, which read `GET /dashboard` (its own role and campus rules decide the numbers). Quick actions: leaders, plus any account with the Attendance switch (the Take attendance link only; Schedule and People are leaders'). The cards never grant anything: each link opens a hub page that applies its own guard. `/app/config` now tells the app the account's own switches. A person's layout (`users.app_layout`) can only hide or reorder cards they may already see; announcements and the Please reply card can't be hidden.
