@@ -146,14 +146,16 @@ function guessIcon(x) {
 
 // What a new church's app starts with (the App Builder's "Reset to starting layout" too).
 export const DEFAULT_APP = {
+  // Signed in: Home, Serve, Give (in the middle), Chat, More. Watch and Events are one tap from Home's Quick links and in More;
+  // Chat is a tab, so Home's header doesn't repeat it. Visitors get Home, Events, Give, More (see tabs() in member/main.js).
   tabs: [
     { id: 'home', type: 'home', label: 'Home', icon: 'home', on: true },
     { id: 'serve', type: 'serve', label: 'Serve', icon: 'calendar', on: true },
-    { id: 'events', type: 'events', label: 'Events', icon: 'calendar', on: false },
-    { id: 'watch', type: 'watch', label: 'Watch', icon: 'play', on: true },
     { id: 'give', type: 'give', label: 'Give', icon: 'heart', on: true },
+    { id: 'chat', type: 'chat', label: 'Chat', icon: 'chat', on: true },
+    { id: 'events', type: 'events', label: 'Events', icon: 'calendar', on: false },
+    { id: 'watch', type: 'watch', label: 'Watch', icon: 'play', on: false },
     { id: 'connect', type: 'connect', label: 'Connect', icon: 'hand', on: false },
-    { id: 'chat', type: 'chat', label: 'Chat', icon: 'chat', on: false },
     { id: 'tasks', type: 'tasks', label: 'Tasks', icon: 'check', on: false },
     { id: 'more', type: 'more', label: 'More', icon: 'menu', on: true },
   ],
@@ -179,3 +181,21 @@ export const DEFAULT_APP = {
     interests: ['Learning more about the church', 'Baptism', 'Joining a small group', 'Serving on a team', 'Talking with a pastor'],
   },
 };
+
+// How many things differ between what's published and what's being edited: cards and tabs added, removed or changed, a
+// changed order, and each of the links and the connect card.
+const stable = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : 1))) : x));
+export function countChanges(a, b) {
+  let n = 0;
+  for (const list of ['tabs', 'home']) {
+    const ia = new Map(a[list].map((x) => [x.id, x]));
+    const ib = new Map(b[list].map((x) => [x.id, x]));
+    for (const [id, x] of ib) if (!ia.has(id) || stable(ia.get(id)) !== stable(x)) n++;
+    for (const id of ia.keys()) if (!ib.has(id)) n++;
+    const common = (m, o) => [...m.keys()].filter((id) => o.has(id));
+    if (stable(common(ia, ib)) !== stable(common(ib, ia))) n++;
+  }
+  for (const k of ['watch_url', 'give_url', 'connect']) if (stable(a[k]) !== stable(b[k])) n++;
+  return n;
+}
+

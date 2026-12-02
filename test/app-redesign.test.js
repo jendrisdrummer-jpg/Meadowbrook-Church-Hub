@@ -239,12 +239,12 @@ test('old layouts: the “I’m new here” button is for visitors now, other bu
   assert.equal(r.data.home.length, old.length);
 });
 
-test('the default Home: leaders’ cards, visitors’ welcome, members’ week, and a Give quick link’s tab is on the bar', () => {
+test('the default Home: leaders’ cards, visitors’ welcome, members’ week, and the signed-in tabs', () => {
   const types = DEFAULT_APP.home.map((w) => w.type);
   for (const t of ['attention', 'quickactions', 'weekservices', 'welcome', 'thisweek', 'quicklinks', 'events']) assert.ok(types.includes(t), t);
   assert.ok(!DEFAULT_APP.home.some((w) => w.type === 'serving'), 'the serving tile is retired for new churches');
   const on = DEFAULT_APP.tabs.filter((t) => t.on).map((t) => t.type);
-  assert.deepEqual(on, ['home', 'serve', 'watch', 'give', 'more'], 'signed-in tabs; Chat lives in the header');
+  assert.deepEqual(on, ['home', 'serve', 'give', 'chat', 'more'], 'signed-in tabs: Give in the middle, Chat a tab, no Watch tab');
   // What each kind of person gets from the default Home.
   const see = (who) => DEFAULT_APP.home.filter((w) => canSeeCard(w, who)).map((w) => w.id);
   assert.deepEqual(see(whoIs(null)), ['welcome', 'quicklinks', 'sermon', 'events', 'times']);
