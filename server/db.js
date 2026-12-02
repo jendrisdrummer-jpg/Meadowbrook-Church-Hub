@@ -1374,6 +1374,7 @@ const MIGRATIONS = [
         UNION ALL SELECT value, key FROM json_each(settings.value, '$.home')
       ))))
     WHERE key = 'app_config' AND CASE WHEN json_valid(value) THEN json_type(value, '$.home') = 'array' ELSE 0 END;
+  `,
   // 55: the read-only copy of the church's Google calendar (calendar plan, Phase 0). calendar_sources holds ONE row (id 1) of
   // plain facts: its shown name, who sees it (admins, staff or leaders; staff by default), when it was last fetched and last fetched
   // well, a short error code (http_404, timeout, too_big, parse_failed ...), how many events the copy holds, the calendar's own time
