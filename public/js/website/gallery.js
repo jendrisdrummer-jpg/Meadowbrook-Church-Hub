@@ -6,6 +6,7 @@ import { html, mount, icon, trapTab, $ } from '../lib.js';
 import { SECTION_TEMPLATES, SECTION_CATEGORIES, has } from '../site/registry.js';
 import { renderPage } from '../site/render.js';
 import { addSection } from '../site/ops.js';
+import { themeClass, themeCssHref, DEFAULT_THEME } from '../site/themes/index.js';
 
 const FRAME_W = 640; // the page is drawn this wide, then scaled to fit the card
 const FRAME_H = 380;
@@ -17,7 +18,7 @@ export function thumbDoc(id, church = '', themeHref = '') {
   if (!t) return '';
   const doc = addSection({ v: 1, sections: [] }, 0, id, { sample: true, church }).doc;
   const body = renderPage(doc, {}, {}, { sketch: true }).html;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${FRAME_W}"><link rel="stylesheet" href="/site/site.css">${/^\/site\/theme\.css\?[A-Za-z0-9=&_.-]{1,200}$/.test(themeHref) ? `<link rel="stylesheet" href="${themeHref}">` : ''}<style>html{overflow:hidden}main{min-height:100vh;display:flex;flex-direction:column}main>.sec{flex:1;display:flex;flex-direction:column;justify-content:center}.sec-in:empty::after{content:'An empty section. Blocks go here.';display:block;padding:28px;text-align:center;color:#4a5565;border:2px dashed #6b7686;border-radius:12px}</style></head><body><main>${body}</main></body></html>`;
+  return `<!doctype html><html lang="en" class="${themeClass(DEFAULT_THEME)}"><head><meta charset="utf-8"><meta name="viewport" content="width=${FRAME_W}"><link rel="stylesheet" href="/site/site.css"><link rel="stylesheet" href="${themeCssHref(DEFAULT_THEME)}">${/^\/site\/theme\.css\?[A-Za-z0-9=&_.-]{1,200}$/.test(themeHref) ? `<link rel="stylesheet" href="${themeHref}">` : ''}<style>html{overflow:hidden}main{min-height:100vh;display:flex;flex-direction:column}main>.sec{flex:1;display:flex;flex-direction:column;justify-content:center}.sec-in:empty::after{content:'An empty section. Blocks go here.';display:block;padding:28px;text-align:center;color:#4a5565;border:2px dashed #6b7686;border-radius:12px}</style></head><body><main>${body}</main></body></html>`;
 }
 
 // What the grid shows for a category and a search. Pure, so it is tested without a browser.

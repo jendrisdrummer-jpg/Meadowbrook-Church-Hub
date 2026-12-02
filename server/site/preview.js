@@ -14,6 +14,7 @@ import { readTheme, lookFor, themeStylesheet } from './theme.js';
 import { headerMenu } from './menu.js';
 import { isSlug } from '../../public/js/site/registry.js';
 import { assetMap } from './asset-map.js';
+import { themeClass, stylesheetLinks } from '../../public/js/site/themes/index.js';
 
 // Stylesheet only from this site, pictures from this site, nothing else; and only the Hub may frame it.
 const BASE = "style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
@@ -22,29 +23,31 @@ const CSP = `default-src 'none'; ${BASE}; sandbox allow-popups allow-popups-to-e
 // allows scripts but not same-origin: it can only talk to the editor through postMessage.
 const CSP_EDIT = `default-src 'none'; script-src 'self'; ${BASE}; sandbox allow-scripts`;
 
-// `site` (R7, R8): { bar, icon, theme, header, footer } the announcement bar above the page, the favicon's address, the theme's stylesheet address,
+// `site` (R7, R8, WD2): { bar, icon, theme, themeId, header, footer } the announcement bar above the page, the favicon's address, the theme's stylesheet address,
 // and the site's header and footer (already escaped by chrome.js), all drawn around `main`.
 function document(title, body, ribbon, edit = false, embed = false, site = {}) {
   const icon = site.icon ? html`<link rel="icon" href="${site.icon}">` : '';
   const bar = raw(site.bar || '');
-  const theme = site.theme ? html`<link rel="stylesheet" href="${site.theme}">` : '';
+  // The design's own stylesheet (WD2, only the active theme's), then the church's generated tokens.
+  const theme = html`${stylesheetLinks(site.themeId).map((href) => html`<link rel="stylesheet" href="${href}">`)}${site.theme ? html`<link rel="stylesheet" href="${site.theme}">` : ''}`;
+  const cls = themeClass(site.themeId);
   const head = raw(site.header || '');
   const foot = raw(site.footer || '');
   if (edit) {
     return html`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en" class="${cls}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${title}</title>${icon}<link rel="stylesheet" href="/site/site.css">${theme}<link rel="stylesheet" href="/site/edit.css"></head>
 <body class="editing">${bar}${head}<main id="main">${raw(body)}</main>${foot}<script src="/js/site/edit-rich.js"></script><script src="/js/site/edit.js"></script></body></html>`.toString();
   }
   // ?embed=1: the Website Overview's small pictures of the page. Same page, no ribbon or skip link, never clickable there.
   if (embed) {
     return html`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en" class="${cls}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${title}</title>${icon}<link rel="stylesheet" href="/site/site.css">${theme}</head>
 <body>${bar}${head}<main id="main">${raw(body)}</main>${foot}</body></html>`.toString();
   }
   return html`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en" class="${cls}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${title}</title>${icon}<link rel="stylesheet" href="/site/site.css">${theme}</head>
 <body><a class="skip" href="#main">Skip to the page</a><div class="preview-ribbon" role="note">Preview, not public <span>${ribbon}</span></div>${bar}${head}
 <main id="main">${raw(body)}</main>${foot}</body></html>`.toString();
@@ -97,7 +100,7 @@ export default function previewRoutes(db) {
     const theme = `/site/theme.css?v=${themes.rev}${tried ? `&use=${encodeURIComponent(req.query.theme)}` : ''}&t=${signFile(db, 'css:theme')}`;
     const site = {
       bar: renderAnnouncement(cfg.general, { base: '/site-preview' }), icon: fav ? `/uploads/site/${fav.name}-800?v=${fav.rev}&t=${signFile(db, fav.name)}` : '',
-      theme, header: renderHeader(chrome, copts), footer: renderFooter(chrome, copts),
+      theme, themeId: themes.theme, header: renderHeader(chrome, copts), footer: renderFooter(chrome, copts),
     };
     const { html: body } = renderPage(doc, { name }, { assets }, { base: '/site-preview', edit });
     send(res, 200, document(pageTitle(cfg.seo.title_pattern, { page: row.title, church: name, home: row.slug === '' }), body, `Draft of “${row.title}”`, edit, !edit && req.query.embed === '1', site), edit);

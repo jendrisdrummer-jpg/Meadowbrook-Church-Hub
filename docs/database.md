@@ -30,7 +30,7 @@ Arrows show the main references.
 ### Church, people and access
 | Table | Purpose |
 |---|---|
-| `settings` | Key → JSON value: church name, brand colour (`brand_color`, the primary), `brand_palette` (`{v: 1, secondary, accent, dark, light}`, `#rrggbb` or `''` = derived from the primary at read time by `public/js/palette.js`; no migration), app config (migration 37 put the "This week" card first on a saved Home layout once), media/podcast/mux settings, backup state, live state… |
+| `settings` | Key → JSON value: church name, brand colour (`brand_color`, the primary), `site_theme` (WD2: shape **v2**, `{v: 2, rev, active: {theme, colours, palette, style, fonts, size, motion, classic: {…R8 knobs}}, mine_id, mine}`; a v1 R8 flat look is read as Classic with every knob kept and is rewritten as v2 only on the next save; `public/js/site/choice.js`), `brand_palette` (`{v: 1, secondary, accent, dark, light}`, `#rrggbb` or `''` = derived from the primary at read time by `public/js/palette.js`; no migration), app config (migration 37 put the "This week" card first on a saved Home layout once), media/podcast/mux settings, backup state, live state… |
 | `campuses` | Campuses with time zone, colour, address, and `attendance_mode` (migration 36: `names`, `headcount` or `both`, which screen Take attendance opens first). Most data is campus-scoped. |
 | `serving_campuses` → people, campuses | Campuses a volunteer can serve at (migration 32). No rows = home campus only (`people.campus_id`); no rows and no home campus = any campus. Rules in `server/eligibility.js`. |
 | `households` → campuses | Families: address, phone, notes. |

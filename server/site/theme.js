@@ -3,7 +3,9 @@
 // code. Anything stored is re-checked on the way out, so an older or hand-edited value can't break a page.
 import crypto from 'node:crypto';
 import { getSetting, setSetting } from '../db.js';
-import { PRESETS, presetLook, tidyLook, themeCss, FALLBACK_BRAND, isHex, DEFAULT_PRESET, LIMITS } from '../../public/js/site/theme.js';
+import { PRESETS, presetLook, themeCss, FALLBACK_BRAND, isHex, DEFAULT_PRESET, LIMITS } from '../../public/js/site/theme.js';
+import { tidyChoice, choiceFromLook, lookFromChoice, CHOICE_VERSION } from '../../public/js/site/choice.js';
+import { DEFAULT_THEME } from '../../public/js/site/themes/index.js';
 
 export const THEME_KEY = 'site_theme';
 const MINE_ID = /^m[a-z0-9]{7}$/;
@@ -21,16 +23,20 @@ export function readTheme(db) {
   const s = stored && typeof stored === 'object' ? stored : {};
   const seen = new Set();
   const mine = (Array.isArray(s.mine) ? s.mine : []).filter((m) => m && isMineId(m.id) && typeof m.name === 'string' && m.name.trim() && !seen.has(m.id) && seen.add(m.id))
-    .slice(0, LIMITS.mine).map((m) => ({ id: m.id, name: m.name.trim().slice(0, LIMITS.name), look: tidyLook(m.look) }));
+    .slice(0, LIMITS.mine).map((m) => ({ id: m.id, name: m.name.trim().slice(0, LIMITS.name), look: lookFromChoice(m.look) }));
+  // v1 (R8) stored a flat look; v2 stores a choice of design. Either is read through tidyChoice (a v1 look is Classic with every
+  // knob kept); the rest of the code works on the flat look. Nothing is rewritten until the next save.
+  const choice = tidyChoice(s.active);
   return {
     rev: Number.isInteger(s.rev) ? s.rev : 0,
-    active: tidyLook(s.active),
+    theme: choice.theme,
+    active: lookFromChoice(choice),
     mine_id: mine.some((m) => m.id === s.mine_id) ? s.mine_id : null,
     mine,
   };
 }
 export function writeTheme(db, t) {
-  setSetting(db, THEME_KEY, { v: 1, rev: t.rev, active: t.active, mine_id: t.mine_id, mine: t.mine });
+  setSetting(db, THEME_KEY, { v: CHOICE_VERSION, rev: t.rev, active: choiceFromLook(t.active), mine_id: t.mine_id, mine: t.mine.map((m) => ({ id: m.id, name: m.name, look: choiceFromLook(m.look) })) });
 }
 
 // Which look a request means: the one in use (nothing named), one of the starter themes (keeping the church's own colour, as
@@ -49,4 +55,4 @@ export function themeStylesheet(db, use) {
   const l = lookFor(db, use);
   return l ? themeCss(l.look, churchBrand(db)) : null;
 }
-export { DEFAULT_PRESET };
+export { DEFAULT_PRESET, DEFAULT_THEME };

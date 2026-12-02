@@ -9,6 +9,7 @@ import { cleanText } from '../../public/js/site/registry.js';
 import { PRESETS, PRESET_ORDER, LIMITS, LOOK_KEYS, presetLook, cleanLook, derive, checkSchemes } from '../../public/js/site/theme.js';
 import { readTheme, writeTheme, churchBrand, newMineId, isMineId } from '../site/theme.js';
 import { signFile } from '../site/file-token.js';
+import { THEMES, THEME_ORDER } from '../../public/js/site/themes/index.js';
 
 export const cssUrl = (db, rev) => `/site/theme.css?v=${rev}&t=${signFile(db, 'css:theme')}`;
 
@@ -18,7 +19,7 @@ export default function siteThemeRoutes(db) {
     const brand = churchBrand(db);
     const d = derive(t.active, brand);
     return {
-      rev: t.rev, active: t.active, mine_id: t.mine_id, mine: t.mine, church_brand: brand,
+      rev: t.rev, theme: t.theme, themes: THEME_ORDER.map((id) => ({ id, name: THEMES[id].name, tagline: THEMES[id].tagline, suits: THEMES[id].suits })), active: t.active, mine_id: t.mine_id, mine: t.mine, church_brand: brand,
       notes: d.notes, // plain words about any colour that was moved to a readable shade
       starters: PRESET_ORDER.map((id) => ({ id, name: PRESETS[id].name, tagline: PRESETS[id].tagline })),
       limits: LIMITS, css: cssUrl(db, t.rev),
