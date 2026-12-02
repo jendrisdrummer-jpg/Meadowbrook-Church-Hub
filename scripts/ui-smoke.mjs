@@ -1032,7 +1032,8 @@ async function main() {
               if ((await fr.locator('.b-spacer').count()) !== sp + 1 || heroKinds[heroKinds.indexOf('b-text') + 1] !== 'b-spacer') problems.push(`R5: a block added from “+” did not land in its gap (${heroKinds.join(', ')})`);
               if (!/^Added Spacer between Text and Button/.test(await live())) problems.push(`R5: adding from “+” said “${await live()}”`);
               await page.keyboard.press('Control+z');
-              await page.click('[data-act=close-drawer]');
+              // Close the Blocks drawer only if the “+” really opened it (a miss is already recorded above), so one slow drawer can't stop the whole run.
+              if (await page.locator('.se-drawer.open [data-act=close-drawer]').count()) await page.click('.se-drawer.open [data-act=close-drawer]');
               await page.waitForTimeout(300);
               const sb = await fr.locator('[data-sid]').nth(1).boundingBox();
               await page.mouse.move(viewport.width / 2, sb.y - 30);
