@@ -9,7 +9,7 @@ in the README; this page is for building and reviewing code. Permissions: [permi
   mounted in `server/index.js` (order matters: `stationAuth` is first, then `limitUnlinked`).
 - **Accounts waiting to be linked** (a plain volunteer account with no linked person and no switch) get a
   `403` `{ error, not_linked: true }` from `limitUnlinked` on every route except `GET/PATCH /me`,
-  `POST /me/link-request`, `GET /app/config` and the public visitor routes (events, Watch, giving page,
+  `POST /me/link-request`, `GET /app/config`, `GET`/`POST`/`DELETE /me/deletion-request` and the public visitor routes (events, Watch, giving page,
   `/public/*`, guest push), which treat them as signed out. A new route is closed to them by default; to
   open one to them it must be added to the lists in `server/auth.js`, and only if a signed-out visitor
   may already use it. See [permissions.md](permissions.md).
@@ -184,6 +184,20 @@ The church's word for a class is settings `course_label` / `course_label_plural`
 
 `createApp({ db, uploadDir, now })`: `now` is the clock (default `() => new Date()`); classes work out the church's "today" with
 `localNow` from it (the class's campus time zone, or the first campus's). Tests pass a fixed clock.
+
+### Delete my account (`routes/setup.js`)
+
+| Route | Guard | What it does |
+|---|---|---|
+| `GET /me/deletion-request` | signed in (a waiting account too) | `{ requested_at, church_name, contact }`: `requested_at` is null until asked; `contact` is the setting `account_contact` (blank: the screen says "the church office") |
+| `POST /me/deletion-request` | signed in, `x-mb`, 5 a hour per account (429), not in the public demo (403) | Marks the caller's own account (`users.deletion_requested_at`), once: asking again returns `already: true` and the first time. On the first ask only: ends the account's other sessions, removes its push subscriptions, tells the other admins (generic words), audits `user.deletion_request`. Deletes nothing |
+| `DELETE /me/deletion-request` | same | Takes the request back (audited `user.deletion_withdraw`) |
+| `GET /users` | admin | also returns `deletion_requests: [{ id, email, role, person_id, person_name, last_login, requested_at }]`, oldest first, limited to accounts in a campus-limited admin's reach |
+| `POST /users/:id/deletion-request/approve` | admin, campus rules as `DELETE /users/:id` | Deletes that account through the same code as `DELETE /users/:id` (audited `user.deletion_approve`). 409 if the account never asked. The person in People is untouched |
+| `POST /users/:id/deletion-request/cancel` | admin, campus rules | Clears the request, keeps the account (audited `user.deletion_cancel`). 409 if there is none |
+
+`PATCH /settings` also takes `account_contact` (text, up to 200 on the form, 500 on the server): who the screen tells people to contact.
+Tests: `test/account-deletion.test.js`. Rules: [permissions.md](permissions.md#delete-my-account-a-request-an-admin-reviews-apple-511v-owner-approved-1-dec-2026).
 
 ## Integrations
 

@@ -44,7 +44,7 @@ const freePort = () => new Promise((resolve) => {
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
   '/events', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/connect?tab=signups', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
-const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
+const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/delete-account', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
   ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church'], ['siteeditor', 'siteeditor@meadowbrook.church']];
@@ -112,6 +112,12 @@ async function main() {
     // A brand-new self sign-up: linked to a new guest person at once, but waiting until staff confirm them.
     const newbie = Number(db.prepare("INSERT INTO people (first_name, last_name, email, status, signed_up_at) VALUES ('Sam', 'Signedup', 'signup@meadowbrook.church', 'guest', '2026-11-30 10:00:00')").run().lastInsertRowid);
     db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES ('signup@meadowbrook.church', 'volunteer', ?, 'device')").run(newbie);
+    // People who will ask to delete their account (one per colour scheme, linked), and one waiting account: they are used up at the end.
+    for (const scheme of ['light', 'dark']) {
+      const pid = Number(db.prepare(`INSERT INTO people (first_name, last_name, email, status) VALUES ('Lee', 'Leaving${scheme}', 'leaver-${scheme}@meadowbrook.church', 'member')`).run().lastInsertRowid);
+      db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES (?, 'volunteer', ?, 'device')").run(`leaver-${scheme}@meadowbrook.church`, pid);
+    }
+    db.prepare("INSERT INTO users (email, role, theme) VALUES ('waitleaver@meadowbrook.church', 'volunteer', 'device')").run();
     db.prepare("INSERT INTO users (email, role, finance) VALUES ('finance@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, studies) VALUES ('coordinator@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, site_editor) VALUES ('siteeditor@meadowbrook.church', 'volunteer', 1)").run();
@@ -1908,6 +1914,132 @@ async function main() {
           await page.screenshot({ path: path.join(out, shot), fullPage: true });
           results.push({ area: 'app', page: `/${name} (waiting, ${wtag}, ${scheme})`, who: wtag, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: shot });
         }
+        await ctx.close();
+      }
+    }
+    // "Delete my account": the member app screen as a linked person (light and dark) and as a waiting account, sending the
+    // request and taking it back; then the admin's list in Settings (Delete account, Cancel request), the Checks row, and the
+    // Hub's own menu entry. Run last: asking signs the account's other devices out.
+    if (!only || only === 'app') {
+      const phrases = ['Your sign-in account will be deleted', 'usually within a few days', 'giving statements', 'serving history', 'Questions?'];
+      for (const [email, tag, scheme] of [['leaver-light@meadowbrook.church', 'linked', 'light'], ['leaver-dark@meadowbrook.church', 'linked', 'dark'], ['waitleaver@meadowbrook.church', 'waiting', 'light']]) {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+        const page = await ctx.newPage();
+        const problems = [];
+        const posts = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => {
+          if (!r.url().startsWith(base)) return;
+          if (r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`);
+          if (r.status() === 403 && r.url().includes('/api/me/deletion-request')) problems.push(`403: ${r.url().slice(base.length)} (a waiting account must be allowed)`);
+        });
+        page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/api/me/deletion-request')) posts.push(`${r.method()} ${r.headers()['x-mb'] || 'no x-mb'}`); });
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', email);
+        await page.click('#dev button');
+        await page.waitForURL((u) => !u.pathname.startsWith('/login')); // `/**` would match the login page itself and race the redirect
+        // Signing in lands on the Hub; open the app's own page first, then More (a bare hash change on the Hub would not leave it).
+        await page.goto(`${base}/app/`).catch(() => {}); // a waiting account is sent here by the Hub, which can abort this navigation
+        await page.waitForURL(`${base}/app/**`, { timeout: 8000 }).catch(() => problems.push('did not reach the member app'));
+        await page.waitForLoadState('load');
+        await page.evaluate(() => { location.hash = '#/more'; });
+        await page.waitForSelector('[data-delete-account]', { timeout: 6000 }).catch(() => problems.push('More has no “Delete my account” link under Account'));
+        const accountCard = await page.locator('[data-account-card]').textContent().catch(() => '');
+        if (!/Account/.test(accountCard)) problems.push('the Account heading is missing on More');
+        await page.screenshot({ path: path.join(out, `app-delete-${tag}-phone-${scheme}-more.png`), fullPage: true });
+        await page.click('[data-delete-account]');
+        await page.waitForSelector('[data-delete-notes]', { timeout: 6000 }).catch(() => problems.push('the confirm screen did not open'));
+        const text = await page.evaluate(() => document.body.textContent);
+        for (const ph of phrases) if (!text.includes(ph)) problems.push(`the confirm screen does not say “${ph}”`);
+        if (!/Meadowbrook Church/.test(text)) problems.push('the screen does not use the church’s own name');
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - 390);
+        if (wide > 1) problems.push(`sideways scroll (${wide}px)`);
+        const small = await page.evaluate(() => [...document.querySelectorAll('[data-send], [data-withdraw]')].filter((b) => b.getBoundingClientRect().height < 44).length);
+        if (small) problems.push('a button is shorter than 44px');
+        await page.screenshot({ path: path.join(out, `app-delete-${tag}-phone-${scheme}-confirm.png`), fullPage: true });
+        await page.click('[data-send]');
+        await page.waitForSelector('[data-delete-sent]', { timeout: 6000 }).catch(() => problems.push('no “Your request is in” after sending'));
+        await page.screenshot({ path: path.join(out, `app-delete-${tag}-phone-${scheme}-sent.png`), fullPage: true });
+        if (tag === 'linked' && scheme === 'light') {
+          // Changing their mind, then asking again so the admin has something to review.
+          await page.click('[data-withdraw]');
+          await page.waitForSelector('[data-send]', { timeout: 6000 }).catch(() => problems.push('cancelling did not bring the question back'));
+          await page.click('[data-send]');
+          await page.waitForSelector('[data-delete-sent]', { timeout: 6000 }).catch(() => problems.push('asking again did not work'));
+        }
+        if (!posts.every((x) => !x.includes('no x-mb'))) problems.push(`a request went without x-mb: ${posts.join(', ')}`);
+        results.push({ area: 'app', page: `/delete-account (${tag}, ${scheme})`, who: tag, size: 'phone', ok: !problems.length, problems, screenshot: `app-delete-${tag}-phone-${scheme}-confirm.png` });
+        await ctx.close();
+      }
+    }
+    if (!only || only === 'hub') {
+      for (const [size, viewport] of SIZES) {
+        const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch });
+        const page = await ctx.newPage();
+        const problems = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', 'pastor@meadowbrook.church');
+        await page.click('#dev button');
+        await page.waitForURL(`${base}/`);
+        const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+        await page.goto(`${base}/#/settings/accounts`);
+        await page.waitForSelector('[data-deletion-requests]', { timeout: 6000 }).catch(() => problems.push('Settings → Sign-in & accounts does not list the requests'));
+        const rows = () => page.locator('[data-deletion-requests] [data-deletion-approve]').count();
+        const n = await rows();
+        // The desktop pass decides two of the three (below), so the phone pass, which runs next, finds the one left.
+        const want = size === 'desktop' ? 3 : 1;
+        if (n !== want) problems.push(`the list shows ${n} requests (want ${want})`);
+        const card = await page.locator('[data-deletion-requests]').textContent().catch(() => '');
+        if (!/record in People stays/i.test(card)) problems.push('the list does not say the People record stays');
+        if (size === 'phone' && (await page.evaluate(() => document.documentElement.scrollWidth - 390)) > 1) problems.push('sideways scroll on the requests card');
+        await page.locator('[data-deletion-requests]').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-requests-light.png`), fullPage: true });
+        await dark(true); await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-requests-dark.png`), fullPage: true }); await dark(false);
+        // Cancel one (keeps the account), then delete one (the account only): once, on desktop.
+        if (size === 'desktop') {
+        await page.click('[data-deletion-cancel]');
+        await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Cancel request did not ask first'));
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-cancel-dialog.png`) });
+        await page.click('dialog[open] button[type=submit]');
+        await page.waitForFunction((want) => document.querySelectorAll('[data-deletion-requests] [data-deletion-approve]').length === want, 2, { timeout: 5000 }).catch(() => problems.push('Cancel request did not remove the row'));
+        await page.click('[data-deletion-approve]');
+        await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Delete account did not ask first'));
+        await page.click('dialog[open] button[type=submit]');
+        await page.waitForFunction((want) => document.querySelectorAll('[data-deletion-requests] [data-deletion-approve]').length === want, 1, { timeout: 5000 }).catch(() => problems.push('Delete account did not remove the row'));
+        } else {
+          // On a phone, the dialog opens and fits; leave the request alone.
+          await page.click('[data-deletion-cancel]');
+          await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Cancel request did not ask first'));
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-cancel-dialog.png`) });
+          await page.click('dialog[open] button[data-close]:not(.icon-btn)');
+          await page.waitForTimeout(300);
+        }
+        // Checks shows a row while one is waiting.
+        await page.goto(`${base}/#/settings/checks`);
+        await page.waitForTimeout(900);
+        if (!/Account deletion requests/.test(await page.evaluate(() => document.body.textContent))) problems.push('Settings → Checks has no “Account deletion requests” row');
+        // The person's own menu in the Hub opens the same question in a dialog.
+        await page.goto(`${base}/#/`);
+        if (size === 'phone') {
+          await page.waitForSelector('[data-more]');
+          await page.click('[data-more]');
+          await page.waitForSelector('dialog.sheet [data-delete-account]', { timeout: 3000 }).catch(() => problems.push('the More sheet has no Delete my account'));
+          await page.locator('dialog.sheet [data-delete-account]').scrollIntoViewIfNeeded().catch(() => {});
+          await page.click('dialog.sheet [data-delete-account]');
+        } else {
+          await page.click('[data-me] [data-me-btn]');
+          await page.waitForSelector('[data-me] .menu [data-delete-account]', { timeout: 3000 }).catch(() => problems.push('the account menu has no Delete my account'));
+          await page.click('[data-me] .menu [data-delete-account]');
+        }
+        await page.waitForSelector('dialog[open] [data-delete-notes]', { timeout: 4000 }).catch(() => problems.push('the Hub dialog did not open'));
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-delete-my-account-dialog-light.png`) });
+        await dark(true); await page.screenshot({ path: path.join(out, `hub-admin-${size}-delete-my-account-dialog-dark.png`) }); await dark(false);
+        await page.click('dialog[open] button[data-close]:not(.icon-btn)');
+        await page.waitForTimeout(300);
+        if (await page.locator('dialog[open]').count()) problems.push('Not now did not close the dialog');
+        results.push({ area: 'hub', page: '/settings/accounts (account deletion requests, Checks row, My account menu)', who: 'admin', size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-deletion-requests-light.png` });
         await ctx.close();
       }
     }

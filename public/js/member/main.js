@@ -23,6 +23,7 @@ import { setCourseLabels, coursesLc } from '../labels.js';
 import { loadThisWeek } from './thisweek.js';
 import { homeFor, customiseHome, syncLayout } from './customise.js';
 import { greetingForHour, greetingName } from '../greeting.js';
+import { deleteAccountPage } from '../delete-account.js';
 
 const $ = (s) => document.querySelector(s);
 // Inside the iPhone shell the app already moves the web view below the status bar, so Home doesn't add the safe-area inset a second
@@ -181,6 +182,8 @@ async function route() {
   $('[data-content]').replaceChildren(el);
   window.scrollTo(0, 0);
   try {
+    // Open to a waiting account too: the person made this sign-in themselves and may ask for it to be deleted.
+    if (parts[0] === 'delete-account') { backTo = '#/more'; drawTabs('more'); return await deleteAccountPage(el, { app, setTitle, signInHref, onSignOut: signOutThenHome }); }
     if (app.account) {
       const lockedTab = app.config.tabs.find((t) => t.id === parts[0] && LOCKED_TABS.includes(t.type));
       if (lockedTab || LOCKED_PAGES.includes(parts[0])) { drawTabs('more'); return waitingPage(el); }
@@ -600,7 +603,11 @@ async function more(el, tab, q) {
       ? html`<ol class="steps-inline small"><li>Open this page in <b>Safari</b>.</li><li>Tap the Share button ${share}.</li><li>Choose <b>Add to Home Screen</b>.</li></ol>`
       : canPromptInstall() ? html`<button class="btn primary" data-install>${icon('phone')} Add to home screen</button>`
         : html`<p class="small" style="margin:0">Open your browser’s menu (⋮) and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>`}</div>` : ''}
-    ${app.user ? html`<div class="card app-card" data-notify></div>` : html`<div class="card" data-guest-push></div>`}`);
+    ${app.user ? html`<div class="card app-card" data-notify></div>` : html`<div class="card" data-guest-push></div>`}
+    ${app.user || app.account ? html`<div class="card m-list" data-account-card aria-labelledby="m-account-h">
+      <h2 id="m-account-h" class="small muted" style="margin:0 0 4px">Account</h2>
+      <a href="#/delete-account" data-delete-account>${icon('trash')}<span class="grow">Delete my account</span></a>
+    </div>` : ''}`);
   if (app.user) myGroups(el.querySelector('[data-groups]'));
   if (app.user) {
     const nbox = el.querySelector('[data-notify]');

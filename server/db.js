@@ -1350,10 +1350,8 @@ const MIGRATIONS = [
   ALTER TABLE site_assets ADD COLUMN crop TEXT NOT NULL DEFAULT '';
   ALTER TABLE site_assets ADD COLUMN rev INTEGER NOT NULL DEFAULT 1;
   `,
-  // 53: "Delete my account" requests (Apple 5.1.1(v)). The same statement as the claude/account-deletion branch (which has not
-  // merged yet), carried here word for word so this branch's own migration lands at number 54 and the two cannot take the same
-  // number. The column is only marked on a request; nothing in this release reads it. When that branch merges first, take its
-  // copy of this block (the text is identical) and keep 54 as it is.
+  // 53: "Delete my account" requests (Apple 5.1.1(v)). The moment an account asked to be deleted, or NULL. It only
+  // marks a request for an admin to review: nothing is deleted by it, and it goes away with the account.
   `
   ALTER TABLE users ADD COLUMN deletion_requested_at TEXT;
   `,
