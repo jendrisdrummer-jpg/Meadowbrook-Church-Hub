@@ -1,6 +1,6 @@
 # Church calendar: implementation plan
 
-Status: **proposal, waiting for the owner** (requested 2 Dec 2026). Plan only; nothing is built.
+Status: **Phase 0 built** on branch `claude/calendar-phase0` (commit dfd32d2, migration 55; pushed, not yet merged or deployed). Everything else is still a proposal. See the Phase 0 status in section 0.
 Author: Chief Architect. **Revision 5** adds the owner's Phase 0 answers and the senior pastor's
 **scheduled release of planned events** (section 4a). **Revision 4** recorded the owner's 2 Dec answers to the open questions
 (section 16) and adds **Phase 0** (section 0). **Revision 3:** Revision 2 folded in the real `security-specialist` review
@@ -97,6 +97,8 @@ only as "Busy"; the Google owner is deferred to V2; Phase 0 first. Phase 0 reads
 ---
 
 ## 0. Phase 0 (PR 0): show the existing Google calendar in the Hub, read-only
+
+**Build status (2 Dec 2026): built, awaiting the owner's merge.** Branch `claude/calendar-phase0`, commit dfd32d2, migration **55** (53 is carried from `claude/account-deletion`; 54 is held empty for `claude/app-redesign-a`). `npm test` 947/947; `npm run test:ui` 1247/1247 with a fake iCal server. Differences from the text below: the ETag and Last-Modified are kept in memory only (not in `calendar_sources`); "who sees it" and Refresh now sit on the Calendar page itself (a Settings dialog), since Calendar → Settings arrives with PR 1; an empty answer is held whenever the last copy had any events, and an admin's Confirm re-fetches accepting empty; recurrence overrides (RECURRENCE-ID) and BYSETPOS are supported. Still to do after merge: the owner sets `MB_CALENDAR_SOURCE_URL` in Render and checks a real Google calendar (not yet read for real). Not built, as planned: Hub-entered events, calendars, levels, import, phone links, member app view.
 
 **Why:** the owner asked (2 Dec) to see MBC inside the Hub before anyone switches to entering events
 in the Hub. Google stays the place to edit during Phase 0; the Hub only shows it.
