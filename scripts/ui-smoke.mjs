@@ -1737,6 +1737,144 @@ async function main() {
     }
     // An account waiting to be linked: the member app shows the kind note, hides the locked sections without
     // errors, in light and dark on a phone; and the Hub sends it to the member app.
+    // Redesigned member app Home (phase 1) at 390px, light and dark: a member's, a leader's and a visitor's Home, the Customise sheet (saved on
+    // the account, not the device), and the App Builder's Add a card, Publish count and tab swap.
+    if (!only || only === 'app') {
+      const login = async (page, email) => {
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', email);
+        await page.click('#dev button');
+        await page.waitForURL(`${base}/`);
+      };
+      for (const scheme of ['light', 'dark']) {
+        for (const [who, email] of [['volunteer', 'volunteer@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['visitor', null]]) {
+          const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const page = await ctx.newPage();
+          let problems = [];
+          page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+          page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`server ${r.status()}: ${r.url().slice(base.length)}`); });
+          if (email) await login(page, email);
+          await page.goto(`${base}/app/#/`);
+          await page.waitForSelector('.w-grid', { timeout: 6000 }).catch(() => problems.push('Home drew no cards'));
+          await page.waitForTimeout(600);
+          const st = await page.evaluate(async () => {
+            const q = (s) => document.querySelectorAll(s).length;
+            const sched = await fetch('/api/my/schedule').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+            return {
+              header: Math.round(document.querySelector('.m-top').getBoundingClientRect().height),
+              eyebrow: document.querySelector('[data-eyebrow]')?.hidden === false ? document.querySelector('[data-eyebrow]').textContent : '',
+              h1: document.querySelector('[data-title]').textContent.trim(),
+              tabs: [...document.querySelectorAll('[data-tabs] a span:first-of-type')].map((a) => a.textContent.trim()).join('|'),
+              welcome: q('.w-welcome'), asNew: [...document.querySelectorAll('.w-welcome .btn, .w a')].filter((a) => /new here/i.test(a.textContent)).length,
+              reply: q('.m-reply-card'), accept: q('.m-reply-card [data-accept]'), decline: q('.m-reply-card [data-decline]'),
+              pending: (sched?.assignments || []).filter((a) => a.status === 'pending').length,
+              dupes: [...document.querySelectorAll('.w-thisweek, .w-serving')].filter((e) => /Needs a reply|Tap to reply/.test(e.textContent)).length,
+              quick: q('.w-quicklinks .w-quick a'), attention: q('.w-attention'), services: q('.w-weekservices'), actions: q('.w-quickactions .w-quick a'),
+              chatBtn: q('.m-chat-btn'), signIn: q('.m-signin'), customise: q('[data-customise]'), overflow: document.documentElement.scrollWidth - 390,
+            };
+          });
+          if (st.overflow > 1) problems.push(`Home scrolls sideways by ${st.overflow}px`);
+          if (st.quick < 3) problems.push(`Quick links shows ${st.quick} tiles, expected at least 3`);
+          if (who === 'visitor') {
+            if (st.tabs !== 'Home|Events|Give|More') problems.push(`visitor tabs are ${st.tabs}`);
+            if (!st.welcome) problems.push('the visitor Home has no Welcome card');
+            if (!st.asNew) problems.push('the visitor Home has no “I’m new here”');
+            if (!st.signIn) problems.push('the visitor header has no Sign in');
+            if (st.reply || st.attention || st.actions) problems.push('a visitor sees member or leader cards');
+          } else {
+            if (st.tabs !== 'Home|Serve|Give|Chat|More') problems.push(`signed-in tabs are ${st.tabs}`);
+            if (st.welcome || st.asNew) problems.push('a signed-in Home shows the Welcome card or “I’m new here”');
+            if (!/^Good (morning|afternoon|evening)/.test(st.h1) || !st.eyebrow) problems.push(`the greeting header reads “${st.eyebrow} / ${st.h1}”`);
+            if (st.header > 100) problems.push(`the Home header is ${st.header}px tall`);
+            if (st.chatBtn) problems.push('the header chat icon shows while the Chat tab is on');
+            if (st.accept !== st.pending || st.decline !== st.pending) problems.push(`the Please reply card has ${st.accept} Accept buttons for ${st.pending} waiting requests`);
+            if (st.reply > 1) problems.push('more than one Please reply card');
+            if (st.dupes) problems.push('a waiting request is repeated outside the Please reply card');
+            if (who === 'staff' && (!st.attention || !st.services || st.actions < 2)) problems.push(`the leader Home is missing cards (attention ${st.attention}, services ${st.services}, actions ${st.actions})`);
+            if (who === 'volunteer' && (st.attention || st.services || st.actions)) problems.push('a volunteer sees leader cards');
+            if (!st.customise) problems.push('no Customise Home button');
+          }
+          const shot = `app-redesign-${who}-${scheme}-home.png`;
+          await page.screenshot({ path: path.join(out, shot), fullPage: true });
+          results.push({ area: 'app', page: `/ (redesigned Home, ${who}, ${scheme})`, who, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: shot });
+
+          // Customise Home, on the member: hide Quick links, it stays hidden on this account after the device forgets, then use the church's layout.
+          if (who === 'volunteer') {
+            problems = [];
+            await page.click('[data-customise]');
+            await page.waitForSelector('dialog[open] .cust-row', { timeout: 3000 }).catch(() => problems.push('Customise Home did not open'));
+            if (!(await page.locator('dialog[open] .cust-fixed:has-text("Please reply")').count())) problems.push('Customise Home does not list the locked Please reply card');
+            await page.screenshot({ path: path.join(out, `app-redesign-customise-${scheme}.png`) });
+            await page.locator('dialog[open] .cust-row:has-text("Quick links") input.switch').uncheck();
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 4000 }).catch(() => problems.push('Customise Home did not close after Save'));
+            await page.waitForTimeout(400);
+            if (await page.locator('.w-quicklinks').count()) problems.push('Quick links is still on Home after hiding it');
+            await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+            await page.reload();
+            await page.waitForSelector('.w-grid', { timeout: 4000 });
+            if (await page.locator('.w-quicklinks').count()) problems.push('the hidden card came back after this device forgot (it should follow the account)');
+            await page.click('[data-customise]');
+            await page.waitForSelector('dialog[open] .cust-row');
+            await page.click('dialog[open] [data-reset]');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 4000 }).catch(() => problems.push('Use the church’s layout did not close'));
+            await page.waitForTimeout(400);
+            if (!(await page.locator('.w-quicklinks').count())) problems.push('Use the church’s layout did not bring Quick links back');
+            results.push({ area: 'app', page: `/ (Customise Home, ${scheme})`, who, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-redesign-customise-${scheme}.png` });
+          }
+          await ctx.close();
+        }
+        // The App Builder as an admin, on a phone: Add a card, the count of changes, Publish, and swapping a tab onto the bar.
+        {
+          const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const page = await ctx.newPage();
+          let problems = [];
+          page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+          await login(page, 'pastor@meadowbrook.church');
+          const original = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config);
+          const put = (cfg) => page.evaluate(async (c) => (await fetch('/api/app/config', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify(c) })).status, cfg);
+          await page.goto(`${base}/#/app-builder`);
+          await page.waitForSelector('[data-add-card]', { timeout: 6000 }).catch(() => problems.push('the App Builder showed no Add a card button'));
+          if ((await page.locator('[data-state]').textContent()).trim() !== 'Everything is published') problems.push('a fresh builder does not say Everything is published');
+          if (!(await page.locator('[data-publish]').isDisabled())) problems.push('Publish is enabled with nothing changed');
+          await page.screenshot({ path: path.join(out, `app-redesign-builder-${scheme}.png`), fullPage: true });
+          await page.click('[data-add-card]');
+          await page.waitForSelector('dialog[open] .b-addsheet [data-pick-card]', { timeout: 3000 }).catch(() => problems.push('Add a card did not open its sheet'));
+          const tags = await page.locator('dialog[open] .b-addcard .b-tag').allTextContents();
+          if (!tags.includes('Leaders') || !tags.includes('Visitors')) problems.push(`the Add a card sheet is missing audience tags (${tags.join(', ')})`);
+          await page.screenshot({ path: path.join(out, `app-redesign-builder-add-${scheme}.png`) });
+          await page.click('dialog[open] [data-pick-card="text"]');
+          await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(300);
+          if (!/^1 change, not published yet$/.test((await page.locator('[data-state]').textContent()).trim())) problems.push(`after adding a card the page says “${await page.locator('[data-state]').textContent()}”`);
+          if (!/Publish 1 change/.test(await page.locator('[data-publish]').textContent())) problems.push('Publish does not show the count');
+          if (!(await page.locator('.w-row.on [data-width]').count())) problems.push('a new card has no Full and Half choice');
+          await page.click('.w-row.on [data-width$=":half"]');
+          if (!/^2 changes/.test((await page.locator('[data-state]').textContent()).trim()) && !/^1 change/.test((await page.locator('[data-state]').textContent()).trim())) problems.push('changing the width did not keep a count');
+          await page.click('[data-publish]');
+          await page.waitForFunction(() => document.querySelector('[data-state]').textContent.trim() === 'Everything is published', null, { timeout: 6000 }).catch(() => problems.push('Publish did not finish'));
+          const published = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.home.map((w) => `${w.type}:${w.size}`));
+          if (published[1] !== 'text:T') problems.push(`the new card was not published at index 1 as half width (${published.slice(0, 3).join(', ')})`);
+          // The bar is full (Home, Serve, Give, Chat, More): Swap onto bar asks which tab moves to More.
+          const swap = page.locator('[data-onto-bar]').first();
+          if (!(await swap.count()) || !/Swap onto bar/.test(await swap.textContent())) problems.push('a full bar shows no Swap onto bar');
+          else {
+            await swap.click();
+            await page.waitForSelector('dialog[open] input[name=swap]', { timeout: 3000 }).catch(() => problems.push('Swap onto bar did not ask which tab to move'));
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForTimeout(300);
+            const on = await page.evaluate(() => [...document.querySelectorAll('.b-row:not(.off) .b-main input[type=text]')].map((i) => i.value).join('|'));
+            if (on.split('|').length !== 5) problems.push(`after a swap the bar has ${on.split('|').length} tabs (${on})`);
+            if (!/^1 change/.test((await page.locator('[data-state]').textContent()).trim()) && !/changes?, not published/.test(await page.locator('[data-state]').textContent())) problems.push('a swap did not count as changes');
+            await page.screenshot({ path: path.join(out, `app-redesign-builder-tabs-${scheme}.png`), fullPage: true });
+          }
+          if ((await put(original)) !== 200) problems.push('could not put the church’s layout back after the builder checks');
+          results.push({ area: 'app', page: `/app-builder (Add a card, Publish, swap, ${scheme})`, who: 'admin', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-redesign-builder-${scheme}.png` });
+          await ctx.close();
+        }
+      }
+    }
     if (!only || only === 'app') {
       for (const [wemail, wnote, wtag] of [
         ['waiting@meadowbrook.church', /isn’t connected to your church profile yet/, 'unlinked'],
