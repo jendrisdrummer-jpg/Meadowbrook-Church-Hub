@@ -159,10 +159,11 @@ export const DEFAULT_APP = {
     { id: 'tasks', type: 'tasks', label: 'Tasks', icon: 'check', on: false },
     { id: 'more', type: 'more', label: 'More', icon: 'menu', on: true },
   ],
-  // Leaders see the first two cards and This week’s services, visitors the Welcome card, everyone else
-  // Your week, Quick links, the latest message and what’s coming up. The audience of each is in WIDGETS.
+  // Leaders see Quick actions and This week’s services, visitors the Welcome card, everyone else Your week,
+  // Quick links, the latest message and what’s coming up. The audience of each is in WIDGETS. Needs your
+  // attention is not on the standard Home (owner, 2 Dec: teams are scheduled a month or two ahead); a church
+  // can still add it from Add a card.
   home: [
-    { id: 'attention', type: 'attention', size: 'F', style: 'card' },
     { id: 'quickactions', type: 'quickactions', size: 'F', style: 'card' },
     { id: 'welcome', type: 'welcome', size: 'F', style: 'card', title: 'Welcome' },
     { id: 'thisweek', type: 'thisweek', size: 'F', style: 'card' },

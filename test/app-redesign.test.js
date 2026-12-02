@@ -241,7 +241,8 @@ test('old layouts: the “I’m new here” button is for visitors now, other bu
 
 test('the default Home: leaders’ cards, visitors’ welcome, members’ week, and the signed-in tabs', () => {
   const types = DEFAULT_APP.home.map((w) => w.type);
-  for (const t of ['attention', 'quickactions', 'weekservices', 'welcome', 'thisweek', 'quicklinks', 'events']) assert.ok(types.includes(t), t);
+  assert.ok(!types.includes('attention'), 'Needs your attention is not on the standard Home (owner, 2 Dec); churches can add it');
+  for (const t of ['quickactions', 'weekservices', 'welcome', 'thisweek', 'quicklinks', 'events']) assert.ok(types.includes(t), t);
   assert.ok(!DEFAULT_APP.home.some((w) => w.type === 'serving'), 'the serving tile is retired for new churches');
   const on = DEFAULT_APP.tabs.filter((t) => t.on).map((t) => t.type);
   assert.deepEqual(on, ['home', 'serve', 'give', 'chat', 'more'], 'signed-in tabs: Give in the middle, Chat a tab, no Watch tab');
@@ -249,7 +250,7 @@ test('the default Home: leaders’ cards, visitors’ welcome, members’ week, 
   const see = (who) => DEFAULT_APP.home.filter((w) => canSeeCard(w, who)).map((w) => w.id);
   assert.deepEqual(see(whoIs(null)), ['welcome', 'quicklinks', 'sermon', 'events', 'times']);
   assert.deepEqual(see(whoIs({ role: 'volunteer', switches: {} })), ['thisweek', 'quicklinks', 'sermon', 'events', 'tasks']);
-  assert.deepEqual(see(whoIs({ role: 'leader', switches: {} })), ['attention', 'quickactions', 'thisweek', 'weekservices', 'quicklinks', 'sermon', 'events', 'tasks']);
+  assert.deepEqual(see(whoIs({ role: 'leader', switches: {} })), ['quickactions', 'thisweek', 'weekservices', 'quicklinks', 'sermon', 'events', 'tasks']);
 });
 
 test('campus times: one campus shows that campus with all its times; none, or both, shows every campus labelled', () => {
@@ -285,7 +286,7 @@ test('migration 54 on a saved Home: no duplicate ids, existing cards untouched, 
   let d = rerun54(JSON.stringify(saved));
   const home = JSON.parse(d.prepare("SELECT value FROM settings WHERE key = 'app_config'").get().value).home;
   assert.equal(new Set(home.map((w) => w.id)).size, home.length, 'ids stay unique');
-  assert.deepEqual(home.map((w) => `${w.id}:${w.type}`), ['attention:attention', 'quickactions:quickactions', 'quicklinks:linklist', 'weekservices:weekservices', 'times:times'], 'the other three cards are added, the existing one is kept as it was');
+  assert.deepEqual(home.map((w) => `${w.id}:${w.type}`), ['quickactions:quickactions', 'quicklinks:linklist', 'weekservices:weekservices', 'times:times'], 'the other two cards are added, the existing one is kept as it was');
   // That layout can be saved from the App Builder.
   const s2 = createApp({ db: d, uploadDir: dir }).listen(0);
   await new Promise((r) => s2.once('listening', r));
