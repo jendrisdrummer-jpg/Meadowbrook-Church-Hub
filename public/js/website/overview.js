@@ -2,6 +2,7 @@
 // sandboxed frame the editor uses (never clickable here), one button to edit it, and a card that says where the
 // site stands. Publishing arrives in a later step, so the card says so plainly instead of offering a button.
 import { get, post, html, mount, icon, toast, fail, fmtUtcDate } from '../lib.js';
+import { THEME_SCREEN_ENABLED } from './space.js';
 
 const LAPTOP = { w: 1280, h: 800 };
 const PHONE = { w: 390, h: 780 };
@@ -86,7 +87,7 @@ export default async function overview(el) {
           <iframe class="site-shot-frame" src="${previewUrl(page)}" sandbox="" inert tabindex="-1" loading="lazy" style="width:${PHONE.w}px;height:${PHONE.h}px" title="${page.title} on a phone (a picture, not clickable)"></iframe></div>
           <figcaption class="small muted">On a phone</figcaption></figure>
       </div>
-      <p class="site-ov-links small"><a href="#/website/pages">Add a page</a> <span aria-hidden="true">·</span> <a href="#/website/images">Upload photos</a> <span aria-hidden="true">·</span> <a href="#/website/theme">Change the theme</a></p>
+      <p class="site-ov-links small"><a href="#/website/pages">Add a page</a> <span aria-hidden="true">·</span> <a href="#/website/images">Upload photos</a> ${THEME_SCREEN_ENABLED ? html`<span aria-hidden="true">·</span> <a href="#/website/theme">Change the theme</a>` : ''}</p>
       </div>
       <aside class="card stack site-status" aria-labelledby="site-status-h">
         <h2 id="site-status-h" style="margin:0">Your site</h2>
