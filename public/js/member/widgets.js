@@ -6,6 +6,7 @@ import { WIDGETS, SIZES, isHex, linkableTab, announcementLive } from '../app-wid
 import { whenText, badge } from './events.js';
 import { livePicture } from './watch.js';
 import { thisWeekInner } from './thisweek.js';
+import { campusServices, ownCampus } from './campus-times.js';
 
 const clock = (hhmm) => new Date(`2000-01-01T${hhmm}:00`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -31,6 +32,15 @@ function box(w, inner, { link = href(w), cls = '' } = {}) {
   const css = style.filter(Boolean).join(';');
   if (link) return html`<a data-wid="${w.id}" class="${classes}" style="${css}" href="${link}" ${w.url ? raw('target="_blank" rel="noopener"') : ''}>${inner}</a>`;
   return html`<div data-wid="${w.id}" class="${classes}" style="${css}">${inner}</div>`;
+}
+
+// A link into the hub (the same page a leader would open there; the hub checks their access). Same address the More tab's Staff dashboard uses.
+const hubHref = (app, hash) => `${app.hub_url ? `${app.hub_url}/` : '/'}${hash}`;
+const atLeastLeader = (u) => Boolean(u) && ['leader', 'staff', 'admin'].includes(u.role);
+// "today", "tomorrow" or "in 4 days" for the next service.
+function relativeDay(start, now = new Date()) {
+  const days = Math.round((new Date(start).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5);
+  return days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
 }
 
 // What a widget that has nothing to show looks like in the App Builder (it's hidden in the app).
@@ -61,8 +71,25 @@ export function widget(w, ctx) {
       if (!rows.length) return ctx.edit ? placeholder(w, 'Add links to show them here') : null;
       return box(w, html`${w.title ? html`<h2>${w.title}</h2>` : ''}<div class="w-ll">${rows.map(({ x, to }) => html`<a class="w-ll-row" href="${to}" ${isWeb(to) ? raw('target="_blank" rel="noopener"') : ''}><span class="grow">${x.label}</span>${icon('forward', 'ic w-chev')}</a>`)}</div>`, { link: '' });
     }
-    case 'welcome':
-      return box(w, html`<small>${app.church_name}</small><h2>${w.title || 'Welcome'}</h2>${w.text && w.size !== 'W' ? html`<p>${w.text}</p>` : ''}`, { link: '' });
+    case 'welcome': {
+      // For visitors and people waiting to be connected (the Home screen only draws it for them): the next service and where to start.
+      const own = ownCampus(app);
+      const next = nextService(app.times.filter((t) => !own || t.campus_id === own));
+      const connect = `#/${tabFor('connect')}`;
+      // A church that kept its own "I’m new here" button doesn't get a second one.
+      const hasOwnButton = (app.config.home || []).some((x) => x.type === 'button' && x.tab === 'connect');
+      let service = '';
+      if (next) {
+        const { t, start } = next;
+        const same = app.times.filter((x) => x.campus_id === t.campus_id && x.day_of_week === t.day_of_week && x.start_time !== t.start_time).map((x) => clock(x.start_time));
+        const camp = app.campuses.find((c) => c.id === t.campus_id);
+        service = html`<span class="w-sub">Next service · ${relativeDay(start)}</span><b class="w-big-time">${DAYS[t.day_of_week]} ${clock(t.start_time)}</b>
+          <span class="w-sub">${[same.length ? `also ${same.join(' & ')}` : '', app.campuses.length > 1 ? t.campus_name : '', camp?.address].filter(Boolean).join(' · ')}</span>`;
+      }
+      const maps = next && app.campuses.find((c) => c.id === next.t.campus_id)?.address;
+      return box(w, html`${w.text ? html`<small>${app.church_name}</small><h2>${w.title || 'Welcome'}</h2><p>${w.text}</p>` : ''}${service}
+        <div class="w-btns">${hasOwnButton ? '' : html`<a class="btn primary" href="${connect}">${icon('hand')} I’m new here</a>`}${maps ? html`<a class="btn" href="https://maps.google.com/?q=${encodeURIComponent(maps)}" target="_blank" rel="noopener">${icon('map')} Directions</a>` : ''}</div>`, { link: '' });
+    }
     case 'text':
       return box(w, html`${w.title ? html`<h2>${w.title}</h2>` : ''}${w.text ? html`<p>${w.text}</p>` : ''}`, { link: '' });
     case 'countdown': {
@@ -106,21 +133,21 @@ export function widget(w, ctx) {
         return box(w, tall ? html`<div class="row">${icon('calendar')}<span class="grow"><b>Serve on a team?</b><br><span class="w-sub">Sign in to see when you’re scheduled.</span></span></div>`
           : html`<span class="w-ic">${icon('calendar')}</span><b class="w-label">Serving</b><span class="w-sub">Sign in to see your schedule</span>`, { link: ctx.signInHref(`/${serve}`) });
       }
-      // Requests waiting for a reply come first.
-      const next = (ctx.mine?.assignments || []).filter((a) => a.status !== 'declined').sort((a, b) => (b.status === 'pending') - (a.status === 'pending'));
+      // Requests waiting for a reply are on the Please reply card at the top of Home, so this lists what's accepted.
+      const next = (ctx.mine?.assignments || []).filter((a) => a.status === 'accepted').sort((a, b) => a.starts_at.localeCompare(b.starts_at));
       if (!tall) {
         const a = next[0];
         return box(w, html`<span class="w-ic">${icon('calendar')}</span><span class="w-sub">${a ? 'You’re serving' : 'Serving'}</span>
           <b class="w-label">${a ? fmtDate(a.starts_at, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Nothing scheduled'}</b>
-          ${a ? html`<span class="w-sub">${a.status === 'pending' && !ctx.replyBanner ? 'Tap to reply' : a.position}</span>` : ''}`, { link: `#/${serve}` });
+          ${a ? html`<span class="w-sub">${a.position}</span>` : ''}`, { link: `#/${serve}` });
       }
       if (!next.length) return ctx.edit ? placeholder(w, 'Hidden until someone is scheduled') : null;
       return box(w, html`<div class="card-head"><h2>You’re serving</h2><a class="btn small ghost" href="#/${serve}">All</a></div>
         ${next.slice(0, 3).map((a) => html`<div class="m-serving-row"><div class="what"><b>${fmtDate(a.starts_at)}</b> · ${fmtTime(a.starts_at)}<div class="w-sub">${a.position} · ${a.campus}</div></div>
-          ${a.status === 'pending' ? html`<button class="btn small primary" data-accept="${a.id}">Accept</button>` : html`<a class="btn small ghost" href="#/plan/${a.service_id}">Plan</a>`}</div>`)}`, { link: '' });
+          <a class="btn small ghost" href="#/plan/${a.service_id}">Plan</a></div>`)}`, { link: '' });
     }
     case 'thisweek':
-      return box(w, thisWeekInner(w, ctx, { nextService, clock, tabFor, signInHref: ctx.signInHref }), { link: '' });
+      return box(w, thisWeekInner(w, ctx, { tabFor }), { link: '' });
     case 'times': {
       if (!app.times.length) return ctx.edit ? placeholder(w, 'Add repeating services to fill this in') : null;
       if (!tall) {
@@ -129,12 +156,11 @@ export function widget(w, ctx) {
           <b class="w-label">${DAYS[t.day_of_week]} ${clock(t.start_time)}</b><span class="w-sub">${t.campus_short || t.campus_name}</span>`,
         { link: t.address ? `https://maps.google.com/?q=${encodeURIComponent(t.address)}` : '' });
       }
-      const byCampus = Map.groupBy(app.times, (t) => t.campus_id);
+      // The person's own campus first (all its times), then the others, each labelled by campus.
       return box(w, html`${w.title ? html`<h2>${w.title}</h2>` : ''}
-        ${[...byCampus.values()].map((list) => {
-          const c = list[0];
-          const byDay = Map.groupBy(list, (t) => t.day_of_week);
-          return html`<div class="campus"><b>${c.campus_name}</b>
+        ${campusServices(app, { all: true }).map((c) => {
+          const byDay = Map.groupBy(c.times, (t) => t.day_of_week);
+          return html`<div class="campus"><b>${c.name}</b>
             ${[...byDay].map(([day, ts]) => html`<div><span class="t">${DAYS[day]}s</span> · ${ts.map((t) => clock(t.start_time)).join(' & ')}</div>`)}
             ${c.address ? html`<a class="small" href="https://maps.google.com/?q=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">${icon('map', 'ic small-ic')} ${c.address}</a>` : ''}</div>`;
         })}`, { link: '' });
@@ -158,6 +184,50 @@ export function widget(w, ctx) {
       const embed = ctx.videoEmbed(watchUrl);
       return box(w, html`${w.title ? html`<h2>${w.title}</h2>` : ''}${embed ? html`<div class="m-video"><iframe src="${embed}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="Livestream"></iframe></div>`
         : html`<a class="btn primary" href="${watchUrl}" target="_blank" rel="noopener">${icon('play')} Watch</a>`}`, { link: '' });
+    }
+    case 'quicklinks': {
+      // Four ways in. A tile is left out when that part of the app isn't set up (the builder preview keeps them all).
+      const givable = app.giving || app.config.give_url;
+      const tiles = [
+        givable || ctx.edit ? { label: 'Give', ic: 'heart', to: '#/give' } : null,
+        { label: 'Events', ic: 'calendar', to: `#/${tabFor('events')}` },
+        { label: 'Watch live', ic: 'play', to: `#/${tabFor('watch')}` },
+        { label: 'Connect', ic: 'hand', to: `#/${tabFor('connect')}` },
+      ].filter(Boolean);
+      return box(w, html`<span class="w-sec">${w.title || 'Quick links'}</span><div class="w-quick">${tiles.map((t) => html`<a href="${t.to}">${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });
+    }
+    case 'attention': {
+      // Read only: the counts the hub's dashboard already works out for this account, nothing more.
+      const a = ctx.dash?.attention;
+      if (!a) return ctx.edit ? placeholder(w, 'Shows leaders what needs them this week') : null;
+      const tiles = [
+        [a.open_spots, 'open spots this week'], [a.not_replied, 'people haven’t replied'], [a.declines, 'declined spots to cover'],
+        [a.connect_cards, 'connect cards to follow up'], [a.signups, 'new app sign-ups'], [a.forms_new, 'new form replies'],
+      ].filter(([n]) => n > 0).slice(0, 6);
+      return box(w, html`<div class="card-head"><h2>${w.title || 'Needs your attention'}</h2></div>
+        ${tiles.length ? html`<div class="w-attn">${tiles.map(([n, label], i) => html`<div class="${i === 0 ? 'hot' : ''}"><b class="w-big">${n}</b><span>${label}</span></div>`)}</div>`
+          : html`<p class="w-sub tw-none">Nothing needs you right now. Enjoy the week.</p>`}
+        <a class="small w-foot" href="${hubHref(app, '')}">Open the dashboard ${icon('forward', 'ic small-ic')}</a>`, { link: '' });
+    }
+    case 'weekservices': {
+      const list = ctx.dash?.services;
+      if (!list) return ctx.edit ? placeholder(w, 'Shows leaders this week’s services') : null;
+      return box(w, html`<div class="card-head"><h2>${w.title || 'This week’s services'}</h2></div>
+        ${list.length ? list.slice(0, 6).map((s) => html`<div class="w-svc"><div class="row"><span class="grow"><b>${fmtDate(s.starts_at, { weekday: 'short' })} · ${fmtTime(s.starts_at)}</b><br><span class="w-sub">${s.campus_short || s.campus}${s.title ? ` · ${s.title}` : ''}</span></span>
+          ${s.needed ? (s.open_total ? html`<span class="pill warn">${s.open_total} open</span>` : html`<span class="pill good">${icon('check')} Filled</span>`) : html`<span class="pill">No spots set</span>`}</div>
+          ${s.needed ? html`<span class="w-meter" role="img" aria-label="${s.filled} of ${s.needed} spots filled"><i style="width:${Math.min(100, Math.round((s.filled / s.needed) * 100))}%"></i></span>` : ''}</div>`)
+          : html`<p class="w-sub tw-none">No services this week.</p>`}`, { link: '' });
+    }
+    case 'quickactions': {
+      const sw = app.user?.switches || {};
+      const leader = atLeastLeader(app.user);
+      const acts = [
+        leader || sw.attendance ? { label: 'Take attendance', ic: 'check', to: hubHref(app, '#/take-attendance'), hot: true } : null,
+        leader ? { label: 'Schedule', ic: 'roster', to: hubHref(app, '#/schedule') } : null,
+        leader ? { label: 'People', ic: 'people', to: hubHref(app, '#/people') } : null,
+      ].filter(Boolean);
+      if (!acts.length) return ctx.edit ? placeholder(w, 'Shows leaders their shortcuts') : null;
+      return box(w, html`<span class="w-sec">${w.title || 'Quick actions'}</span><div class="w-quick">${acts.map((t) => html`<a class="${t.hot ? 'hot' : ''}" href="${t.to}">${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });
     }
     default:
       return null;

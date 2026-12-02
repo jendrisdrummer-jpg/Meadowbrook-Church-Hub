@@ -1350,6 +1350,33 @@ const MIGRATIONS = [
   ALTER TABLE site_assets ADD COLUMN crop TEXT NOT NULL DEFAULT '';
   ALTER TABLE site_assets ADD COLUMN rev INTEGER NOT NULL DEFAULT 1;
   `,
+  // 53: "Delete my account" requests (Apple 5.1.1(v)). The same statement as the claude/account-deletion branch (which has not
+  // merged yet), carried here word for word so this branch's own migration lands at number 54 and the two cannot take the same
+  // number. The column is only marked on a request; nothing in this release reads it. When that branch merges first, take its
+  // copy of this block (the text is identical) and keep 54 as it is.
+  `
+  ALTER TABLE users ADD COLUMN deletion_requested_at TEXT;
+  `,
+  // 54: the member app's redesigned Home (phase 1). users.app_layout is one account's choice of which member-app Home cards to
+  // show and in what order, as JSON {order:[cardId], hidden:[cardId]}; NULL follows the church's layout. A church that already
+  // saved its Home layout gets the new cards once, if it has none of that kind: the leaders' cards (Needs your attention, Quick
+  // actions, This week's services; nobody else can see them) and Quick links, so Events is one tap from Home.
+  `
+  ALTER TABLE users ADD COLUMN app_layout TEXT;
+  UPDATE settings SET value = json_set(value, '$.home', json((
+      SELECT json_group_array(json(v) ORDER BY k) FROM (
+        SELECT '{"id":"attention","type":"attention","size":"F","style":"card"}' v, -3.0 k
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'attention')
+        UNION ALL SELECT '{"id":"quickactions","type":"quickactions","size":"F","style":"card"}', -2.0
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quickactions')
+        UNION ALL SELECT '{"id":"weekservices","type":"weekservices","size":"F","style":"card"}', 0.2
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'weekservices')
+        UNION ALL SELECT '{"id":"quicklinks","type":"quicklinks","size":"F","style":"card"}', 0.3
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quicklinks')
+        UNION ALL SELECT value, key FROM json_each(settings.value, '$.home')
+      ))))
+    WHERE key = 'app_config' AND json_type(value, '$.home') = 'array';
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).
