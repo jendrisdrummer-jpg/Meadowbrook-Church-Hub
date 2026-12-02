@@ -157,6 +157,6 @@ No migrations. The owner merged it after a fresh backup; Render showed Live and 
 - #228: App sign-ups as cards on a phone; the lone Give tile on member Home is a compact row.
 - Docs only: #226 (merge log).
 
-No migrations (schema stays at 52). The owner merged it after a fresh backup; Render showed Live and Checks reported nothing wrong. Per-device light/dark on the owner's own phone and laptop: not yet confirmed. Rollback: none so far.
+No migrations (schema stays at 52). The owner merged it after a fresh backup; Render showed Live and Checks reported nothing wrong. The owner confirmed light/dark now stays per device on their phone and laptop. Rollback: none so far.
 
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
