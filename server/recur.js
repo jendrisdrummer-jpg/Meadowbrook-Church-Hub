@@ -167,7 +167,9 @@ function monthDays(rule, y, mo, startDom) {
 //   timed:   { key, startMs, endMs }          key is the start instant, "YYYY-MM-DDTHH:MM:SSZ"
 //   all day: { key, startDay, endDay }        key is the first date; endDay is exclusive ("YYYY-MM-DD")
 // `info.repeatsUnsupported` is true when the rule is outside the subset (only the first date is returned then).
-export function expand(ev, range, { cap = 1000 } = {}) {
+// `budget` ({ left }) is shared by every series in one request: each loop period spends one, and when it runs out the series
+// stops and `info.budgetHit` is set, so a calendar full of long or never-matching rules can't hold the server.
+export function expand(ev, range, { cap = 1000, budget = null } = {}) {
   const allDay = Boolean(ev.all_day);
   const startDate = parseDay(ev.starts_at);
   const timeOfDay = allDay ? null : { h: Number(ev.starts_at.slice(11, 13)), mi: Number(ev.starts_at.slice(14, 16)), s: Number(ev.starts_at.slice(17, 19)) || 0 };
@@ -228,7 +230,13 @@ export function expand(ev, range, { cap = 1000 } = {}) {
   const months = rule.bymonth ? new Set(rule.bymonth) : null;
   const weekdays = rule.byday ? new Set(rule.byday.map((b) => b.dow)) : null;
 
+  // Days well before the window are only counted (for COUNT), never turned into instants: the zone maths is the slow part.
+  const lengthDays = allDay ? length : Math.ceil(length / DAY);
+  const windowFrom = Math.floor((allDay ? range.fromDay * DAY : range.fromMs) / DAY) - lengthDays - 2;
+  const windowTo = Math.ceil((allDay ? range.toDay * DAY : range.toMs) / DAY) + 2;
+
   for (; periods < LIMITS.maxPeriods; i++, periods++) {
+    if (budget && --budget.left < 0) return { occurrences: out, info: { ...info, budgetHit: true } };
     let cands; // whole-day numbers in this period, ascending
     if (rule.freq === 'DAILY') {
       const n = startDate + i * rule.interval;
@@ -256,10 +264,12 @@ export function expand(ev, range, { cap = 1000 } = {}) {
     for (const n of cands) {
       if (n < startDate) continue;
       if (n > lastDay || (untilDay !== null && n > untilDay)) return { occurrences: out, info };
-      const o = make(n, allDay ? null : wallToMs(...ymd(dayText(n)), timeOfDay.h, timeOfDay.mi, timeOfDay.s, ev.tzid));
-      if (!allDay && untilMs !== null && o.startMs > untilMs) return { occurrences: out, info };
       counted++;
       if (rule.count !== null && counted > rule.count) return { occurrences: out, info };
+      if (n < windowFrom) continue; // before the window: counted, nothing more
+      if (n > windowTo) return { occurrences: out, info };
+      const o = make(n, allDay ? null : wallToMs(...ymd(dayText(n)), timeOfDay.h, timeOfDay.mi, timeOfDay.s, ev.tzid));
+      if (!allDay && untilMs !== null && o.startMs > untilMs) return { occurrences: out, info };
       if (allDay ? o._s >= range.toDay : o._s >= range.toMs) return { occurrences: out, info };
       if (overlaps(o) && !excluded(o, n)) {
         out.push(done(o));

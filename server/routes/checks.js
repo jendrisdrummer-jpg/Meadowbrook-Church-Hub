@@ -88,7 +88,7 @@ export function productionChecks(db, env = process.env, { ip, codeCapHitAt = 0, 
   const cal = sourceRow(db);
   const calSet = sourceConfigured(env);
   const staleH = cal.last_ok_at ? (now().getTime() - Date.parse(cal.last_ok_at)) / 3600e3 : null;
-  const calIgnored = hosted && testBaseRequested(env) && !testBaseAllowed(env);
+  const calIgnored = testBaseRequested(env) && !testBaseAllowed(env); // RENDER or NODE_ENV=production
   add('calendar_source', 'Google calendar copy', !calSet ? 'info' : cal.held_at || cal.error_code || calIgnored || staleH === null || staleH > 2 ? 'warn' : 'ok',
     !calSet ? 'Not added yet. It is optional: add MB_CALENDAR_SOURCE_URL in Render (see docs/api.md) to show the Google calendar on the Calendar page.'
       : [`Address set (MB_CALENDAR_SOURCE_URL).`,

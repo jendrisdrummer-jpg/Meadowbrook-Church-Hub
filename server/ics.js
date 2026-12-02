@@ -355,5 +355,10 @@ export function readCalendar(text) {
       if (e instanceof IcsError) skip(e.code); else skip('unreadable');
     }
   }
+  // A changed copy of one date of a private series is private too, even when Google didn't repeat the CLASS on it.
+  const privateSeries = new Set(events.filter((e) => e.private && !e.recurrence_id && e.uid).map((e) => e.uid));
+  for (const e of events) {
+    if (e.recurrence_id && !e.private && privateSeries.has(e.uid)) Object.assign(e, { private: 1, title: 'Busy', location: '', description: '' });
+  }
   return { events, zone: calZone, skipped };
 }

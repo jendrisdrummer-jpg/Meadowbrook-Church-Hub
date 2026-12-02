@@ -199,6 +199,7 @@ export function displayZone(db) {
 
 export const MAX_RANGE_DAYS = 400;
 const MAX_OCCURRENCES = 3000;
+const WORK_BUDGET = 200_000; // loop periods for the whole request, across every repeating event
 
 const hm = (w) => `${pad(w.y, 4)}-${pad(w.mo)}-${pad(w.d)}T${pad(w.h)}:${pad(w.mi)}`;
 
@@ -219,12 +220,15 @@ export function listOccurrences(db, from, to) {
 
   const out = [];
   let truncated = false;
+  const budget = { left: WORK_BUDGET };
   for (const r of rows) {
+    if (truncated) break;
     if (r.status === 'CANCELLED') continue;
     let exdates = [];
     try { exdates = JSON.parse(r.exdates || '[]'); } catch { /* none */ }
     const ev = { ...r, exdates, rrule: r.recurrence_id ? '' : r.rrule };
-    const { occurrences, info } = expand(ev, range, { cap: 1000 });
+    const { occurrences, info } = expand(ev, range, { cap: 1000, budget });
+    if (info.budgetHit) truncated = true;
     const skip = !r.recurrence_id ? replaced.get(r.uid) : null;
     for (const o of occurrences) {
       if (skip?.has(o.key)) continue;

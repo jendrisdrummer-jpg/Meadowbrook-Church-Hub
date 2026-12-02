@@ -414,6 +414,9 @@ test('the test override is ignored on a live server (RENDER or NODE_ENV=producti
   assert.equal(row.status, 'warn');
   assert.match(row.detail, /MB_CALENDAR_TEST_BASE is set but ignored/);
   for (const s of [...SECRETS, base, 'calendar.google.com']) assert.ok(!row.detail.includes(s), `Checks row doesn't hold ${s}`);
+  // NODE_ENV=production alone (no RENDER) is just as live.
+  const prod = productionChecks(db, { NODE_ENV: 'production', MB_CALENDAR_SOURCE_URL: ADDRESS, MB_CALENDAR_TEST_BASE: base }, { now }).checks.find((c) => c.id === 'calendar_source');
+  assert.match(prod.detail, /MB_CALENDAR_TEST_BASE is set but ignored/);
 });
 
 test('Settings → Checks shows only set / last good fetch / last error code', async () => {
@@ -449,6 +452,23 @@ test('offline mode (MB_OFFLINE) never contacts Google, and the copy stays', asyn
   } finally { delete process.env.MB_OFFLINE; }
   await stillThere('offline');
   assert.equal((await refresh()).data.ok, true, 'back online, the next refresh clears it');
+});
+
+test('hundreds of heavy repeat rules cannot hold the server: a 2027 window answers fast', async () => {
+  const ins = db.prepare("INSERT INTO calendar_source_events (source_id, uid, title, starts_at, ends_at, tzid, rrule) VALUES (1, ?, 'Heavy', '2000-01-01T09:00:00', '2000-01-01T10:00:00', 'America/Chicago', ?)");
+  const saved = db.prepare('SELECT * FROM calendar_source_events').all();
+  db.exec('DELETE FROM calendar_source_events');
+  for (let i = 0; i < 300; i++) { ins.run(`count-${i}`, 'FREQ=DAILY;COUNT=3660'); ins.run(`never-${i}`, 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30'); }
+  const started = Date.now();
+  const r = await list('admin', 'from=2027-01-01&to=2027-01-31');
+  const took = Date.now() - started;
+  assert.equal(r.status, 200);
+  assert.ok(took < 1000, `took ${took} ms`);
+  assert.equal(r.data.truncated, true, 'the work budget was hit and the page says so');
+  db.exec('DELETE FROM calendar_source_events');
+  const back = db.prepare("INSERT INTO calendar_source_events (id, source_id, uid, recurrence_id, title, starts_at, ends_at, all_day, tzid, location, description, rrule, exdates, status, private) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  for (const e of saved) back.run(e.id, e.uid, e.recurrence_id, e.title, e.starts_at, e.ends_at, e.all_day, e.tzid, e.location, e.description, e.rrule, e.exdates, e.status, e.private);
+  assert.equal((await list('admin')).data.truncated, false);
 });
 
 test('the code can only read: the only HTTP method in the calendar source is GET', () => {

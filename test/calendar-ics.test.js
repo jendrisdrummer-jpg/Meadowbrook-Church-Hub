@@ -229,3 +229,28 @@ test('repeat rules: caps, a rule that never matches, and a window that starts mi
   assert.deepEqual(keys({ starts_at: '2027-01-04T10:00:00', ends_at: '', tzid: 'UTC', rrule: 'FREQ=DAILY;COUNT=3', exdates: ['2027-01-05'] }, '2027-01-01T00:00:00Z', '2027-02-01T00:00:00Z'),
     ['2027-01-04T10:00:00Z', '2027-01-06T10:00:00Z']);
 });
+
+test('an override of a private series is private too, even without its own CLASS', () => {
+  const r = readCalendar(cal(
+    'UID:p1\r\nDTSTART:20270301T100000Z\r\nRRULE:FREQ=WEEKLY\r\nCLASS:PRIVATE\r\nSUMMARY:Counseling with A',
+    'UID:p1\r\nRECURRENCE-ID:20270308T100000Z\r\nDTSTART:20270308T120000Z\r\nSUMMARY:Counseling with A (moved)\r\nLOCATION:Study\r\nDESCRIPTION:Private notes',
+    'UID:open\r\nRECURRENCE-ID:20270308T100000Z\r\nDTSTART:20270308T120000Z\r\nSUMMARY:Public change\r\nLOCATION:Hall',
+  ));
+  const [master, override, open] = r.events;
+  assert.deepEqual([master.title, override.title, override.location, override.description, override.private], ['Busy', 'Busy', '', '', 1]);
+  assert.deepEqual([open.title, open.location, open.private], ['Public change', 'Hall', 0], 'a different series is untouched');
+  assert.ok(!JSON.stringify(r).includes('Counseling') && !JSON.stringify(r).includes('Private notes'));
+});
+
+test('a long COUNT series is counted cheaply and still right', () => {
+  const ev = { starts_at: '2020-01-01T09:00:00', ends_at: '', tzid: CHI, rrule: 'FREQ=DAILY;COUNT=3660' };
+  const started = Date.now();
+  const got = keys(ev, '2027-01-01T00:00:00Z', '2027-02-01T00:00:00Z');
+  assert.equal(got.length, 31);
+  assert.equal(got[0], '2027-01-01T15:00:00Z');
+  assert.ok(Date.now() - started < 300);
+  // The work budget stops a series that would spend more than the request has left.
+  const budget = { left: 100 };
+  const out = expand({ ...ev, starts_at: '2000-01-01T09:00:00' }, range('2027-01-01T00:00:00Z', '2027-02-01T00:00:00Z'), { budget });
+  assert.equal(out.info.budgetHit, true);
+});

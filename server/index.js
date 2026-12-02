@@ -319,7 +319,7 @@ function startLive(port) {
     setInterval(() => sendDueAnnouncements(db), 60e3).unref();
     // The read-only copy of the Google calendar (Calendar page): every 15 minutes, once the address is set in Render.
     // It never throws and never writes to Google; a failed try keeps the last good copy.
-    const calendarCopy = () => { if (sourceConfigured()) refreshSource(db); };
+    const calendarCopy = () => { if (sourceConfigured()) refreshSource(db).catch(() => console.error('Google calendar copy: refresh failed (internal).')); };
     setTimeout(calendarCopy, 45e3).unref();
     setInterval(calendarCopy, REFRESH_EVERY_MS).unref();
     // Expired sessions and old sign-in codes, once a day (and shortly after start-up).
