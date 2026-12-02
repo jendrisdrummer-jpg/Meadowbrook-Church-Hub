@@ -6,16 +6,15 @@ import { Router } from 'express';
 import { requireSiteEditor } from '../auth.js';
 import { assetMap } from '../site/asset-map.js';
 import { getSetting, setSetting } from '../db.js';
+import { MENU, MENU_KEY, MAX_ROWS, livePages as livePagesFor, readMenu as readMenuFor } from '../site/menu.js';
 import { HttpError, bad, notFound, int, str, audit } from '../http.js';
 import {
   LIMITS, PAGE_TEMPLATES, byteLength, STARTER_SET, cleanDoc, cleanText, buildTemplate, templateTitle, slugProblem, slugify, publishWarnings,
 } from '../../public/js/site/registry.js';
 
-const MAX_ROWS = 200; // live and deleted pages together, so the list is always complete
 // The site menu (R2): Home first and always, then up to 6 top-level items (pages or folders), one level of folders,
-// up to 6 pages in a folder. Stored in the settings table as the site's globals, not in each page.
-const MENU = { top: 6, folder: 6, label: 40, key: 12 };
-const MENU_KEY = 'site_menu';
+// up to 6 pages in a folder. Stored in the settings table as the site's globals, not in each page. Reading it lives in
+// server/site/menu.js, so the header draws the same menu.
 const tooBig = () => new HttpError(413, `That page is too big (the limit is ${LIMITS.docBytes / 1024} KB). Try moving some of it to another page.`);
 
 export default function websiteRoutes(db) {
@@ -64,29 +63,8 @@ export default function websiteRoutes(db) {
     return out;
   };
 
-  const livePages = () => db.prepare(`SELECT id, slug, nav FROM site_pages WHERE deleted_at IS NULL ORDER BY COALESCE(json_extract(nav, '$.sort'), 9999), slug LIMIT ${MAX_ROWS}`).all();
-
-  // The menu as stored, with pages that were deleted (or never existed) quietly left out and nothing listed twice.
-  // With nothing stored yet: the pages marked "in the menu" in the old nav field, or else the first few main pages.
-  function readMenu() {
-    const live = livePages();
-    const home = live.find((p) => p.slug === '');
-    const known = new Set(live.filter((p) => p.slug !== '').map((p) => p.id));
-    const stored = getSetting(db, MENU_KEY, null);
-    if (!stored || !Array.isArray(stored.items)) {
-      let ids = live.filter((p) => p.slug !== '' && parse(p.nav, {}).show).map((p) => p.id);
-      if (!ids.length) ids = live.filter((p) => p.slug !== '' && !p.slug.startsWith('locations/')).map((p) => p.id);
-      return { stored: false, rev: 0, items: ids.slice(0, MENU.top).map((id) => ({ type: 'page', id })), homeId: home?.id ?? null };
-    }
-    const seen = new Set();
-    const take = (id) => (known.has(id) && !seen.has(id) ? (seen.add(id), true) : false);
-    const items = [];
-    for (const it of stored.items) {
-      if (it.type === 'folder') items.push({ type: 'folder', key: it.key, label: it.label, children: (it.children || []).filter(take).map((id) => id) });
-      else if (take(it.id)) items.push({ type: 'page', id: it.id });
-    }
-    return { stored: true, rev: Number.isInteger(stored.rev) ? stored.rev : 1, items, homeId: home?.id ?? null };
-  }
+  const livePages = () => livePagesFor(db);
+  const readMenu = () => readMenuFor(db);
 
   // Strict check of what the browser sends. Every problem is a plain sentence.
   function checkMenu(raw) {

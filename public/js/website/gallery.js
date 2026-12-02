@@ -1,7 +1,7 @@
 // The Sections gallery (R4, v1): a large native <dialog> with the categories on the left and a picture of every
 // ready-made section on the right. Each picture is the real section, drawn by the same renderer and stylesheet as
-// the site, in a small inert frame (so it is the church's own look, and when themes arrive in R8 the pictures follow
-// them for free). Choosing one adds it and, unless "keep this open" is ticked, closes the gallery.
+// the site, in a small inert frame (so it is the church's own look: with the theme's stylesheet linked, the pictures follow
+// the church's theme, R8). Choosing one adds it and, unless "keep this open" is ticked, closes the gallery.
 import { html, mount, icon, trapTab, $ } from '../lib.js';
 import { SECTION_TEMPLATES, SECTION_CATEGORIES, has } from '../site/registry.js';
 import { renderPage } from '../site/render.js';
@@ -12,12 +12,12 @@ const FRAME_H = 380;
 
 // One section as a small web page. Nothing here is typed by a person: the section comes from the registry, and the
 // renderer escapes everything. The frame is sandboxed with no scripts at all.
-export function thumbDoc(id, church = '') {
+export function thumbDoc(id, church = '', themeHref = '') {
   const t = has(SECTION_TEMPLATES, id) ? SECTION_TEMPLATES[id] : null;
   if (!t) return '';
   const doc = addSection({ v: 1, sections: [] }, 0, id, { sample: true, church }).doc;
   const body = renderPage(doc, {}, {}, { sketch: true }).html;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${FRAME_W}"><link rel="stylesheet" href="/site/site.css"><style>html{overflow:hidden}body{background:#fff}main{min-height:100vh;display:flex;flex-direction:column}main>.sec{flex:1;display:flex;flex-direction:column;justify-content:center}.sec-in:empty::after{content:'An empty section. Blocks go here.';display:block;padding:28px;text-align:center;color:#4a5565;border:2px dashed #6b7686;border-radius:12px}</style></head><body><main>${body}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${FRAME_W}"><link rel="stylesheet" href="/site/site.css">${/^\/site\/theme\.css\?[A-Za-z0-9=&_.-]{1,200}$/.test(themeHref) ? `<link rel="stylesheet" href="${themeHref}">` : ''}<style>html{overflow:hidden}main{min-height:100vh;display:flex;flex-direction:column}main>.sec{flex:1;display:flex;flex-direction:column;justify-content:center}.sec-in:empty::after{content:'An empty section. Blocks go here.';display:block;padding:28px;text-align:center;color:#4a5565;border:2px dashed #6b7686;border-radius:12px}</style></head><body><main>${body}</main></body></html>`;
 }
 
 // What the grid shows for a category and a search. Pure, so it is tested without a browser.
@@ -35,14 +35,14 @@ export function galleryItems(category = 'All', query = '') {
     .map(([id, t]) => ({ id, label: t.label, hint: t.hint, category: t.category }));
 }
 
-const card = (it, church) => html`<li class="se-card">
-  <div class="se-thumb" aria-hidden="true"><iframe class="se-thumb-f" sandbox="" inert tabindex="-1" loading="lazy" title="" srcdoc="${thumbDoc(it.id, church)}" style="width:${FRAME_W}px;height:${FRAME_H}px"></iframe></div>
+const card = (it, church, themeHref) => html`<li class="se-card">
+  <div class="se-thumb" aria-hidden="true"><iframe class="se-thumb-f" sandbox="" inert tabindex="-1" loading="lazy" title="" srcdoc="${thumbDoc(it.id, church, themeHref)}" style="width:${FRAME_W}px;height:${FRAME_H}px"></iframe></div>
   <button type="button" class="se-cardbtn" data-tpl="${it.id}"><b>${it.label}</b><span class="muted small">${it.hint}</span></button>
 </li>`;
 
 // Opens the gallery. `add(id)` is called for every choice; it throws nothing the gallery needs to handle.
 // Resolves when the gallery closes.
-export function openGallery({ add, church = '' }) {
+export function openGallery({ add, church = '', themeCss = '' }) {
   return new Promise((resolve) => {
     const d = document.createElement('dialog');
     d.className = 'se-gallery';
@@ -67,7 +67,7 @@ export function openGallery({ add, church = '' }) {
     const fit = () => { const w = $('.se-thumb', d)?.clientWidth || 0; if (w) grid.style.setProperty('--k', String(w / FRAME_W)); };
     const drawGrid = () => {
       const items = galleryItems(category, query);
-      mount(grid, items.length ? html`<ul class="se-cards" role="list">${items.map((it) => card(it, church))}</ul>` : html`<div class="se-gal-none"><p>No sections match “${query.trim()}”.</p><button type="button" class="btn" data-act="show-all">Show all sections</button></div>`);
+      mount(grid, items.length ? html`<ul class="se-cards" role="list">${items.map((it) => card(it, church, themeCss))}</ul>` : html`<div class="se-gal-none"><p>No sections match “${query.trim()}”.</p><button type="button" class="btn" data-act="show-all">Show all sections</button></div>`);
       fit();
     };
     drawCats();

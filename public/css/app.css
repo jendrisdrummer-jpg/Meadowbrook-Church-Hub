@@ -2227,3 +2227,53 @@ dialog.md-panel.im-drawer { overflow: clip; }
 .person-info a { overflow-wrap: anywhere; }
 .alert { overflow-wrap: anywhere; }
 .chat-limit { margin: 0 0 6px; padding: 6px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); }
+
+/* ------------------------------------------------------------- Website: Theme (R8) */
+.th { display: grid; gap: 20px; max-width: 1280px; }
+.th-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.th-h { margin: 0 0 4px; font: 400 1.5rem/1.2 var(--serif); letter-spacing: -.01em; }
+.th-h2 { margin: 0 0 12px; font: 650 1.0625rem/1.2 var(--font); }
+.th-lead { margin: 0; max-width: 62ch; }
+.th-head-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.th-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+.th-card { display: grid; align-content: start; gap: 12px; padding: 12px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel); min-width: 0; }
+.th-card.on { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text); }
+.th-shot { margin: 0; }
+.th-nopage { display: grid; place-items: center; align-content: center; gap: 6px; min-height: 150px; padding: 12px; text-align: center; color: var(--muted); background: var(--panel-2); border-radius: 10px; font-size: 0.875rem; }
+.th-info { display: grid; gap: 4px; min-width: 0; }
+.th-name { margin: 0; font: 650 1.0625rem/1.25 var(--font); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.th-line, .th-meta { margin: 0; }
+.th-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.th-sw { display: inline-flex; border-radius: 6px; overflow: hidden; border: 1px solid var(--line-2); }
+.th-sw i { display: block; width: 18px; height: 18px; }
+.th-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.th-acts .btn { min-height: 44px; }
+.th-acts .btn.small { min-height: 40px; }
+.th-try { grid-template-columns: minmax(0, 1fr) 170px; }
+@media (max-width: 699px) { .th-try { grid-template-columns: minmax(0, 260px); justify-content: center; } .th-try .site-shot-fig.laptop { display: none; } .th-cards { grid-template-columns: minmax(0, 1fr); } }
+/* The Theme tab's drawers */
+.th-ctl { display: grid; gap: 14px; }
+.th-using { margin: 0; }
+.th-set { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 4px; }
+.th-set legend { padding: 0; margin-bottom: 2px; font: 650 0.875rem/1.3 var(--font); color: var(--text); }
+.th-hint { margin: 0 0 4px; }
+.th-opt { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 8px; border-radius: 10px; cursor: pointer; }
+.th-opt:hover { background: var(--hover); }
+.th-opt:has(input:checked) { background: var(--accent-soft); font-weight: 600; }
+.th-opt:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.th-opt input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent-text); }
+.th-opt > span { display: grid; min-width: 0; }
+.th-sub-l { font-weight: 400; }
+.th-colour { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.th-colour input[type=color] { width: 48px; height: 44px; padding: 2px; border: 1px solid var(--line-input); border-radius: var(--r-ctl); background: var(--panel); cursor: pointer; }
+.th-hex { width: 8.5rem; }
+.th-hex input { font-variant-numeric: tabular-nums; }
+.th-note { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 0; padding: 8px 10px; font-size: 0.8125rem; }
+.th-note ul { margin: 0; padding-left: 16px; }
+.th-ok { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; color: var(--good); }
+.th-sub { font: 650 0.875rem/1.3 var(--font); margin: 4px 0 2px; }
+.th-chips { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.th-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line-2); font-size: 0.8125rem; }
+.th-chip b { min-width: 6.5rem; }
+.th-chip i { font-style: normal; font-weight: 650; padding: 2px 10px; border-radius: 999px; }
+.th-tog { padding: 4px 0; }

@@ -16,6 +16,13 @@ const SPOT = { auto: '3:2', square: '1:1', '4-3': '4:3', '16-9': '16:9', '3-4': 
 // How wide a stored copy is: the big one is the photo itself; the small one is the same picture with its longest side at 800.
 const smallWidth = (a) => (Math.max(a.width, a.height) <= 800 ? a.width : a.width >= a.height ? 800 : Math.max(1, Math.round((800 * a.width) / a.height)));
 
+// A stored photo's address: its version (so a replaced file is fetched again) and, for the preview and the editor, the signed link an
+// editor was handed (a sandboxed page has no cookie to prove who it is; see server/site/file-token.js). The public site passes no token.
+export function assetUrl(name, size, a) {
+  const q = [a && Number.isInteger(a.rev) ? `v=${a.rev}` : '', a && typeof a.token === 'string' && /^\d{9,12}-[0-9a-f]{32}$/.test(a.token) ? `t=${a.token}` : ''].filter(Boolean).join('&');
+  return `/uploads/site/${name}-${size}${q ? `?${q}` : ''}`;
+}
+
 // The announcement bar (R7): site chrome above the page, not part of a page's document. Every word is escaped; the link goes through
 // the same check as every link; closing it is a hidden checkbox, so it works with no script (it returns on the next visit).
 export function renderAnnouncement(general, opts = {}) {
@@ -43,10 +50,7 @@ export function renderPage(doc, globals = {}, data = {}, opts = {}) {
   const info = (name) => (name && Object.hasOwn(assets, name) && assets[name] && typeof assets[name] === 'object' ? assets[name] : null);
   // A photo's address: its version (so a replaced file is fetched again) and, for the preview and the editor, the signed link an
   // editor was handed (a sandboxed page has no cookie to prove who it is; see server/site/file-token.js).
-  const url = (name, size, a) => {
-    const q = [a && Number.isInteger(a.rev) ? `v=${a.rev}` : '', a && typeof a.token === 'string' && /^\d{9,12}-[0-9a-f]{32}$/.test(a.token) ? `t=${a.token}` : ''].filter(Boolean).join('&');
-    return `/uploads/site/${name}-${size}${q ? `?${q}` : ''}`;
-  };
+  const url = assetUrl;
   // One <img> for a stored photo: the small copy for phones when there is one, the big one otherwise, with its true size so the
   // page doesn't jump as it loads. The first photo on the page loads at once; the rest wait until they are near the screen.
   const photo = (name, alt, cls, sizes, focal) => {
