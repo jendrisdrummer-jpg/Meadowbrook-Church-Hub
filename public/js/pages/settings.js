@@ -5,6 +5,10 @@ import { course, coursesLc } from '../labels.js';
 import { gradeLabel } from '../checkin-rules.js';
 import { backups } from './settings-backups.js';
 import { brandWarnings, suggestShade } from '../contrast.js';
+import { PALETTE_ROLES, PALETTE_ROLE_NAMES, fillPalette, readableOn } from '../palette.js';
+
+// What each optional colour is for, in plain words (Settings → Church, "More colours").
+const PALETTE_HINTS = { secondary: 'A second brand colour.', accent: 'A bright colour for small things like buttons.', dark: 'For dark bands and text.', light: 'For page backgrounds and light bands.' };
 
 const TABS = [['church', 'Church'], ['campuses', 'Campuses'], ['checkin', 'Check-in & attendance'], ['fields', 'Profile fields'], ['accounts', 'Sign-in & accounts'], ['import', 'Import people'], ['backups', 'Backups'], ['checks', 'Checks']];
 
@@ -53,7 +57,23 @@ async function church(panel) {
       <div class="color-row"><input type="color" name="brand_color" aria-label="Brand colour" value="${s.brand_color}"><code data-hex>${s.brand_color}</code>
         <button type="button" class="btn small ghost" data-reset>Reset</button></div>
       <div data-contrast class="stack" aria-live="polite"></div>
-      <span class="muted small">Used for buttons, links and highlights everywhere, including check-in and the sign-in page.</span></div>
+      <span class="muted small">Used for buttons, links and highlights everywhere, including check-in and the sign-in page.</span>
+      <span class="pal-note small" data-primary-note><b>Your primary colour also changes how the Hub and the member app look.</b></span></div>
+    <div class="field pal" data-palette role="group" aria-labelledby="pal-h">
+      <span id="pal-h">More colours <span class="muted">(optional)</span></span>
+      <span class="muted small">For your website’s designs. Leave one alone and we’ll work it out from your primary colour. The Hub and the member app use only the primary colour.</span>
+      ${PALETTE_ROLES.map((r) => html`<div class="pal-row" data-role="${r}">
+        <label class="pal-name" for="pal-${r}"><span>${PALETTE_ROLE_NAMES[r]}</span><span class="muted small">${PALETTE_HINTS[r]}</span></label>
+        <input type="color" id="pal-${r}" data-pal="${r}" value="#000000">
+        <span class="pal-state small" data-pal-state="${r}"></span>
+        <button type="button" class="btn small ghost pal-clear" data-pal-clear="${r}">Clear</button>
+      </div>`)}
+      <div class="pal-preview" data-pal-preview>
+        <div class="pal-band pal-b-light"><b>Welcome</b><span class="pal-link">A link</span><span class="pal-btn">Button</span></div>
+        <div class="pal-band pal-b-dark"><b>Dark band</b><span class="pal-chip">Secondary</span><span class="pal-btn2">Button</span></div>
+      </div>
+      <span class="muted small">Preview of how the colours sit together.</span>
+    </div>
     <div class="row end"><button class="btn primary">Save</button></div>
   </form>
   <form class="card stack" style="max-width:640px" data-courses>
@@ -63,6 +83,12 @@ async function church(panel) {
       <label class="field">One<input type="text" name="course_label" value="${s.course_label}" maxlength="30" placeholder="Course"></label>
       <label class="field">Many<input type="text" name="course_label_plural" value="${s.course_label_plural}" maxlength="30" placeholder="Courses"></label>
     </div>
+    <div class="row end"><button class="btn primary">Save</button></div>
+  </form>
+  <form class="card stack" style="max-width:640px" data-contact>
+    <h2 style="margin:0">Account questions</h2>
+    <p class="muted small" style="margin:0">When someone asks to delete their account in the app, they’re told to contact this person or address with questions. Leave it empty to say “the church office”.</p>
+    <label class="field">Who to contact<input type="text" name="account_contact" value="${s.account_contact || ''}" maxlength="200" placeholder="e.g. office@yourchurch.org"></label>
     <div class="row end"><button class="btn primary">Save</button></div>
   </form>
   <form class="card stack" style="max-width:640px" data-app>
@@ -107,6 +133,11 @@ async function church(panel) {
       church(panel);
     } catch (err) { fail(err); }
   };
+  const contact = panel.querySelector('[data-contact]');
+  contact.onsubmit = async (e) => {
+    e.preventDefault();
+    try { await save({ account_contact: contact.account_contact.value.trim() }); toast('Saved.'); } catch (err) { fail(err); }
+  };
   const app = panel.querySelector('[data-app]');
   app.onsubmit = async (e) => {
     e.preventDefault();
@@ -126,10 +157,29 @@ async function church(panel) {
     try { await del('/app-icon'); await refreshLogo(); church(panel); } catch (err) { fail(err); }
   });
   const form = panel.querySelector('form');
+  // The four optional colours: `chosen` is what the admin picked ('' = worked out from the primary), the picker shows the chosen
+  // colour or, until then, the worked-out one.
+  const chosen = { ...(s.brand_palette || {}) };
+  const drawPalette = () => {
+    const f = fillPalette(form.brand_color.value, chosen);
+    for (const r of PALETTE_ROLES) {
+      const input = panel.querySelector(`[data-pal=${r}]`);
+      input.value = f[r];
+      const st = panel.querySelector(`[data-pal-state=${r}]`);
+      st.textContent = chosen[r] ? f[r] : 'Worked out from your primary';
+      st.classList.toggle('is-code', Boolean(chosen[r]));
+      panel.querySelector(`[data-pal-clear=${r}]`).hidden = !chosen[r];
+    }
+    const pv = panel.querySelector('[data-pal-preview]');
+    const set = (k, v) => pv.style.setProperty(k, v);
+    set('--p-primary', f.primary); set('--p-secondary', f.secondary); set('--p-accent', f.accent); set('--p-dark', f.dark); set('--p-light', f.light);
+    set('--p-on-accent', readableOn(f.accent)); set('--p-on-secondary', readableOn(f.secondary)); set('--p-on-primary', readableOn(f.primary));
+  };
   const preview = () => {
     panel.querySelector('[data-hex]').textContent = form.brand_color.value;
     applyTheme(form.brand_color.value);
     checkContrast();
+    drawPalette();
   };
   // Low contrast is the owner's choice, so this only warns; saving is never blocked.
   const checkContrast = () => {
@@ -143,6 +193,9 @@ async function church(panel) {
     box.querySelector('[data-use]')?.addEventListener('click', (e) => { form.brand_color.value = e.currentTarget.dataset.use; preview(); });
   };
   checkContrast();
+  drawPalette();
+  panel.querySelector('[data-palette]').addEventListener('input', (e) => { const r = e.target.dataset?.pal; if (r) { chosen[r] = e.target.value; drawPalette(); } });
+  panel.querySelector('[data-palette]').addEventListener('click', (e) => { const b = e.target.closest('[data-pal-clear]'); if (b) { chosen[b.dataset.palClear] = ''; drawPalette(); panel.querySelector(`[data-pal=${b.dataset.palClear}]`).focus(); } });
   form.brand_color.oninput = preview;
   panel.querySelector('[data-reset]').onclick = () => { form.brand_color.value = '#135fd1'; preview(); };
   form.onsubmit = async (e) => {
@@ -150,6 +203,7 @@ async function church(panel) {
     try {
       const f = formData(form);
       f.group_types = f.group_types.split(',').map((t) => t.trim()).filter(Boolean); // one box, commas between
+      f.brand_palette = { v: 1, ...Object.fromEntries(PALETTE_ROLES.map((r) => [r, chosen[r] || ''])) };
       await save(f);
       Object.assign(state.settings, await get('/settings')); // a blank description comes back as the standard sentence
       document.querySelector('[data-church]').textContent = state.settings.church_name;
@@ -393,6 +447,14 @@ async function accounts(panel, q = '') {
       <span class="muted small">Staff can also <b>Lock</b> a single service so only admins can change it.</span></label>
     <div class="row end"><button class="btn primary">Save</button></div>
   </form>`}
+  ${list.deletion_requests?.length ? html`<div class="card" style="margin-top:14px" data-deletion-requests>
+    <h2>${list.deletion_requests.length === 1 ? 'One person has' : `${list.deletion_requests.length} people have`} asked to delete their account</h2>
+    <p class="muted small">They were told the office would reply within a few days. <b>Delete account</b> removes only the sign-in (the account, its sessions, devices and notifications). <b>Their record in People stays</b>: family, giving statements, serving history and notes are not touched, and you can archive or edit the person by hand. <b>Cancel request</b> keeps the account.</p>
+    ${list.deletion_requests.map((u) => html`<div class="row" style="flex-wrap:wrap;gap:8px;padding:8px 0;border-top:1px solid var(--line, rgba(128,128,128,.25))">
+      <div style="flex:1;min-width:200px"><span style="overflow-wrap:anywhere">${u.email}</span> <span class="pill">${u.role}</span>
+        <div class="small muted">${u.person_name ? html`<a href="#/people/${u.person_id}">${u.person_name}</a> in People · ` : 'Not linked to a person · '}Asked ${fmtUtcDate(u.requested_at)}</div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn small danger" data-deletion-approve="${u.id}">${icon('trash')} Delete account</button><button class="btn small" data-deletion-cancel="${u.id}">Cancel request</button></div></div>`)}
+  </div>` : ''}
   ${list.duplicate_links?.length ? html`<div class="card" style="margin-top:14px" data-duplicates>
     <h2>${list.duplicate_links.length === 1 ? 'One person has' : `${list.duplicate_links.length} people have`} more than one account</h2>
     <p class="muted small">Each person should have one account. Nothing has been changed. For each person below, decide which account should stay linked, then press <b>Find</b> next to the other one, open it and choose <b>Unlink</b>. Please don’t delete accounts to fix this. Once it’s sorted out, the hub enforces the rule by itself.</p>
@@ -495,6 +557,20 @@ async function accounts(panel, q = '') {
   };
   panel.querySelector('[data-search]').onsubmit = (e) => { e.preventDefault(); accounts(panel, e.target.q.value.trim()); };
   panel.onclick = async (e) => {
+    const delBtn = e.target.closest('[data-deletion-approve]');
+    if (delBtn) {
+      const u = list.deletion_requests.find((x) => x.id === Number(delBtn.dataset.deletionApprove));
+      if (!(await confirm('Delete this account?', `${u.email} is removed and signed out everywhere. If they sign in again later, they get a new account that is waiting to be linked. This can’t be undone. Their record in People${u.person_name ? ` (${u.person_name})` : ''}, giving, attendance and serving history all stay. You can archive or edit the person there by hand.`))) return;
+      try { await post(`/users/${u.id}/deletion-request/approve`); toast('Account deleted. Their record in People is unchanged.'); accounts(panel, q); } catch (err) { fail(err); }
+      return;
+    }
+    const cancelBtn = e.target.closest('[data-deletion-cancel]');
+    if (cancelBtn) {
+      const u = list.deletion_requests.find((x) => x.id === Number(cancelBtn.dataset.deletionCancel));
+      if (!(await confirm('Cancel this request?', `${u.email} keeps their account. They won’t be told automatically, so you may want to let them know.`, 'Cancel request', { danger: false }))) return;
+      try { await post(`/users/${u.id}/deletion-request/cancel`); toast('Request cancelled.'); accounts(panel, q); } catch (err) { fail(err); }
+      return;
+    }
     const findBtn = e.target.closest('[data-find]');
     if (findBtn) return accounts(panel, findBtn.dataset.find);
     const linkBtn = e.target.closest('[data-link-account]');

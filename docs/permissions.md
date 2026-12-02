@@ -72,7 +72,8 @@ including any added later, is **closed to a waiting account by default** with a 
 ("Your account isn’t connected to your church profile yet…", `not_linked: true`). It opens only:
 
 - **Its own account basics:** `GET /me`, `PATCH /me` (theme), `POST /me/link-request`, `GET /app/config`
-  (which carries `user.limited`, so the app can say why).
+  (which carries `user.limited`, so the app can say why), and `GET`, `POST` and `DELETE /me/deletion-request`
+  ("Delete my account", below): an account that made its own sign-in can ask for it to go.
 - **What a signed-out visitor can already reach**, handled as if signed out (the account is not passed to
   the route at all): public events (`GET /events`, `/events/:id`, sign-ups and `/event-signups/*`, so
   members-only events are 404 and a sign-up is recorded as a visitor's, never tied to the account), Watch
@@ -101,6 +102,31 @@ Staff find them in Connect → App sign-ups ("Waiting for confirmation"), and Se
   one person has the same email ([account-links.md](account-links.md)). Nothing links by email. Linking
   takes effect on the account's next request: no sign-out needed. Unlinking puts it back to waiting.
 - **Self sign-up:** staff set the person's status (Connect → App sign-ups, or People), as above.
+
+### Delete my account (a request an admin reviews; Apple 5.1.1(v), owner approved 1 Dec 2026)
+
+Every signed-in account, waiting ones included, can ask for its **own** sign-in account to be deleted
+(member app: More → Account → Delete my account; Hub: your name's menu → Delete my account).
+
+- **The person's routes** (`GET`/`POST`/`DELETE /me/deletion-request`) act only on `req.user`'s own account, never on an id
+  from the request, so nobody can ask for, see or take back anyone else's. `POST` needs `x-mb`, is limited to 5 tries an hour
+  per account (asking again and taking it back share the limit), is idempotent (the first time stays; no second notice or audit
+  line) and is refused in the public demo.
+- **At once, on the first ask:** the account's *other* sessions end and its push subscriptions are removed for every device, this one
+  included, so notifications are off everywhere (this device stays signed in so the person can read what happens next). Nothing else changes; the account still works until an admin decides.
+- **Admins decide** (`POST /users/:id/deletion-request/approve` or `/cancel`, both `requireRole('admin')`), under the same campus
+  rules as account management: a campus-limited admin sees and decides only accounts in reach (`accountInReach`), never their own
+  or another admin's. Nobody can approve their own request (400, "Ask another admin"), and the only admin can't be deleted.
+  Approve is refused (409) for an account that never asked, so it is not a second way to delete someone; the
+  campus check comes first, so an admin outside the account's campus gets 403 either way and learns nothing.
+- **Approve runs the existing account-delete code** (`removeAccount` in `routes/setup.js`, also behind `DELETE /users/:id`): the
+  account row (sessions and other sign-in rows cascade), push subscriptions, open streams and check-in access are removed, and
+  `user.deletion_approve` is audited with the admin who did it.
+- **It never touches People.** The person's record, family, giving, attendance, serving history and notes stay. Staff archive or
+  edit the person by hand. Signing in again with the same email later makes a new, empty account that waits to be linked (it is not blocked), as after any account delete.
+- **Who is told:** every other active admin who could manage that account (admins covering every campus always; a campus-limited admin only in reach), at most once per account per 24 hours, in the inbox and on the lock screen, in generic words (no name or email on either);
+  Settings → Sign-in & accounts lists who asked, and Settings → Checks has an "Account deletion requests" row that turns to
+  "Check" while any are waiting (it counts every request, whatever the campus, as Checks does for its other rows, and shows no names).
 
 ### The sign-in policy decides who may sign in, not who they are
 
@@ -188,12 +214,22 @@ whoever assigned a person any extra view: only staff enrol, and staff already se
 The right quiz answers (`correct`) go to staff and to Course managers switch holders (they build and edit the quizzes), never to a per-course manager or the enrolled person. Make-up videos and tests are not sent to a person until their make-up is open. Playback is
 YouTube, so a class video is only as private as an Unlisted link (anyone with the address can watch); don't put anything confidential in one.
 
+## Calendar: the Google copy (Phase 0)
+
+`server/calendar-access.js` is the one place that decides. **See it:** staff and up by default; an admin can change it to admins only or
+leaders and up (`calendar_sources.visible_to`, `PATCH /calendar/google/settings`, admins covering every campus). Volunteers (whatever
+switches they hold), waiting accounts, guests and the member app never see it, and it is not in search. **Campus limits do not apply**: Google
+events carry no campus, so a campus-limited staff member sees all of them (the page says so). **Refresh now:** any admin. **Confirm an empty
+answer, change who sees it or its name:** admins who cover every campus. The Calendar editor switch and the rest of the see-order come with
+the calendar PRs that follow. Every route checks `calendarAccess` after `requireRole`; the menu follows `canCalendar` in `GET /me`.
+
 ## Settings → Checks
 
 Admins only (`GET /admin/production-checks`). Shows whether this server is set up safely for real use; never
 shows a secret, only yes/no and non-secret values such as `MB_TRUST_PROXY`. It also shows the signed-in admin's own
 address as the server sees it (so they can compare it with a “what is my IP” site); that is returned only to that admin and isn't stored.
 **Empty families** (`GET /households/empty`, `POST /households/empty/remove`, admins only, campus-limited admins only for households at their own campuses, not church-wide ones): lists and removes households with no people at all (archived people count), no pickup people, no notes and no other table pointing at them. Removal is explicit (confirm naming the count), skips any family that gained a member since the list, runs in one transaction and is audited as `household.remove_empty` (ids and count).
+It also has a **Google calendar copy** row: not added yet (info), or set with the last good fetch time and the last error code (warn when the last try failed, an empty answer is held, the copy is over two hours old, or the test override is set on a live server). Never the address.
 It warns for an hour after the sign-in code limit for new accounts (`max_code_emails_per_hour`) was reached.
 
 **Sign-in policy in production:** use `invited` (or `directory`). Under `anyone`, sending a code to a new
@@ -519,3 +555,11 @@ Until then, review the authorised list in Settings → Sign-in & accounts (accou
 
 Tracked in [tech-debt.md](tech-debt.md): a page an account can't open shows "Something went
 wrong" instead of "You don't have access" (the server correctly refuses with 403).
+
+## Member app Home cards (redesign A)
+
+Which Home card an account gets is decided by `canSeeCard` in `public/js/app-widgets.js` (the server uses the same function to validate `PUT /me/app-layout`). Visitors and waiting accounts: the visitors' cards. Signed in: Your week, My tasks and the rest. Leaders (leader, staff, admin): Needs your attention and This week's services, which read `GET /dashboard` (its own role and campus rules decide the numbers). Quick actions: leaders, plus any account with the Attendance switch (the Take attendance link only; Schedule and People are leaders'). The cards never grant anything: each link opens a hub page that applies its own guard. `/app/config` now tells the app the account's own switches. A person's layout (`users.app_layout`) can only hide or reorder cards they may already see; announcements and the Please reply card can't be hidden.
+
+**Staff cards on the member app Home (Last Sunday, Bible studies, Life groups).** Audience `staff`: `canSeeCard` shows them to staff and admins only (`whoIs(...).staff`). A leader, a volunteer, a visitor and an account waiting to be connected never get them, **whatever switches they hold** (Attendance, Bible studies coordinator, Small groups team): the owner asked that they stay hidden from leaders, and where unsure we show less. `PUT /me/app-layout` refuses to name them for anyone else (400). The cards add no endpoint; they read the hub’s own: Last Sunday from `GET /attendance/summary` (leader and up, `campusFilter`, so a campus-limited staff account sees only its campuses), Bible studies and Life groups from `GET /dashboard/glance` (each card built only when the account passes that page’s guard and campus rule: `canStudies`, `canRunGroups` with `runnerGroupScope`). If a read is refused or fails the card is hidden. Tested in `test/app-staff-cards.test.js`.
+
+**Quick links tiles** (`tiles` on the Quick links card, saved with the rest of the app by `PUT /app/config`, which needs the Edit the app flag as before): a tile is a place in the app or an https website; the server refuses anything else (2 to 6 tiles, known places each once, label up to 20 characters, https only, an icon from the app’s set). Places meant for signed-in people (Serve, Groups, Chat, Tasks, My giving, My info) are left out for visitors and waiting accounts, and Give or My giving when giving isn’t set up. New websites are recorded in the audit log like other app links.

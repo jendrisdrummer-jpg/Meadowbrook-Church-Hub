@@ -99,6 +99,7 @@ export function toUser(row) {
     // Admins who cover every campus always can; a campus-limited admin needs the switch like anyone else (owner decision, 29 Nov 2026).
     siteEditor: Boolean(row.site_editor) || (row.role === 'admin' && !row.campus_ids),
     homeLayout: parseLayout(row.home_layout),
+    appLayout: parseLayout(row.app_layout), // the member app's own Home choice (a different set of cards from the hub's)
     // Waiting (audit M4, owner decision 1 Dec 2026): a plain volunteer account with no admin-given switch
     // that has no person in People, or whose person is an unconfirmed self sign-up (signed_up_at set and
     // status not regular/member; NOT IN so "inactive" doesn't open access). Until staff confirm them (set
@@ -155,7 +156,11 @@ export const NOT_LINKED_YET = 'Your account isn’t connected to your church pro
 
 // Routes a waiting account may use as itself: who am I, my theme, ask the office to link me, and the
 // app's config (which tells the app it is waiting).
-const OWN_ROUTES = new Set(['GET /me', 'PATCH /me', 'POST /me/link-request', 'GET /app/config']);
+// "Delete my account" (Apple 5.1.1(v)) is the account's own business too: a waiting account made its sign-in
+// itself and must be able to ask for it to go. These act only on req.user's own account; the person's
+// People record is never touched (an admin reviews the request).
+const OWN_ROUTES = new Set(['GET /me', 'PATCH /me', 'POST /me/link-request', 'GET /app/config',
+  'GET /me/deletion-request', 'POST /me/deletion-request', 'DELETE /me/deletion-request']);
 // Routes open to visitors that look at who is asking. A waiting account is treated as signed out
 // here, so members-only events and "my sign-up" never reach it.
 const VISITOR_ROUTES = [
@@ -556,7 +561,7 @@ export function authRoutes(app, db) {
     });
   }
 
-  // Public demo only: one click signs into one of four fixed, made-up accounts, with no password.
+  // Public demo only: one click signs into one of the fixed, made-up accounts, with no password.
   // The route does not exist unless MB_PUBLIC_DEMO=1 (the live Hub answers 404). The body names a
   // key, never an email, so nothing else can be signed into; a rate limit stops hammering.
   if (demo) {
@@ -570,6 +575,17 @@ export function authRoutes(app, db) {
       // A visitor playing admin may have changed these accounts; put role, switches and campuses back as seeded before signing in.
       db.prepare(`UPDATE users SET role = ?, active = 1, campus_ids = NULL, role_auto = 0, finance = 0, announce = 0, attendance = 0, app_editor = 0,
         studies = ?, courses = 0, life_groups = 0, site_editor = 0 WHERE id = ?`).run(account.role, account.studies ? 1 : 0, user.id);
+      // The waiting account is put back to waiting: linked to its made-up self sign-up, still a guest, so a staff "confirm"
+      // (status Regular or Member) or a link to someone else lasts only until the next click. If that person was removed it
+      // is left unlinked, which is waiting too.
+      if (account.waiting) {
+        const p = db.prepare('SELECT id FROM people WHERE email = ? ORDER BY id LIMIT 1').get(account.email);
+        if (p) {
+          db.prepare("UPDATE people SET status = 'guest', archived = 0, welcomed_at = NULL, signed_up_at = COALESCE(signed_up_at, datetime('now')) WHERE id = ?").run(p.id);
+          db.prepare('UPDATE users SET person_id = NULL WHERE person_id = ? AND id != ?').run(p.id, user.id);
+        }
+        db.prepare('UPDATE users SET person_id = ? WHERE id = ?').run(p?.id ?? null, user.id);
+      }
       startSession(db, req, res, user.id);
       res.json({ ok: true });
     });

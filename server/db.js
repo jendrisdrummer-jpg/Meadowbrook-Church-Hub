@@ -1350,6 +1350,71 @@ const MIGRATIONS = [
   ALTER TABLE site_assets ADD COLUMN crop TEXT NOT NULL DEFAULT '';
   ALTER TABLE site_assets ADD COLUMN rev INTEGER NOT NULL DEFAULT 1;
   `,
+  // 53: "Delete my account" requests (Apple 5.1.1(v)). The moment an account asked to be deleted, or NULL. It only
+  // marks a request for an admin to review: nothing is deleted by it, and it goes away with the account.
+  `
+  ALTER TABLE users ADD COLUMN deletion_requested_at TEXT;
+  `,
+  // 54: the member app's redesigned Home (phase 1). users.app_layout is one account's choice of which member-app Home cards to
+  // show and in what order, as JSON {order:[cardId], hidden:[cardId]}; NULL follows the church's layout. A church that already
+  // saved its Home layout gets the new cards once, if it has none of that kind and none already using the same id: the leaders' cards (Quick
+  // actions, This week's services; nobody else can see them; Needs your attention is left out by the owner's choice, 2 Dec) and Quick links, so Events is one tap from Home.
+  `
+  ALTER TABLE users ADD COLUMN app_layout TEXT;
+  UPDATE settings SET value = json_set(value, '$.home', json((
+      SELECT json_group_array(json(v) ORDER BY k) FROM (
+        SELECT '{"id":"quickactions","type":"quickactions","size":"F","style":"card"}' v, -2.0 k
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quickactions' OR json_extract(value, '$.id') = 'quickactions')
+        UNION ALL SELECT '{"id":"weekservices","type":"weekservices","size":"F","style":"card"}', 0.2
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'weekservices' OR json_extract(value, '$.id') = 'weekservices')
+        UNION ALL SELECT '{"id":"quicklinks","type":"quicklinks","size":"F","style":"card"}', 0.3
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quicklinks' OR json_extract(value, '$.id') = 'quicklinks')
+        UNION ALL SELECT value, key FROM json_each(settings.value, '$.home')
+      ))))
+    WHERE key = 'app_config' AND CASE WHEN json_valid(value) THEN json_type(value, '$.home') = 'array' ELSE 0 END;
+  `,
+  // 55: the read-only copy of the church's Google calendar (calendar plan, Phase 0). calendar_sources holds ONE row (id 1) of
+  // plain facts: its shown name, who sees it (admins, staff or leaders; staff by default), when it was last fetched and last fetched
+  // well, a short error code (http_404, timeout, too_big, parse_failed ...), how many events the copy holds, the calendar's own time
+  // zone name, and when an empty answer was held for an admin to confirm. The calendar's secret address is NOT here or anywhere in
+  // the database: it lives only in the MB_CALENDAR_SOURCE_URL environment variable. calendar_source_events is the copy itself, one
+  // row per event (a repeating event is one row, expanded when read). starts_at/ends_at are "YYYY-MM-DD" (all day, ends_at the day
+  // after) or the wall-clock "YYYY-MM-DDTHH:MM:SS" in tzid; recurrence_id marks a changed copy of one date of a series. Private
+  // events are stored as "Busy" with no place or description. Kept whole so a later "Bring these into the Hub" can import it.
+  `
+  CREATE TABLE calendar_sources (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT 'From Google',
+    kind TEXT NOT NULL DEFAULT 'ics_url' CHECK (kind IN ('ics_url')),
+    visible_to TEXT NOT NULL DEFAULT 'staff' CHECK (visible_to IN ('admins', 'staff', 'leaders')),
+    last_fetch_at TEXT,                              -- ISO time of the last try, good or not
+    last_ok_at TEXT,                                 -- ISO time of the last good copy
+    error_code TEXT NOT NULL DEFAULT '',             -- '' when the last try was fine
+    event_count INTEGER NOT NULL DEFAULT 0,
+    tz TEXT NOT NULL DEFAULT '',                     -- the calendar's own time zone name, e.g. America/Chicago
+    held_at TEXT,                                    -- an empty answer is being held for an admin to confirm
+    row_errors TEXT NOT NULL DEFAULT '{}'            -- JSON {code: count} of events the last good copy couldn't read
+  );
+  INSERT INTO calendar_sources (id) VALUES (1);
+  CREATE TABLE calendar_source_events (
+    id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL REFERENCES calendar_sources(id) ON DELETE CASCADE,
+    uid TEXT NOT NULL DEFAULT '',
+    recurrence_id TEXT NOT NULL DEFAULT '',          -- '' for the event itself; else the date of the series it replaces
+    title TEXT NOT NULL DEFAULT '',
+    starts_at TEXT NOT NULL,
+    ends_at TEXT NOT NULL DEFAULT '',
+    all_day INTEGER NOT NULL DEFAULT 0 CHECK (all_day IN (0, 1)),
+    tzid TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',            -- plain text, 2,000 characters at most
+    rrule TEXT NOT NULL DEFAULT '',
+    exdates TEXT NOT NULL DEFAULT '[]',              -- JSON list of skipped dates
+    status TEXT NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'TENTATIVE', 'CANCELLED')),
+    private INTEGER NOT NULL DEFAULT 0 CHECK (private IN (0, 1))
+  );
+  CREATE INDEX calendar_source_events_uid ON calendar_source_events (source_id, uid);
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

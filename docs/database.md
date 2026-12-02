@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (52 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (55 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -30,13 +30,13 @@ Arrows show the main references.
 ### Church, people and access
 | Table | Purpose |
 |---|---|
-| `settings` | Key → JSON value: church name, brand colour, app config (migration 37 put the "This week" card first on a saved Home layout once), media/podcast/mux settings, backup state, live state… |
+| `settings` | Key → JSON value: church name, brand colour (`brand_color`, the primary), `brand_palette` (`{v: 1, secondary, accent, dark, light}`, `#rrggbb` or `''` = derived from the primary at read time by `public/js/palette.js`; no migration), app config (migration 37 put the "This week" card first on a saved Home layout once), media/podcast/mux settings, backup state, live state… |
 | `campuses` | Campuses with time zone, colour, address, and `attendance_mode` (migration 36: `names`, `headcount` or `both`, which screen Take attendance opens first). Most data is campus-scoped. |
 | `serving_campuses` → people, campuses | Campuses a volunteer can serve at (migration 32). No rows = home campus only (`people.campus_id`); no rows and no home campus = any campus. Rules in `server/eligibility.js`. |
 | `households` → campuses | Families: address, phone, notes. |
 | `people` → households, campuses | Everyone in the directory (names up to 100 characters; birthdate a real past date; email shaped like `x@y.z`): contact, birthdate, grade, status, photo, **allergies, medical notes**, sign-up/welcome dates. |
 | `household_pickups` → households | Who may pick up the kids. Only `people.household_id` (set null) and this table (cascade) point at `households`; the empty-families tool (Settings → Checks) reads the foreign keys from the schema, so it never removes a household anything still uses. |
-| `users` → people | Sign-in accounts: `role`, `campus_ids` (JSON or NULL = all), `finance`, `announce`, `courses` (migration 44: the Course managers switch), `attendance` (migration 36: may take attendance at its campuses), `studies` (migration 41: the Bible studies coordinator flag), `life_groups` (migration 45: the small groups team flag; may run small groups at its campuses and see members’ phone and email, nothing else; off for everyone at first), `home_layout` (migration 39: JSON `{order:[cardId], hidden:[cardId]}`, one person's Customise Home choice; NULL = the standard Home), `app_editor` (migration 38: may open the App Builder and save the app; admins always can; off for everyone at first), `site_editor` (migration 47: may open the Website page and, in later steps, build and publish the church website; admins always can; off for everyone at first), `role_auto` (leader via team), `password_hash`, `notify` prefs, `theme` (no longer used by the UI: light/dark is now per device in the browser; the column and `PATCH /me {theme}` remain; `light`, `dark` or `device`; new accounts start as `device`, and migration 37 moved accounts still on the old `light` default to `device`), `link_requested_at` (an unlinked account last asked the office to link it). One account per person: index `users_person_unique` (unique where `person_id` is set) is created at startup by `ensureAccountLinkIndex` in `db.js` only when no duplicates exist, not by a migration (see [account-links.md](account-links.md)). |
+| `users` → people | Sign-in accounts: `role`, `campus_ids` (JSON or NULL = all), `finance`, `announce`, `courses` (migration 44: the Course managers switch), `app_layout` (migration 54: the member app's own Home choice, JSON `{order, hidden}` of the church's card ids, NULL = follow the church's layout; separate from `home_layout`, which is the hub's), `attendance` (migration 36: may take attendance at its campuses), `studies` (migration 41: the Bible studies coordinator flag), `life_groups` (migration 45: the small groups team flag; may run small groups at its campuses and see members’ phone and email, nothing else; off for everyone at first), `home_layout` (migration 39: JSON `{order:[cardId], hidden:[cardId]}`, one person's Customise Home choice; NULL = the standard Home), `app_editor` (migration 38: may open the App Builder and save the app; admins always can; off for everyone at first), `site_editor` (migration 47: may open the Website page and, in later steps, build and publish the church website; admins always can; off for everyone at first), `role_auto` (leader via team), `password_hash`, `notify` prefs, `theme` (no longer used by the UI: light/dark is now per device in the browser; the column and `PATCH /me {theme}` remain; `light`, `dark` or `device`; new accounts start as `device`, and migration 37 moved accounts still on the old `light` default to `device`), `link_requested_at` (an unlinked account last asked the office to link it), `deletion_requested_at` (migration 53: when the account asked, in the app, to be deleted, or NULL. It only marks a request for an admin to review; it deletes nothing and is cleared by Cancel or by the person, and goes with the account if an admin deletes it. No separate table: the request, who decided and when are in `audit_log` as `user.deletion_request`, `user.deletion_withdraw`, `user.deletion_approve`, `user.deletion_cancel`). One account per person: index `users_person_unique` (unique where `person_id` is set) is created at startup by `ensureAccountLinkIndex` in `db.js` only when no duplicates exist, not by a migration (see [account-links.md](account-links.md)). |
 | `sessions` → users | Sign-in sessions. `token` is the sha256 hex of the cookie value (never the cookie itself); rows from before hashing are converted on startup. Index `sessions_user` on `user_id` (migration 42). Expired rows are deleted once a day (`purgeStale` in `db.js`). |
 | `login_codes` | Hashed one-time email sign-in codes. Rows older than a day are deleted by the same daily job, except the newest row, so ids never go back (the sign-in cap compares them). |
 | `profile_fields`, `profile_values` → people | Custom profile fields (milestones, spiritual journey, classes) with a `visibility` of leader or staff. |
@@ -122,6 +122,8 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 
 **Website settings (R7)** are not a table: they are one JSON document in `settings` under the key `site_settings` (`{ v: 1, rev, general, seo }`, see `public/js/site/site-settings.js` for the fields and limits). They are not in `SETTINGS`, so `GET/PATCH /settings` never touch them; `GET/PUT /site/settings` do. No migration.
 
+**Website theme (R8)** is also one JSON document in `settings`, under `site_theme` (`{ v: 1, rev, active, mine_id, mine: [{ id, name, look }] }`, see `public/js/site/theme.js` for the look’s fields; `server/site/theme.js` reads it back through `tidyLook`). `GET/PUT /site/theme` and the routes beside them change it; `GET/PATCH /settings` never touch it. The church’s own colour is read from `settings.brand_color`. No migration (the next free number is still 53).
+
 ### Giving (Finance permission only)
 | Table | Purpose |
 |---|---|
@@ -130,6 +132,14 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 | `recurring_gifts`, `giving_customers` | Stripe subscriptions and customers. |
 | `gift_batches` | Offering counts. |
 | `statement_sends` | Year-end statements sent. |
+
+### Calendar (migration 55)
+| Table | Purpose |
+|---|---|
+| `calendar_sources` | One row (id 1): the read-only Google copy's shown `name` ("From Google"), `visible_to` (`admins`, `staff` default, `leaders`), `last_fetch_at`, `last_ok_at` (ISO UTC), `error_code` (a short code, `''` when fine), `event_count`, `tz` (the calendar's own zone name), `held_at` (an empty answer held for an admin to confirm) and `row_errors` (JSON counts of events the last good copy couldn't read). **The secret iCal address is not here or anywhere in the database**: it is only the `MB_CALENDAR_SOURCE_URL` environment variable. The settings table is not used (it holds non-secret state only). |
+| `calendar_source_events` → calendar_sources | The copy, replaced whole in one transaction on each good fetch (and kept as it was on a failed or held one). One row per event; a repeating event is one row with its `rrule` and `exdates`, expanded when read. `starts_at`/`ends_at` are `YYYY-MM-DD` (all day, the end is the day after) or the wall-clock `YYYY-MM-DDTHH:MM:SS` in `tzid`; `recurrence_id` marks a changed copy of one date of a series (with the same `uid`); `private` events are stored as "Busy" with no place or description. Kept whole so the later "Bring these into the Hub" import can read it. |
+
+Numbering note: 53 (account deletion) and 54 (member-app Home redesign) were already taken when this was built, so the calendar tables are number 55.
 
 ### Events
 | Table | Purpose |

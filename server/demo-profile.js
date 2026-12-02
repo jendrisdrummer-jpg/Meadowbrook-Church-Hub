@@ -12,13 +12,16 @@ export const NOT_IN_DEMO = 'Not available in the demo.';
 export const DEMO_DOMAIN = 'gracecommunity.example'; // .example never receives mail
 export const DEMO_CHURCH = 'Grace Community Church';
 
-// The four one-click accounts: the only accounts /auth/demo can ever sign into.
+// The five one-click accounts: the only accounts /auth/demo can ever sign into.
 // key: what the button sends; email: the pre-made account; role: what it is kept at.
 export const DEMO_ACCOUNTS = {
   pastor: { email: `pastor@${DEMO_DOMAIN}`, role: 'admin', label: 'Admin', note: '' },
   staff: { email: `staff@${DEMO_DOMAIN}`, role: 'staff', label: 'Staff', note: '', studies: 1 }, // the Bible studies coordinator switch
   leader: { email: `leader@${DEMO_DOMAIN}`, role: 'leader', label: 'Team leader', note: '' },
   volunteer: { email: `volunteer@${DEMO_DOMAIN}`, role: 'volunteer', label: 'Volunteer', note: '' },
+  // Someone who signed up but staff haven't confirmed yet (the "waiting" rule, limitUnlinked in auth.js). Seeded as a
+  // volunteer with no switches, linked to a self-signed-up guest; sign-in puts that back (see /auth/demo).
+  waiting: { email: `waiting@${DEMO_DOMAIN}`, role: 'volunteer', label: 'Waiting account', note: '', waiting: true },
 };
 
 export const isDemoAccount = (email) => Object.values(DEMO_ACCOUNTS).some((a) => a.email === String(email).trim().toLowerCase());
@@ -33,6 +36,7 @@ export const REAL_ONLY = [
   ['MB_SMTP_USER', 'email'], ['MB_SMTP_PASS', 'email'],
   ['YOUTUBE_API_KEY', 'YouTube'], ['MUX_TOKEN_ID', 'Mux'], ['MUX_TOKEN_SECRET', 'Mux'],
   ['MB_DAILY_API_KEY', 'video calls'],
+  ['MB_CALENDAR_SOURCE_URL', 'the church\'s secret Google calendar address'],
   ['MB_ADMIN_EMAILS', 'real admin accounts'],
   ['MB_DEV_LOGIN', 'test sign-in'],
   // Settings that point at the live church's addresses, folders or sender name.
@@ -68,6 +72,7 @@ const BLOCKED = [
   [/^(POST|DELETE)$/, /^\/api\/backups\/(run|drive)$/i],
   // Push notifications and video calls.
   [/^(POST|DELETE)$/, /^\/api\/push\//i],
+  [/^(POST|DELETE)$/, /^\/api\/me\/deletion-request$/i], // the demo's accounts stay; nobody is asked to review a request there
   [/^POST$/, /^\/api\/(chats\/[^/]+\/calls|calls\/[^/]+\/(join|end))$/i],
 ];
 // Express 5 matches paths without regard to case and with or without a trailing slash, so the path

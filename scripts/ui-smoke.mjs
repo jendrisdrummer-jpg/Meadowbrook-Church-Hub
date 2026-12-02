@@ -17,6 +17,7 @@ import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seedLongContent } from './ui-smoke-seed.mjs';
@@ -37,14 +38,16 @@ function loadPlaywright() {
   process.exit(2);
 }
 
+const toastHas = async (page, text) => { try { await page.waitForFunction((t) => [...document.querySelectorAll('.toast')].some((x) => x.textContent.includes(t)), text, { timeout: 3000 }); return true; } catch { return false; } };
+
 const freePort = () => new Promise((resolve) => {
   const s = net.createServer().listen(0, () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/connect?tab=signups', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/calendar', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/connect?tab=signups', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
-const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
+const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/delete-account', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
 const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['volunteer', 'volunteer@meadowbrook.church'],
   ['leader', 'leader@meadowbrook.church'], ['finance', 'finance@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['coursemgr', 'coursemgr@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church'], ['siteeditor', 'siteeditor@meadowbrook.church']];
@@ -58,7 +61,7 @@ const AREAS = [
   ['people', 'People', ['People', 'Teams', GROUPS, 'Connect cards']],
   ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids check-in', 'Check-in iPads']],
   ['grow', 'Grow', ['Courses', 'Bible studies']],
-  ['outreach', 'Outreach', ['Events', 'Announcements', 'Forms']],
+  ['outreach', 'Outreach', ['Calendar', 'Events', 'Announcements', 'Forms']],
   ['online', 'Online', ['Media', 'App', 'Website']],
   ['giving', 'Giving', ['Giving']],
 ];
@@ -74,8 +77,8 @@ const NAV_PAGES = {
   // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
   siteeditor: [GROUPS, 'Services', 'Website'],
   leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards'], // no Kids check-in: a leader needs an admin's tick for it
-  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids check-in', 'Check-in iPads'],
-  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids check-in', 'Check-in iPads'],
+  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Calendar', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids check-in', 'Check-in iPads'],
+  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Calendar', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids check-in', 'Check-in iPads'],
 };
 // What the top level should list for a role, and what each area with two or more pages should open to.
 function navWant(who) {
@@ -94,6 +97,43 @@ let smokeLongService = 0; // a service whose roll includes long unbroken names
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
 
+// A stand-in for Google's secret iCal address (nothing leaves this machine). It builds a calendar around the real clock's
+// month so the Calendar page has something to show: a repeating second-Tuesday meeting, a three-day all-day event, a busy
+// day, a private event, markup in a title, long words, a cancelled event. It records every request so the run can check
+// the Hub only ever sends GET.
+const SMOKE_SECRET = 'smokesecret-7731';
+function smokeCalendar() {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth() + 1;
+  const pad = (n) => String(n).padStart(2, '0');
+  const ym = `${y}${pad(m)}`;
+  const firstTue = 1 + ((2 - new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 7) % 7);
+  const tz = 'TZID=America/Chicago';
+  const ev = (uid, lines) => ['BEGIN:VEVENT', `UID:${uid}@smoke`, 'DTSTAMP:20260101T000000Z', ...lines, 'END:VEVENT'];
+  const busyDay = [1, 2, 3, 4, 5].flatMap((n) => ev(`busy${n}`, [`DTSTART;${tz}:${ym}12T${pad(7 + n)}0000`, `DTEND;${tz}:${ym}12T${pad(8 + n)}0000`, `SUMMARY:Busy day thing ${n}`]));
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Smoke//EN', 'X-WR-CALNAME:Smoke', 'X-WR-TIMEZONE:America/Chicago',
+    ...ev('team', [`DTSTART;${tz}:${ym}${pad(firstTue + 7)}T190000`, `DTEND;${tz}:${ym}${pad(firstTue + 7)}T203000`, 'RRULE:FREQ=MONTHLY;BYDAY=2TU', 'SUMMARY:Team meeting', 'LOCATION:Fellowship hall\\, room 2',
+      'DESCRIPTION:Monthly team meeting.\\nBring your notes.', 'ATTENDEE;CN=Pat:mailto:pat@example.org']),
+    ...ev('retreat', [`DTSTART;VALUE=DATE:${ym}07`, `DTEND;VALUE=DATE:${ym}10`, 'SUMMARY:Men’s retreat']),
+    ...ev('worship', [`DTSTART;${tz}:${ym}01T090000`, `DTEND;${tz}:${ym}01T103000`, 'RRULE:FREQ=WEEKLY;BYDAY=SU', 'SUMMARY:Sunday worship']),
+    ...ev('counsel', [`DTSTART;${tz}:${ym}15T100000`, `DTEND;${tz}:${ym}15T110000`, 'CLASS:PRIVATE', 'SUMMARY:Counseling: A. Person', 'LOCATION:Study', 'DESCRIPTION:Never shown']),
+    ...ev('markup', [`DTSTART;${tz}:${ym}20T180000`, `DTEND;${tz}:${ym}20T200000`, 'SUMMARY:<img src=x onerror=alert(1)> Youth & friends "night"', 'DESCRIPTION:<script>alert(2)</script> Supercalifragilisticexpialidocious' + 'x'.repeat(80)]),
+    ...ev('long', [`DTSTART;${tz}:${ym}22T120000`, `DTEND;${tz}:${ym}22T130000`, 'SUMMARY:An exceptionally long event title that goes on and on to see how it wraps on a small phone screen without pushing the page sideways']),
+    ...ev('gone', [`DTSTART;${tz}:${ym}25T120000`, 'STATUS:CANCELLED', 'SUMMARY:Cancelled thing']),
+    ...busyDay,
+    'END:VCALENDAR',
+  ];
+  return lines.join('\r\n') + '\r\n';
+}
+async function startFakeCalendar() {
+  const seen = [];
+  const srv = http.createServer((req, res) => { seen.push({ method: req.method, url: req.url }); res.writeHead(200, { 'content-type': 'text/calendar' }).end(smokeCalendar()); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  return { seen, base: `http://127.0.0.1:${srv.address().port}`, close: () => srv.close() };
+}
+
 async function main() {
   const { chromium } = loadPlaywright();
   // Inside data/ (git-ignored): the demo seed refuses to write anywhere else.
@@ -101,7 +141,7 @@ async function main() {
   const tmp = fs.mkdtempSync(path.join(root, 'data', 'ui-smoke-work', 'run-'));
   const env = { ...process.env, MB_DB: path.join(tmp, 'demo.db'), MB_UPLOADS: path.join(tmp, 'uploads'), MB_DEV_LOGIN: '1' };
   // Never reach real outside services from a test run.
-  for (const k of ['STRIPE_SECRET_KEY', 'MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'MB_DAILY_API_KEY', 'YOUTUBE_API_KEY', 'MB_SMTP_HOST', 'GOOGLE_CLIENT_ID']) delete env[k];
+  for (const k of ['RENDER', 'MB_CALENDAR_SOURCE_URL', 'MB_CALENDAR_TEST_BASE', 'STRIPE_SECRET_KEY', 'MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'MB_DAILY_API_KEY', 'YOUTUBE_API_KEY', 'MB_SMTP_HOST', 'GOOGLE_CLIENT_ID']) delete env[k];
   execSync('node --disable-warning=ExperimentalWarning scripts/seed-demo.js', { cwd: root, env, stdio: 'ignore' });
   {
     const { DatabaseSync } = await import('node:sqlite');
@@ -112,6 +152,12 @@ async function main() {
     // A brand-new self sign-up: linked to a new guest person at once, but waiting until staff confirm them.
     const newbie = Number(db.prepare("INSERT INTO people (first_name, last_name, email, status, signed_up_at) VALUES ('Sam', 'Signedup', 'signup@meadowbrook.church', 'guest', '2026-11-30 10:00:00')").run().lastInsertRowid);
     db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES ('signup@meadowbrook.church', 'volunteer', ?, 'device')").run(newbie);
+    // People who will ask to delete their account (one per colour scheme, linked), and one waiting account: they are used up at the end.
+    for (const scheme of ['light', 'dark']) {
+      const pid = Number(db.prepare(`INSERT INTO people (first_name, last_name, email, status) VALUES ('Lee', 'Leaving${scheme}', 'leaver-${scheme}@meadowbrook.church', 'member')`).run().lastInsertRowid);
+      db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES (?, 'volunteer', ?, 'device')").run(`leaver-${scheme}@meadowbrook.church`, pid);
+    }
+    db.prepare("INSERT INTO users (email, role, theme) VALUES ('waitleaver@meadowbrook.church', 'volunteer', 'device')").run();
     db.prepare("INSERT INTO users (email, role, finance) VALUES ('finance@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, studies) VALUES ('coordinator@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, site_editor) VALUES ('siteeditor@meadowbrook.church', 'volunteer', 1)").run();
@@ -152,6 +198,10 @@ async function main() {
     db.close();
   }
   const port = await freePort();
+  // The Calendar page reads a stand-in iCal server; the saved address is a made-up Google one, swapped for the stand-in in tests only.
+  const fakeCal = await startFakeCalendar();
+  env.MB_CALENDAR_SOURCE_URL = `https://calendar.google.com/calendar/ical/smoke%40example.org/private-${SMOKE_SECRET}/basic.ics`;
+  env.MB_CALENDAR_TEST_BASE = fakeCal.base;
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: root, env: { ...env, PORT: String(port) }, stdio: 'ignore' });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 50; i++) {
@@ -404,6 +454,87 @@ async function main() {
           await page.screenshot({ path: path.join(out, `hub-admin-${size}-media-stats.png`), fullPage: true });
           results.push({ area: 'hub', page: '/media/stats (Online card and stats page)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-media-stats.png` });
         }
+        // Calendar (Phase 0): the read-only Google copy. Admins load it (Refresh now) and open Settings; staff only read it;
+        // leaders and volunteers are refused; the secret address never reaches a page; private events are just "Busy".
+        if (['admin', 'staff', 'leader', 'volunteer'].includes(who) && only !== 'app') {
+          problems = [];
+          const secret = SMOKE_SECRET;
+          await page.goto(`${base}/#/calendar`);
+          await page.waitForTimeout(700);
+          if (['leader', 'volunteer'].includes(who)) {
+            if (!(await page.locator('.no-access').count())) problems.push('a leader or volunteer should see the kind "no access" screen on Calendar');
+            const code = await page.evaluate(() => fetch('/api/calendar/google').then((r) => r.status));
+            if (code !== 403) problems.push(`the calendar route answered ${code} to a ${'leader/volunteer'} (want 403)`);
+          } else {
+            if (who === 'admin') {
+              await page.waitForSelector('[data-refresh]');
+              await page.click('[data-refresh]');
+            }
+            await page.waitForSelector('.cal-day.pick', { timeout: 8000 }).catch(() => problems.push('the Calendar month did not draw'));
+            await page.waitForFunction(() => document.querySelectorAll('.cal-ev, .cal-dots').length > 0, null, { timeout: 8000 }).catch(() => problems.push('no events showed in the month'));
+            const view = await page.evaluate((sec) => ({
+              html: document.documentElement.innerHTML.includes(sec), body: document.body.innerText,
+              imgs: document.querySelectorAll('[data-content] img').length, scripts: document.querySelectorAll('[data-content] script').length,
+              refresh: document.querySelectorAll('[data-refresh]').length, settings: document.querySelectorAll('[data-settings]').length,
+              overflow: document.documentElement.scrollWidth - innerWidth, cells: document.querySelectorAll('.cal-day.pick').length,
+            }), secret);
+            if (view.html) problems.push('the secret address appears in the page');
+            if (view.imgs || view.scripts) problems.push('markup in an event title became a real element (it must be shown as text)');
+            if (!/Google is still the place to add or change events/.test(view.body)) problems.push('the page doesn’t say Google is still the place to edit');
+            if (!/don’t belong to a campus/.test(view.body)) problems.push('the page doesn’t say campus limits can’t apply');
+            if (/Counseling|Never shown/.test(view.body)) problems.push('a private event’s details reached the page');
+            if (who === 'admin' ? !(view.refresh && view.settings) : (view.refresh || view.settings)) problems.push(`Refresh now / Settings buttons: refresh ${view.refresh}, settings ${view.settings} (admins only)`);
+            if (size === 'phone' && view.overflow > 2) problems.push(`Calendar scrolls sideways by ${view.overflow}px on a phone`);
+            if (view.cells < 28) problems.push(`the month grid has ${view.cells} day cells`);
+            // Pick a busy day: the list under the grid shows its events as text, and "Busy" stands in for the private one.
+            await page.click(`.cal-day.pick[data-day$="-12"]:not(.out)`);
+            const dayText = await page.locator('[data-content] .card >> nth=2').innerText();
+            if (!/Busy day thing 1/.test(dayText) || !/Busy day thing 5/.test(dayText)) problems.push('picking a day did not list its events');
+            await page.click(`.cal-day.pick[data-day$="-15"]:not(.out)`);
+            if (!/\bBusy\b/.test(await page.locator('[data-content] .card >> nth=2').innerText())) problems.push('the private event isn’t shown as "Busy"');
+            await page.click(`.cal-day.pick[data-day$="-20"]:not(.out)`);
+            const markup = await page.locator('[data-content] .card >> nth=2').innerText();
+            if (!markup.includes('<img src=x onerror=alert(1)>')) problems.push('the markup title is not shown as plain text');
+            await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-month.png`), fullPage: true });
+            // List view, with a details row opened.
+            await page.click('[data-view="list"]');
+            await page.waitForSelector('.gday', { timeout: 5000 }).catch(() => problems.push('the list view did not draw'));
+            await page.locator('details.gev > summary').first().click().catch(() => {});
+            const listOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            if (size === 'phone' && listOverflow > 2) problems.push(`Calendar list scrolls sideways by ${listOverflow}px on a phone`);
+            await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-list.png`), fullPage: true });
+            // Dark: the same two views.
+            if (who === 'admin') {
+              await page.emulateMedia({ colorScheme: 'dark' });
+              await page.waitForTimeout(250);
+              await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-list-dark.png`), fullPage: true });
+              await page.click('[data-view="month"]');
+              await page.waitForSelector('.cal-day.pick');
+              await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-month-dark.png`), fullPage: true });
+              await page.emulateMedia({ colorScheme: 'light' });
+              // Settings: who can see it. Narrow to admins and back; the saved value is what the dialog shows next time.
+              await page.click('[data-settings]');
+              await page.waitForSelector('dialog[open] select[name=visible_to]');
+              if ((await page.inputValue('dialog select[name=visible_to]')) !== 'staff') problems.push('Settings should start on staff and admins');
+              await page.selectOption('dialog select[name=visible_to]', 'admins');
+              await page.click('dialog button[type=submit]');
+              await page.waitForTimeout(600);
+              await page.click('[data-settings]');
+              await page.waitForSelector('dialog[open] select[name=visible_to]');
+              if ((await page.inputValue('dialog select[name=visible_to]')) !== 'admins') problems.push('the saved "admins only" choice did not stick');
+              await page.selectOption('dialog select[name=visible_to]', 'staff');
+              await page.click('dialog button[type=submit]');
+              await page.waitForTimeout(600);
+              // Settings → Checks shows a Google calendar row, and no address anywhere in it.
+              const checks = await page.evaluate(() => fetch('/api/admin/production-checks').then((r) => r.text()));
+              if (checks.includes(secret) || checks.includes('smoke%40example.org')) problems.push('the Checks response holds the secret address');
+              if (!/"id":"calendar_source"/.test(checks) || !/Last good fetch/.test(checks)) problems.push('Settings → Checks has no Google calendar row with a last good fetch');
+              const me = await page.evaluate(() => fetch('/api/settings').then((r) => r.text()));
+              if (me.includes(secret)) problems.push('the settings response holds the secret address');
+            }
+          }
+          results.push({ area: 'hub', page: '/calendar (Google copy: month, list, settings, access)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-calendar-month.png` });
+        }
         if (who === 'admin' && only !== 'app') {
           problems = [];
           await page.goto(`${base}/#/website`);
@@ -412,7 +543,8 @@ async function main() {
           await page.waitForSelector('.site-shot.mobile');
           if (size === 'desktop') {
             const menu = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.textContent.trim().replace(/\s+/g, ' ')));
-            const want = ['Back to the Hub', 'Overview', 'Pages', 'Theme', 'Images', 'Settings', 'Forms (opens another part of the Hub)', 'Help'];
+            // The Theme screen is hidden from the menu until the theme gallery (WD4); it still opens by address (checked below and in the Theme section).
+            const want = ['Back to the Hub', 'Overview', 'Pages', 'Images', 'Settings', 'Forms (opens another part of the Hub)', 'Help'];
             if (menu.join('|') !== want.join('|')) problems.push(`the Website menu shows [${menu.join(', ')}], want [${want.join(', ')}]`);
             if ((await page.locator('[data-nav] [data-area]').count()) !== 0) problems.push('the Hub sidebar is still showing beside the Website menu');
             if ((await page.locator('[data-nav] a[aria-current="page"]').textContent()).trim() !== 'Overview') problems.push('Overview is not marked as the current screen');
@@ -442,18 +574,53 @@ async function main() {
           // The dropdown (phone) or a menu link (laptop) moves between screens; Back returns to the Hub.
           await page.goto(`${base}/#/website`);
           await page.waitForSelector('.site-ov');
+          // The Theme screen is hidden (THEME_SCREEN_ENABLED in website/space.js) until WD4: no link in the menu or dropdown, no link on
+          // the Overview, and the address still opens it so the coverage below keeps running. Phone and laptop move to Images instead.
+          if (await page.locator('[data-nav] a[href="#/website/theme"], [data-site-pick] option[value="/website/theme"], .site-ov a[href="#/website/theme"]').count()) problems.push('the hidden Theme screen is still linked from the Website area');
           if (size === 'phone') {
-            await page.selectOption('[data-site-pick]', '/website/theme');
+            await page.selectOption('[data-site-pick]', '/website/images');
           } else {
-            await page.click('[data-nav] a[href="#/website/theme"]');
+            await page.click('[data-nav] a[href="#/website/images"]');
           }
-          await page.waitForSelector('.site-soon');
-          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-soon.png`) });
+          await page.waitForSelector('.im-head', { timeout: 8000 });
+          await page.goto(`${base}/#/website/theme`);
+          await page.waitForSelector('.th-card');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-theme-menu.png`) });
           if (size === 'desktop') {
             await page.click('[data-nav] a.nav-back');
             await page.waitForSelector('[data-nav] [data-area]');
           }
           results.push({ area: 'hub', page: '/website (space and overview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-overview.png` });
+        }
+        // Settings → Church "More colours" (WD1): the plain note beside the primary, four optional pickers worked out from the primary
+        // until chosen, a preview, Clear, Save, and nothing sideways on a phone. Put back at the end.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/settings/church`);
+          await page.waitForSelector('[data-palette]');
+          if (!(await page.locator('[data-primary-note]', { hasText: 'Your primary colour also changes how the Hub and the member app look.' }).count())) problems.push('the primary colour note is missing');
+          const roles = await page.$$eval('[data-pal]', (is) => is.map((i) => i.dataset.pal));
+          if (roles.join() !== 'secondary,accent,dark,light') problems.push(`the colour pickers are [${roles}], want secondary, accent, dark, light`);
+          if ((await page.locator('[data-pal-state]', { hasText: 'Worked out from your primary' }).count()) !== 4) problems.push('empty colours do not say they are worked out from the primary');
+          const small = await page.$$eval('[data-pal], [data-pal-clear]', (els) => els.filter((e) => !e.hidden).map((e) => e.getBoundingClientRect()).filter((r) => r.height < 43 || r.width < 43).length);
+          if (small) problems.push(`${small} palette controls are under 44 px`);
+          await page.locator('[data-pal=accent]').evaluate((i) => { i.value = '#e07a1f'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+          const shown = await page.locator('[data-pal-state=accent]').textContent();
+          if (shown.trim() !== '#e07a1f') problems.push(`a chosen accent shows “${shown}”`);
+          if ((await page.locator('[data-pal-preview]').evaluate((e) => e.style.getPropertyValue('--p-accent'))) !== '#e07a1f') problems.push('the preview did not follow the accent');
+          await page.locator('[data-pal-clear=accent]').click();
+          if (!/Worked out/.test(await page.locator('[data-pal-state=accent]').textContent())) problems.push('Clear did not put the accent back to worked out');
+          await page.locator('[data-pal=accent]').evaluate((i) => { i.value = '#e07a1f'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+          const o2 = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+          if (o2 > 2) problems.push(`Settings → Church scrolls sideways by ${o2}px with the palette`);
+          await page.locator('[data-palette]').scrollIntoViewIfNeeded();
+          await page.screenshot({ path: path.join(out, `wd1-settings-palette-${size}.png`), fullPage: true });
+          await page.locator('form:has([data-palette]) button.primary').click();
+          await page.waitForTimeout(500);
+          const saved = await page.evaluate(async () => (await (await fetch('/api/settings')).json()));
+          if (saved.brand_palette?.accent !== '#e07a1f') problems.push(`the accent did not save (${JSON.stringify(saved.brand_palette)})`);
+          await page.evaluate(async () => { await fetch('/api/settings', { method: 'PATCH', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ brand_palette: { v: 1, secondary: '', accent: '', dark: '', light: '' } }) }); });
+          results.push({ area: 'hub', page: '/settings/church (More colours)', who, size, ok: !problems.length, problems, screenshot: `wd1-settings-palette-${size}.png` });
         }
         // The website builder's pages (W2): make the starter pages, see the list, open a draft as a real web page.
         if (who === 'admin' && only !== 'app') {
@@ -876,7 +1043,8 @@ async function main() {
               // 4. "+" between blocks opens the Blocks drawer aimed at that gap; "+" between sections opens the gallery there.
               await fr.locator('body').evaluate(() => window.scrollTo(0, 0));
               await page.waitForTimeout(300);
-              await page.mouse.click(viewport.width - 4, top + 4); // nothing selected, nothing in the way
+              const hdrH = Math.ceil((await fr.locator('.site-hd').boundingBox())?.height || 0); // the site's header is drawn inert above the page (R8)
+              await page.mouse.click(viewport.width - 4, top + hdrH + 6); // the first section's empty edge: deselects, nothing in the way
               const tx = await fr.locator('.b-text').first().boundingBox();
               const bt = await fr.locator('.b-button').first().boundingBox();
               await page.mouse.move(tx.x + 40, tx.y + 10);
@@ -888,13 +1056,14 @@ async function main() {
               const where = (await page.textContent('[data-block-where]').catch(() => '')) || '';
               if (!/between Text and Button/.test(where)) problems.push(`R5: the Blocks drawer says “${where}” for a gap between a text and a button`);
               const sp = await fr.locator('.b-spacer').count();
-              await page.click('[data-act=add-block-tile][data-type=spacer]');
+              await page.click('[data-act=add-block-tile][data-type=spacer]', { timeout: 5000 }).catch(() => problems.push('R5: the Spacer tile was not there to click (the “+” did not open the drawer in time)'));
               await page.waitForTimeout(400);
               const heroKinds = await fr.locator('[data-sid]').first().locator('.b').evaluateAll((els) => els.map((e) => e.className.split(' ')[1]));
               if ((await fr.locator('.b-spacer').count()) !== sp + 1 || heroKinds[heroKinds.indexOf('b-text') + 1] !== 'b-spacer') problems.push(`R5: a block added from “+” did not land in its gap (${heroKinds.join(', ')})`);
               if (!/^Added Spacer between Text and Button/.test(await live())) problems.push(`R5: adding from “+” said “${await live()}”`);
               await page.keyboard.press('Control+z');
-              await page.click('[data-act=close-drawer]');
+              // Close the Blocks drawer only if the “+” really opened it (a miss is already recorded above), so one slow drawer can't stop the whole run.
+              if (await page.locator('.se-drawer.open [data-act=close-drawer]').count()) await page.click('.se-drawer.open [data-act=close-drawer]');
               await page.waitForTimeout(300);
               const sb = await fr.locator('[data-sid]').nth(1).boundingBox();
               await page.mouse.move(viewport.width / 2, sb.y - 30);
@@ -1381,6 +1550,182 @@ async function main() {
           await page.evaluate(async () => { const s = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: s.rev, general: { announce: { on: false } }, seo: { noindex: false } }) }); });
           results.push({ area: 'hub', page: '/website/settings (General and SEO)', who, size, ok: !problems.length, problems, screenshot: `r7-general-filled-${size}-light.png` });
         }
+        // Website → Theme (R8): the seven starter themes as cards (each a picture of the church's own Home in that theme), Try it, Use this
+        // theme, Make my own, and the editor's Theme tab (five drawers; the page on the canvas follows each choice and Undo goes back).
+        // Also each theme's real preview page at this width: no sideways scroll, the header and footer drawn, the fonts loaded.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+          const shot = async (name) => { await page.screenshot({ path: path.join(out, `${name}-light.png`), fullPage: true }); await dark(true); await page.screenshot({ path: path.join(out, `${name}-dark.png`), fullPage: true }); await dark(false); };
+          const state = () => page.evaluate(async () => (await (await fetch('/api/site/theme')).json()));
+          const call = (method, url, body) => page.evaluate(async ([m, u, b]) => (await fetch(`/api${u}`, { method: m, headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined })).status, [method, url, body]);
+          // The church needs pages to be drawn in a theme: the starter pages are made by earlier checks; make them if they are not there.
+          await call('POST', '/site/starter');
+          // The earlier checks leave test content on the Home page and in Settings (odd words, test pictures). The pictures of the themes
+          // must be judged on a Home page that reads like a church's, so it is written here and put back at the end.
+          const homeId = await page.evaluate(async () => (await (await fetch('/api/site/pages')).json()).find((p) => p.slug === '').id);
+          const origHome = await page.evaluate(async (id) => { const p = await (await fetch(`/api/site/pages/${id}`)).json(); return { doc: p.draft, rev: p.draft_rev }; }, homeId);
+          const origGeneral = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()).general);
+          const H = (id, text, size = 'l') => ({ id, type: 'heading', props: { text, eyebrow: '' }, style: { size } });
+          const T = (id, text, size) => ({ id, type: 'text', props: { body: [{ k: 'p', runs: [{ t: text }] }] }, style: size ? { size } : {} });
+          const Bt = (id, label, link, kind = 'main') => ({ id, type: 'button', props: { label, link }, style: { kind } });
+          const Sec = (id, variant, scheme, blocks) => ({ id, variant, scheme, space: 'm', width: 'normal', anchor: '', blocks });
+          const realHome = { v: 1, sections: [
+            Sec('sechero1', 'hero', 'brand', [H('bhero001', 'Welcome to Grace Fellowship', 'xl'), T('bhero002', 'Sunday gatherings, kids’ classes, and a coffee table that stays open after the service.', 'lead'), Bt('bhero003', 'Plan your visit', '/plan-your-visit'), Bt('bhero004', 'Times and places', '/times-and-locations', 'secondary')]),
+            Sec('sectime1', 'stack', 'light', [H('btime001', 'Sundays'), T('btime002', 'Sundays at 9:00 and 10:45 am at 120 Main Street. Kids’ classes run at both services, and there is parking behind the building.')]),
+            Sec('secabou1', 'stack', 'alt', [H('babou001', 'Who we are'), T('babou002', 'Grace Fellowship has met in this town for thirty years. We are a few hundred people, from toddlers to great-grandparents, who eat together, serve together and argue kindly about the sermon.')]),
+            Sec('secvisi1', 'centered', 'brand', [H('bvisi001', 'Visiting for the first time?'), T('bvisi002', 'Tell us you are coming and someone will meet you at the door, show you where to park, and help with kids.', 'lead'), Bt('bvisi003', 'Plan your visit', '/plan-your-visit')]),
+            Sec('seckids1', 'stack', 'light', [H('bkids001', 'Kids on Sunday'), T('bkids002', 'Classes for ages 0 to 12 run during both services. Check in at the hallway desk and we will text you if you are needed.'), Bt('bkids003', 'About kids', '/kids', 'secondary')]),
+            Sec('secnext1', 'centered', 'dark', [H('bnext001', 'This Sunday'), T('bnext002', 'Sunday at 10:45 am. We are reading Luke 15 together.', 'lead'), Bt('bnext003', 'Plan your visit', '/plan-your-visit')]),
+          ] };
+          await page.evaluate(async ([id, doc, rev]) => { await fetch(`/api/site/pages/${id}/draft`, { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ doc, rev }) }); }, [homeId, realHome, origHome.rev]);
+          await page.evaluate(async () => { const cur = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: cur.rev, general: { name: 'Grace Fellowship', logo: '', announce: { on: false, text: '', link: '', dismissible: true }, contact: { phone: '(555) 010-2030', email: 'office@gracefellowship.example', hours: 'Office: Tuesday to Friday, 9 to 4' }, social: { facebook: 'https://facebook.com/gracefellowship', instagram: 'https://instagram.com/gracefellowship' }, apps: { ios: '', android: '' } } }) }); });
+          await page.goto(`${base}/#/website/theme`);
+          await page.waitForSelector('.th-card');
+          const cards = await page.locator('section[aria-labelledby=th-start] .th-card').count();
+          if (cards !== 7) problems.push(`the Theme screen shows ${cards} starter themes, want 7`);
+          if (!(await page.locator('.th-card.on .pill', { hasText: 'In use' }).count())) problems.push('no theme is marked “In use”');
+          const frames = await page.evaluate(() => [...document.querySelectorAll('.th-card iframe')].map((f) => [f.getAttribute('sandbox'), f.hasAttribute('inert')]));
+          if (!frames.length || frames.some(([sb, inert]) => sb !== '' || !inert)) problems.push('the theme pictures are not inert, fully sandboxed frames');
+          // The pictures load as they scroll in: bring each card into view, one at a time, so every one is drawn before the screenshots.
+          for (let i = 0; i < await page.locator('.th-card').count(); i++) { await page.locator('.th-card').nth(i).scrollIntoViewIfNeeded(); await page.waitForTimeout(1000); }
+          await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
+          const over = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+          if (over > 1) problems.push(`the Theme screen scrolls sideways by ${over}px`);
+          await shot(`r8-theme-screen-${size}`);
+          // Try it: a bigger look, nothing changes until "Use this theme"; Back leaves it as it was.
+          const before = await state();
+          await page.click('[data-try=hearth]');
+          await page.waitForSelector('dialog[open] .site-shot.mobile .site-shot-frame');
+          if (!(await page.locator('dialog[open] button', { hasText: 'Use this theme' }).count())) problems.push('Try it has no “Use this theme” button');
+          await page.waitForTimeout(1200);
+          await page.screenshot({ path: path.join(out, `r8-theme-try-${size}.png`) });
+          await page.click('dialog[open] button[data-close]:not(.icon-btn)');
+          await page.waitForSelector('dialog[open]', { state: 'detached' });
+          if ((await state()).rev !== before.rev) problems.push('Try it changed the theme');
+          // Use a theme: the card says so, the preview page follows it, and the words are untouched.
+          await page.click('[data-use=signal]');
+          await page.waitForSelector('.th-card[data-theme=signal].on');
+          if (!(await toastHas(page, 'Now using Signal'))) problems.push('using a theme did not say so');
+          const signalPage = await page.request.get(`${base}/site-preview/`);
+          const signalHtml = await signalPage.text();
+          if (!/hd-classic/.test(signalHtml) || !/ft-minimal/.test(signalHtml)) problems.push('the preview did not follow the theme in use');
+          if (/&lt;b&gt;|Hello from my phone|\[One or two/.test(signalHtml)) problems.push('the preview still shows test words or bracketed placeholders');
+          // Every starter theme, drawn as a real page at this width.
+          for (const id of ['daybreak', 'hearth', 'chapel', 'signal', 'meadow', 'studio', 'signature']) {
+            const pv = await ctx.newPage();
+            await pv.goto(`${base}/site-preview/?theme=${id}`);
+            await pv.waitForSelector('.site-hd');
+            await pv.evaluate(() => document.fonts.ready);
+            await pv.waitForTimeout(250);
+            const m = await pv.evaluate(() => ({
+              over: document.documentElement.scrollWidth - innerWidth, hd: Boolean(document.querySelector('.site-hd .hd-brand')), ft: Boolean(document.querySelector('.site-ft')),
+              head: getComputedStyle(document.querySelector('h1')).fontFamily, bg: getComputedStyle(document.body).backgroundColor,
+              loaded: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')),
+            }));
+            if (m.over > 1) problems.push(`${id}: the page scrolls sideways by ${m.over}px at ${size}`);
+            if (!m.hd || !m.ft) problems.push(`${id}: no header or footer`);
+            if (!m.loaded.length) problems.push(`${id}: no font loaded (${m.head})`);
+            await pv.screenshot({ path: path.join(out, `r8-site-${id}-${size}.png`), fullPage: true });
+            await pv.close();
+          }
+          if (size === 'desktop') {
+            // Make my own, then the Theme tab in the editor.
+            await page.click('[data-make]');
+            await page.waitForSelector('dialog[open] [name=name]');
+            await page.fill('dialog[open] [name=name]', 'Smoke look');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForFunction(() => location.hash.startsWith('#/website/edit/'), null, { timeout: 5000 });
+            await page.waitForSelector('.se-tabs [data-tab=theme][aria-pressed=true]', { timeout: 5000 });
+            await page.waitForSelector('[data-thd="theme-colours"] [data-th-hex=brand]', { timeout: 5000 });
+            const fr = page.frameLocator('[data-frame]');
+            await fr.locator('[data-sid]').first().waitFor();
+            const rail = await page.locator('.se-rail .se-rb span').allTextContents();
+            for (const w of ['Colours', 'Fonts', 'Shape and buttons', 'Header and footer', 'Motion', 'Screen']) if (!rail.includes(w)) problems.push(`the Theme tab’s rail has no “${w}”`);
+            if ((await page.getAttribute('[data-frame]', 'sandbox')) !== 'allow-scripts') problems.push('the canvas frame lost its sandbox on the Theme tab');
+            const radius = () => fr.locator('body').evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--radius').trim());
+            const fontOk = await fr.locator('body').evaluate(async () => { await document.fonts.ready; return [...document.fonts].some((f) => f.status === 'loaded'); });
+            if (!fontOk) problems.push('the canvas (a page with no origin) did not load the theme’s font');
+            if (!(await fr.locator('.site-hd[inert]').count())) problems.push('the canvas header is not inert');
+            await page.waitForTimeout(500);
+            await shot('r8-editor-theme-colours');
+            // A shape choice (Signal starts Square, so Round is a real change): the canvas is drawn again with it; Undo puts it back.
+            const was = await radius();
+            await page.click('[data-rail=theme-shape]');
+            await page.waitForSelector('[data-thd="theme-shape"] [data-th=shape]');
+            await page.locator('[data-thd="theme-shape"] input[name=th-shape][value=round]').check();
+            await page.waitForFunction(async () => (await (await fetch('/api/site/theme')).json()).active.shape === 'round', null, { timeout: 5000 });
+            await fr.locator('[data-sid]').first().waitFor();
+            await page.waitForFunction(() => document.querySelector('[data-frame]').contentWindow !== null);
+            await page.waitForTimeout(700);
+            await page.waitForTimeout(500);
+            if (!(await page.evaluate(() => document.activeElement?.matches('input[name="th-shape"][value="round"]')))) problems.push(`focus was lost after a Theme choice (it is on ${await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 80))})`);
+            if (!(await page.locator('[data-live]').textContent()).includes('Corners: Round. Saved.')) problems.push(`the saved choice was not said aloud (“${await page.locator('[data-live]').textContent()}”)`);
+            const now = await radius();
+            if (now !== '28px') problems.push(`Round corners did not reach the canvas (radius ${now}, was ${was})`);
+            if ((await state()).mine.find((m) => m.name === 'Smoke look')?.look.shape !== 'round') problems.push('a change did not reach the saved theme being edited');
+            await page.screenshot({ path: path.join(out, 'r8-editor-theme-shape-desktop-light.png') });
+            if (await page.locator('[data-act=undo]').isDisabled()) problems.push('Undo is off after a theme change');
+            await page.click('[data-act=undo]');
+            await page.waitForFunction(async (w) => (await (await fetch('/api/site/theme')).json()).active.shape !== 'round', was, { timeout: 5000 });
+            // A colour that is too light for buttons and links is moved, and the drawer says so in plain words.
+            await page.click('[data-rail=theme-colours]');
+            await page.waitForSelector('[data-thd="theme-colours"] [data-th-hex=brand]');
+            await page.waitForTimeout(800); // the drawer is drawn again once the undo is saved; type after that
+            await page.fill('[data-th-hex=brand]', '#0a3d91');
+            await page.press('[data-th-hex=brand]', 'Tab');
+            await page.waitForFunction(() => document.querySelector('[data-thd="theme-colours"] .th-note')?.textContent.includes('#3d81f2'), null, { timeout: 8000 }).catch(() => problems.push('a colour that is too dark for links on this theme was changed without the drawer saying so'));
+            await page.waitForTimeout(600);
+            await page.screenshot({ path: path.join(out, 'r8-editor-theme-colours-note-desktop-light.png') });
+            await page.click('[data-rail=theme-fonts]');
+            await page.waitForSelector('[data-thd="theme-fonts"] [data-th-pair]');
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: path.join(out, 'r8-editor-theme-fonts-desktop-light.png') });
+            await page.click('[data-rail=theme-chrome]');
+            await page.waitForSelector('[data-thd="theme-chrome"] [data-th=header]');
+            await page.click('[data-rail=theme-motion]');
+            await page.waitForSelector('[data-thd="theme-motion"] [data-th=motion]');
+            await page.screenshot({ path: path.join(out, 'r8-editor-theme-motion-desktop-light.png') });
+            // The Page tab again, then close back to the Theme screen.
+            await page.click('.se-tabs [data-tab=page]');
+            await page.waitForSelector('[data-rail=blocks]');
+            await page.click('[data-act=close]');
+            await page.waitForFunction(() => location.hash === '#/website/theme', null, { timeout: 5000 }).catch(() => problems.push(`Close went to ${page.url()}`));
+            await page.waitForSelector('.th-card');
+          }
+          // Tabbing backwards on a page at 195 px wide (a phone zoomed to 200%): focus stays on screen, nothing covers it, no sideways scroll.
+          {
+            const zc = await browser.newContext({ viewport: { width: 195, height: 700 }, extraHTTPHeaders: { cookie: (await ctx.cookies()).map((c) => `${c.name}=${c.value}`).join('; ') } });
+            const zp = await zc.newPage();
+            await zp.goto(`${base}/site-preview/?theme=daybreak`);
+            await zp.waitForSelector('.site-ft');
+            const sideways = await zp.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            if (sideways > 1) problems.push(`at 195 px wide the page scrolls sideways by ${sideways}px`);
+            await zp.evaluate(() => { const l = [...document.querySelectorAll('.site-ft a')].pop(); l.focus(); });
+            for (let i = 0; i < 8; i++) {
+              await zp.keyboard.press('Shift+Tab');
+              const seen = await zp.evaluate(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.x + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.y + r.height / 2))); return { on: r.bottom > 0 && r.top < innerHeight, covered: !(hit === e || e.contains(hit) || hit?.contains(e)), tag: e.tagName + ':' + (e.textContent || '').trim().slice(0, 20) }; });
+              if (!seen.on || seen.covered) problems.push(`tabbing backwards at 195 px: ${seen.tag} is ${seen.on ? 'covered' : 'off screen'}`);
+            }
+            // The Menu button opens its panel in the page and the same button closes it again.
+            await zp.evaluate(() => window.scrollTo(0, 0));
+            await zp.click('.hd-more > summary');
+            if (!(await zp.locator('.hd-more[open] .hd-nav').isVisible())) problems.push('the Menu button did not open the menu on a narrow screen');
+            await zp.screenshot({ path: path.join(out, `r8-site-menu-open-195.png`) });
+            await zp.click('.hd-more > summary');
+            if (await zp.locator('.hd-more[open]').count()) problems.push('the Menu button did not close the menu again');
+            await zc.close();
+          }
+          // Put the site back the way it was for the checks after this one.
+          await page.evaluate(async ([id, doc]) => { const cur = await (await fetch(`/api/site/pages/${id}`)).json(); await fetch(`/api/site/pages/${id}/draft`, { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ doc, rev: cur.draft_rev }) }); }, [homeId, origHome.doc]);
+          await page.evaluate(async (g) => { const cur = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: cur.rev, general: g }) }); }, origGeneral);
+          const st = await state();
+          await call('POST', '/site/theme/use', { rev: st.rev, preset: 'daybreak' });
+          const st2 = await state();
+          for (const m of st2.mine) await call('DELETE', `/site/theme/mine/${m.id}`, { rev: (await state()).rev });
+          await call('PUT', '/site/theme', { rev: (await state()).rev, look: { brand: '' } });
+          results.push({ area: 'hub', page: '/website/theme (screen, editor tab, every theme)', who, size, ok: !problems.length, problems, screenshot: `r8-theme-screen-${size}-light.png` });
+        }
         // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
         if (who === 'groupsteam' && only !== 'app') {
           problems = [];
@@ -1731,6 +2076,200 @@ async function main() {
     }
     // An account waiting to be linked: the member app shows the kind note, hides the locked sections without
     // errors, in light and dark on a phone; and the Hub sends it to the member app.
+    // Redesigned member app Home (phase 1) at 390px, light and dark: a member's, a leader's and a visitor's Home, the Customise sheet (saved on
+    // the account, not the device), and the App Builder's Add a card, Publish count and tab swap.
+    if (!only || only === 'app') {
+      const login = async (page, email) => {
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', email);
+        await page.click('#dev button');
+        await page.waitForURL(`${base}/`);
+      };
+      for (const scheme of ['light', 'dark']) {
+        // The staff cards (Last Sunday, Bible studies, Life groups) are for staff and admins only: a leader, and volunteers holding the
+        // Bible studies or Small groups team switch, must not get them.
+        for (const [who, email] of [['volunteer', 'volunteer@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['leader', 'leader@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church'], ['visitor', null]]) {
+          const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const page = await ctx.newPage();
+          let problems = [];
+          page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+          page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`server ${r.status()}: ${r.url().slice(base.length)}`); });
+          if (email) await login(page, email);
+          await page.goto(`${base}/app/#/`);
+          await page.waitForSelector('.w-grid', { timeout: 6000 }).catch(() => problems.push('Home drew no cards'));
+          await page.waitForTimeout(600);
+          const st = await page.evaluate(async () => {
+            const q = (s) => document.querySelectorAll(s).length;
+            const sched = await fetch('/api/my/schedule').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+            return {
+              header: Math.round(document.querySelector('.m-top').getBoundingClientRect().height),
+              eyebrow: document.querySelector('[data-eyebrow]')?.hidden === false ? document.querySelector('[data-eyebrow]').textContent : '',
+              h1: document.querySelector('[data-title]').textContent.trim(),
+              tabs: [...document.querySelectorAll('[data-tabs] a span:first-of-type')].map((a) => a.textContent.trim()).join('|'),
+              welcome: q('.w-welcome'), asNew: [...document.querySelectorAll('.w-welcome .btn, .w a')].filter((a) => /new here/i.test(a.textContent)).length,
+              reply: q('.m-reply-card'), accept: q('.m-reply-card [data-accept]'), decline: q('.m-reply-card [data-decline]'),
+              pending: (sched?.assignments || []).filter((a) => a.status === 'pending').length,
+              dupes: [...document.querySelectorAll('.w-thisweek, .w-serving')].filter((e) => /Needs a reply|Tap to reply/.test(e.textContent)).length,
+              quick: q('.w-quicklinks .w-quick a'), attention: q('.w-attention'), staffCards: ['lastsunday', 'biblestudies', 'lifegroups'].map((t) => q(`.w-${t}`)).join(','), staffText: [...document.querySelectorAll('.w-lastsunday, .w-biblestudies, .w-lifegroups')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()), services: q('.w-weekservices'), actions: q('.w-quickactions .w-quick a'),
+              chatBtn: q('.m-chat-btn'), signIn: q('.m-signin'), customise: q('[data-customise]'), overflow: document.documentElement.scrollWidth - 390,
+            };
+          });
+          if (st.overflow > 1) problems.push(`Home scrolls sideways by ${st.overflow}px`);
+          if (st.quick < 3) problems.push(`Quick links shows ${st.quick} tiles, expected at least 3`);
+          if (who === 'visitor') {
+            if (st.tabs !== 'Home|Events|Give|More') problems.push(`visitor tabs are ${st.tabs}`);
+            if (!st.welcome) problems.push('the visitor Home has no Welcome card');
+            if (!st.asNew) problems.push('the visitor Home has no “I’m new here”');
+            if (!st.signIn) problems.push('the visitor header has no Sign in');
+            if (st.reply || st.attention || st.actions) problems.push('a visitor sees member or leader cards');
+            if (st.staffCards !== '0,0,0') problems.push(`a visitor sees staff cards (${st.staffCards})`);
+          } else {
+            if (st.tabs !== 'Home|Serve|Give|Chat|More') problems.push(`signed-in tabs are ${st.tabs}`);
+            if (st.welcome || st.asNew) problems.push('a signed-in Home shows the Welcome card or “I’m new here”');
+            if (!/^Good (morning|afternoon|evening)/.test(st.h1) || !st.eyebrow) problems.push(`the greeting header reads “${st.eyebrow} / ${st.h1}”`);
+            if (st.header > 100) problems.push(`the Home header is ${st.header}px tall`);
+            if (st.chatBtn) problems.push('the header chat icon shows while the Chat tab is on');
+            if (st.accept !== st.pending || st.decline !== st.pending) problems.push(`the Please reply card has ${st.accept} Accept buttons for ${st.pending} waiting requests`);
+            if (st.reply > 1) problems.push('more than one Please reply card');
+            if (st.dupes) problems.push('a waiting request is repeated outside the Please reply card');
+            if (['staff', 'leader'].includes(who) && (!st.services || st.actions < 2)) problems.push(`the leader Home is missing cards (services ${st.services}, actions ${st.actions})`);
+            if (st.attention) problems.push('Needs your attention is on the standard Home again');
+            if (['volunteer', 'coordinator', 'groupsteam'].includes(who) && (st.services || st.actions)) problems.push(`a ${who} sees leader cards`);
+            // Staff cards: staff and admins get all three (a kind note when there is nothing to count); nobody below does, whatever their switches.
+            if (who === 'staff' && st.staffCards !== '1,1,1') problems.push(`the staff Home should have Last Sunday, Bible studies and Life groups (got ${st.staffCards})`);
+            if (who !== 'staff' && st.staffCards !== '0,0,0') problems.push(`a ${who} sees staff cards (${st.staffCards})`);
+            if (who === 'staff' && st.staffText.some((t) => /undefined|NaN|\[object/.test(t))) problems.push(`a staff card shows broken text: ${st.staffText.join(' | ')}`);
+            if (!st.customise) problems.push('no Customise Home button');
+          }
+          // Customise Home lists the staff cards for staff, and for nobody else.
+          if (['staff', 'leader'].includes(who)) {
+            await page.click('[data-customise]');
+            await page.waitForSelector('dialog[open] .cust-row', { timeout: 3000 }).catch(() => problems.push('Customise Home did not open'));
+            const rows = (await page.locator('dialog[open] .cust-row b').allTextContents()).join('|');
+            const listed = ['Last Sunday', 'Bible studies', 'Life groups'].filter((n) => rows.includes(n)).length;
+            if (who === 'staff' && listed !== 3) problems.push(`Customise Home lists ${listed} of the 3 staff cards (${rows})`);
+            if (who === 'leader' && listed) problems.push('Customise Home lists staff cards for a leader');
+            if (who === 'staff') await page.screenshot({ path: path.join(out, `app-staff-cards-customise-${scheme}.png`) });
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 3000 }).catch(() => {});
+          }
+          const shot = `app-redesign-${who}-${scheme}-home.png`;
+          await page.screenshot({ path: path.join(out, shot), fullPage: true });
+          results.push({ area: 'app', page: `/ (redesigned Home, ${who}, ${scheme})`, who, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: shot });
+
+          // Customise Home, on the member: hide Quick links, it stays hidden on this account after the device forgets, then use the church's layout.
+          if (who === 'volunteer') {
+            problems = [];
+            await page.click('[data-customise]');
+            await page.waitForSelector('dialog[open] .cust-row', { timeout: 3000 }).catch(() => problems.push('Customise Home did not open'));
+            if (!(await page.locator('dialog[open] .cust-fixed:has-text("Please reply")').count())) problems.push('Customise Home does not list the locked Please reply card');
+            await page.screenshot({ path: path.join(out, `app-redesign-customise-${scheme}.png`) });
+            if (await page.locator('dialog[open] .cust-row:has-text("Last Sunday"), dialog[open] .cust-row:has-text("Bible studies"), dialog[open] .cust-row:has-text("Life groups")').count()) problems.push('Customise Home lists staff cards for a volunteer');
+            await page.locator('dialog[open] .cust-row:has-text("Quick links") input.switch').uncheck();
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 4000 }).catch(() => problems.push('Customise Home did not close after Save'));
+            await page.waitForTimeout(400);
+            if (await page.locator('.w-quicklinks').count()) problems.push('Quick links is still on Home after hiding it');
+            await page.evaluate(() => { try { localStorage.clear(); } catch { /* none */ } });
+            await page.reload();
+            await page.waitForSelector('.w-grid', { timeout: 4000 });
+            if (await page.locator('.w-quicklinks').count()) problems.push('the hidden card came back after this device forgot (it should follow the account)');
+            await page.click('[data-customise]');
+            await page.waitForSelector('dialog[open] .cust-row');
+            await page.click('dialog[open] [data-reset]');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 4000 }).catch(() => problems.push('Use the church’s layout did not close'));
+            await page.waitForTimeout(400);
+            if (!(await page.locator('.w-quicklinks').count())) problems.push('Use the church’s layout did not bring Quick links back');
+            results.push({ area: 'app', page: `/ (Customise Home, ${scheme})`, who, size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-redesign-customise-${scheme}.png` });
+          }
+          await ctx.close();
+        }
+        // The App Builder as an admin, on a phone: Add a card, the count of changes, Publish, and swapping a tab onto the bar.
+        {
+          const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const page = await ctx.newPage();
+          let problems = [];
+          page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+          await login(page, 'pastor@meadowbrook.church');
+          const original = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config);
+          const put = (cfg) => page.evaluate(async (c) => (await fetch('/api/app/config', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify(c) })).status, cfg);
+          await page.goto(`${base}/#/app-builder`);
+          await page.waitForSelector('[data-add-card]', { timeout: 6000 }).catch(() => problems.push('the App Builder showed no Add a card button'));
+          if ((await page.locator('[data-state]').textContent()).trim() !== 'Everything is published') problems.push('a fresh builder does not say Everything is published');
+          if (!(await page.locator('[data-publish]').isDisabled())) problems.push('Publish is enabled with nothing changed');
+          await page.screenshot({ path: path.join(out, `app-redesign-builder-${scheme}.png`), fullPage: true });
+          await page.click('[data-add-card]');
+          await page.waitForSelector('dialog[open] .b-addsheet [data-pick-card]', { timeout: 3000 }).catch(() => problems.push('Add a card did not open its sheet'));
+          const tags = await page.locator('dialog[open] .b-addcard .b-tag').allTextContents();
+          if (!tags.includes('Leaders') || !tags.includes('Visitors') || !tags.includes('Staff')) problems.push(`the Add a card sheet is missing audience tags (${tags.join(', ')})`);
+          const staffNames = await page.locator('dialog[open] .b-addcard:has(.b-tag-staff) b').allTextContents();
+          if (staffNames.join('|') !== 'Last Sunday|Bible studies|Life groups') problems.push(`Add a card offers these as Staff cards: ${staffNames.join(', ')}`);
+          await page.screenshot({ path: path.join(out, `app-redesign-builder-add-${scheme}.png`) });
+          await page.click('dialog[open] [data-pick-card="text"]');
+          await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(300);
+          if (!/^1 change, not published yet$/.test((await page.locator('[data-state]').textContent()).trim())) problems.push(`after adding a card the page says “${await page.locator('[data-state]').textContent()}”`);
+          if (!/Publish 1 change/.test(await page.locator('[data-publish]').textContent())) problems.push('Publish does not show the count');
+          if (!(await page.locator('.w-row.on [data-width]').count())) problems.push('a new card has no Full and Half choice');
+          await page.click('.w-row.on [data-width$=":half"]');
+          if (!/^2 changes/.test((await page.locator('[data-state]').textContent()).trim()) && !/^1 change/.test((await page.locator('[data-state]').textContent()).trim())) problems.push('changing the width did not keep a count');
+          await page.click('[data-publish]');
+          await page.waitForFunction(() => document.querySelector('[data-state]').textContent.trim() === 'Everything is published', null, { timeout: 6000 }).catch(() => problems.push('Publish did not finish'));
+          const published = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.home.map((w) => `${w.type}:${w.size}`));
+          if (published[1] !== 'text:T') problems.push(`the new card was not published at index 1 as half width (${published.slice(0, 3).join(', ')})`);
+          // Quick links: choose and order the tiles. The standard four open as a list; one becomes a website, one is added, one removed.
+          {
+            await page.click('[data-pick="quicklinks"]');
+            const row = page.locator('.w-row.on');
+            await row.locator('[data-tile]').first().waitFor({ timeout: 3000 }).catch(() => problems.push('Quick links shows no tile editor'));
+            if ((await row.locator('[data-tile]').count()) !== 4) problems.push(`Quick links starts with ${await row.locator('[data-tile]').count()} tiles in the builder, expected the standard four`);
+            await row.locator('[data-tile] select').nth(3).selectOption('__url');
+            await row.locator('[data-tile] input[type=text]').fill('Our blog');
+            await row.locator('[data-tile] input[type=url]').fill('example.org/blog'); // no https:// yet
+            await page.click('.w-row.on [data-tile] details.b-icon summary');
+            await page.click('.w-row.on [data-tile-icon$=":book"]');
+            await page.click('.w-row.on [data-tile-add]');
+            await page.click('.w-row.on [data-tile-del]'); // the first tile (Give) comes off: 4 left, in the order Events, Watch live, Our blog, Connect (the place the new tile starts on is the first one not already used)
+            await page.waitForTimeout(200);
+            await page.locator('.w-row.on').screenshot({ path: path.join(out, `app-redesign-builder-quicklinks-${scheme}.png`) });
+            await page.click('[data-publish]');
+            if (!(await toastHas(page, 'https://'))) problems.push('a website tile without https:// was not stopped with a plain message');
+            if ((await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.home.find((w) => w.type === 'quicklinks').tiles)) !== undefined) problems.push('a website tile without https:// was saved');
+            await page.locator('.w-row.on [data-tile] input[type=url]').fill('https://example.org/blog');
+            await page.click('[data-publish]');
+            await page.waitForFunction(() => document.querySelector('[data-state]').textContent.trim() === 'Everything is published', null, { timeout: 6000 }).catch(() => problems.push('Publish did not finish for Quick links'));
+            const tiles = await page.evaluate(async () => JSON.stringify((await (await fetch('/api/app/config')).json()).config.home.find((w) => w.type === 'quicklinks').tiles));
+            if (tiles !== JSON.stringify([{ dest: 'events' }, { dest: 'watch' }, { label: 'Our blog', url: 'https://example.org/blog', icon: 'book' }, { dest: 'connect' }])) problems.push(`the saved Quick links are ${tiles}`);
+            // The member app draws them in that order; the website tile opens in a new tab.
+            await page.goto(`${base}/app/#/`);
+            await page.waitForSelector('.w-quicklinks .w-quick a', { timeout: 6000 }).catch(() => problems.push('Home drew no Quick links after publishing'));
+            const drawn = await page.evaluate(() => [...document.querySelectorAll('.w-quicklinks .w-quick a')].map((a) => `${a.textContent.trim()}>${a.getAttribute('href')}${a.target === '_blank' ? ' (new tab)' : ''}`).join(' | '));
+            if (drawn !== 'Events>#/events | Watch live>#/watch | Our blog>https://example.org/blog (new tab) | Connect>#/connect') problems.push(`Quick links on Home read: ${drawn}`);
+            if ((await page.evaluate(() => document.documentElement.scrollWidth - 390)) > 1) problems.push('Quick links makes Home scroll sideways');
+            await page.screenshot({ path: path.join(out, `app-redesign-quicklinks-home-${scheme}.png`), fullPage: true });
+            await page.goto(`${base}/#/app-builder`);
+            await page.waitForSelector('[data-add-card]', { timeout: 6000 }).catch(() => problems.push('the App Builder did not come back'));
+          }
+          // The bar is full (Home, Serve, Give, Chat, More): Swap onto bar asks which tab moves to More.
+          const swap = page.locator('[data-onto-bar]').first();
+          if (!(await swap.count()) || !/Swap onto bar/.test(await swap.textContent())) problems.push('a full bar shows no Swap onto bar');
+          else {
+            await swap.click();
+            await page.waitForSelector('dialog[open] input[name=swap]', { timeout: 3000 }).catch(() => problems.push('Swap onto bar did not ask which tab to move'));
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForTimeout(300);
+            const on = await page.evaluate(() => [...document.querySelectorAll('.b-row:not(.off) .b-main input[type=text]')].map((i) => i.value).join('|'));
+            if (on.split('|').length !== 5) problems.push(`after a swap the bar has ${on.split('|').length} tabs (${on})`);
+            if (!/^1 change/.test((await page.locator('[data-state]').textContent()).trim()) && !/changes?, not published/.test(await page.locator('[data-state]').textContent())) problems.push('a swap did not count as changes');
+            await page.screenshot({ path: path.join(out, `app-redesign-builder-tabs-${scheme}.png`), fullPage: true });
+          }
+          if ((await put(original)) !== 200) problems.push('could not put the church’s layout back after the builder checks');
+          results.push({ area: 'app', page: `/app-builder (Add a card, Publish, swap, ${scheme})`, who: 'admin', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-redesign-builder-${scheme}.png` });
+          await ctx.close();
+        }
+      }
+    }
     if (!only || only === 'app') {
       for (const [wemail, wnote, wtag] of [
         ['waiting@meadowbrook.church', /isn’t connected to your church profile yet/, 'unlinked'],
@@ -1773,10 +2312,143 @@ async function main() {
         await ctx.close();
       }
     }
+    // "Delete my account": the member app screen as a linked person (light and dark) and as a waiting account, sending the
+    // request and taking it back; then the admin's list in Settings (Delete account, Cancel request), the Checks row, and the
+    // Hub's own menu entry. Run last: asking signs the account's other devices out.
+    if (!only || only === 'app') {
+      const phrases = ['Your sign-in account will be deleted', 'usually within a few days', 'giving statements', 'serving history', 'Questions?'];
+      for (const [email, tag, scheme] of [['leaver-light@meadowbrook.church', 'linked', 'light'], ['leaver-dark@meadowbrook.church', 'linked', 'dark'], ['waitleaver@meadowbrook.church', 'waiting', 'light']]) {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+        const page = await ctx.newPage();
+        const problems = [];
+        const posts = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => {
+          if (!r.url().startsWith(base)) return;
+          if (r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`);
+          if (r.status() === 403 && r.url().includes('/api/me/deletion-request')) problems.push(`403: ${r.url().slice(base.length)} (a waiting account must be allowed)`);
+        });
+        page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/api/me/deletion-request')) posts.push(`${r.method()} ${r.headers()['x-mb'] || 'no x-mb'}`); });
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', email);
+        await page.click('#dev button');
+        await page.waitForURL((u) => !u.pathname.startsWith('/login')); // `/**` would match the login page itself and race the redirect
+        // Signing in lands on the Hub; open the app's own page first, then More (a bare hash change on the Hub would not leave it).
+        await page.goto(`${base}/app/`).catch(() => {}); // a waiting account is sent here by the Hub, which can abort this navigation
+        await page.waitForURL(`${base}/app/**`, { timeout: 8000 }).catch(() => problems.push('did not reach the member app'));
+        await page.waitForLoadState('load');
+        await page.evaluate(() => { location.hash = '#/more'; });
+        await page.waitForSelector('[data-delete-account]', { timeout: 6000 }).catch(() => problems.push('More has no “Delete my account” link under Account'));
+        const accountCard = await page.locator('[data-account-card]').textContent().catch(() => '');
+        if (!/Account/.test(accountCard)) problems.push('the Account heading is missing on More');
+        await page.screenshot({ path: path.join(out, `app-delete-${tag}-phone-${scheme}-more.png`), fullPage: true });
+        await page.click('[data-delete-account]');
+        await page.waitForSelector('[data-delete-notes]', { timeout: 6000 }).catch(() => problems.push('the confirm screen did not open'));
+        const text = await page.evaluate(() => document.body.textContent);
+        for (const ph of phrases) if (!text.includes(ph)) problems.push(`the confirm screen does not say “${ph}”`);
+        if (!/Meadowbrook Church/.test(text)) problems.push('the screen does not use the church’s own name');
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - 390);
+        if (wide > 1) problems.push(`sideways scroll (${wide}px)`);
+        const small = await page.evaluate(() => [...document.querySelectorAll('[data-send], [data-withdraw]')].filter((b) => b.getBoundingClientRect().height < 44).length);
+        if (small) problems.push('a button is shorter than 44px');
+        await page.screenshot({ path: path.join(out, `app-delete-${tag}-phone-${scheme}-confirm.png`), fullPage: true });
+        await page.click('[data-send]');
+        await page.waitForSelector('[data-delete-sent]', { timeout: 6000 }).catch(() => problems.push('no “Your request is in” after sending'));
+        await page.screenshot({ path: path.join(out, `app-delete-${tag}-phone-${scheme}-sent.png`), fullPage: true });
+        if (tag === 'linked' && scheme === 'light') {
+          // Changing their mind, then asking again so the admin has something to review.
+          await page.click('[data-withdraw]');
+          await page.waitForSelector('[data-send]', { timeout: 6000 }).catch(() => problems.push('cancelling did not bring the question back'));
+          await page.click('[data-send]');
+          await page.waitForSelector('[data-delete-sent]', { timeout: 6000 }).catch(() => problems.push('asking again did not work'));
+        }
+        if (!posts.every((x) => !x.includes('no x-mb'))) problems.push(`a request went without x-mb: ${posts.join(', ')}`);
+        results.push({ area: 'app', page: `/delete-account (${tag}, ${scheme})`, who: tag, size: 'phone', ok: !problems.length, problems, screenshot: `app-delete-${tag}-phone-${scheme}-confirm.png` });
+        await ctx.close();
+      }
+    }
+    if (!only || only === 'hub') {
+      for (const [size, viewport] of SIZES) {
+        const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch });
+        const page = await ctx.newPage();
+        const problems = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', 'pastor@meadowbrook.church');
+        await page.click('#dev button');
+        await page.waitForURL(`${base}/`);
+        const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+        await page.goto(`${base}/#/settings/accounts`);
+        await page.waitForSelector('[data-deletion-requests]', { timeout: 6000 }).catch(() => problems.push('Settings → Sign-in & accounts does not list the requests'));
+        const rows = () => page.locator('[data-deletion-requests] [data-deletion-approve]').count();
+        const n = await rows();
+        // The desktop pass decides two of the three (below), so the phone pass, which runs next, finds the one left.
+        const want = size === 'desktop' ? 3 : 1;
+        if (n !== want) problems.push(`the list shows ${n} requests (want ${want})`);
+        const card = await page.locator('[data-deletion-requests]').textContent().catch(() => '');
+        if (!/record in People stays/i.test(card)) problems.push('the list does not say the People record stays');
+        if (size === 'phone' && (await page.evaluate(() => document.documentElement.scrollWidth - 390)) > 1) problems.push('sideways scroll on the requests card');
+        await page.locator('[data-deletion-requests]').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-requests-light.png`), fullPage: true });
+        await dark(true); await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-requests-dark.png`), fullPage: true }); await dark(false);
+        // Cancel one (keeps the account), then delete one (the account only): once, on desktop.
+        if (size === 'desktop') {
+        await page.click('[data-deletion-cancel]');
+        await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Cancel request did not ask first'));
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-cancel-dialog.png`) });
+        await page.click('dialog[open] button[type=submit]');
+        await page.waitForFunction((want) => document.querySelectorAll('[data-deletion-requests] [data-deletion-approve]').length === want, 2, { timeout: 5000 }).catch(() => problems.push('Cancel request did not remove the row'));
+        await page.click('[data-deletion-approve]');
+        await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Delete account did not ask first'));
+        await page.click('dialog[open] button[type=submit]');
+        await page.waitForFunction((want) => document.querySelectorAll('[data-deletion-requests] [data-deletion-approve]').length === want, 1, { timeout: 5000 }).catch(() => problems.push('Delete account did not remove the row'));
+        } else {
+          // On a phone, the dialog opens and fits; leave the request alone.
+          await page.click('[data-deletion-cancel]');
+          await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Cancel request did not ask first'));
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-cancel-dialog.png`) });
+          await page.click('dialog[open] button[data-close]:not(.icon-btn)');
+          await page.waitForTimeout(300);
+        }
+        // Checks shows a row while one is waiting.
+        await page.goto(`${base}/#/settings/checks`);
+        await page.waitForTimeout(900);
+        if (!/Account deletion requests/.test(await page.evaluate(() => document.body.textContent))) problems.push('Settings → Checks has no “Account deletion requests” row');
+        // The person's own menu in the Hub opens the same question in a dialog.
+        await page.goto(`${base}/#/`);
+        if (size === 'phone') {
+          await page.waitForSelector('[data-more]');
+          await page.click('[data-more]');
+          await page.waitForSelector('dialog.sheet [data-delete-account]', { timeout: 3000 }).catch(() => problems.push('the More sheet has no Delete my account'));
+          await page.locator('dialog.sheet [data-delete-account]').scrollIntoViewIfNeeded().catch(() => {});
+          await page.click('dialog.sheet [data-delete-account]');
+        } else {
+          await page.click('[data-me] [data-me-btn]');
+          await page.waitForSelector('[data-me] .menu [data-delete-account]', { timeout: 3000 }).catch(() => problems.push('the account menu has no Delete my account'));
+          await page.click('[data-me] .menu [data-delete-account]');
+        }
+        await page.waitForSelector('dialog[open] [data-delete-notes]', { timeout: 4000 }).catch(() => problems.push('the Hub dialog did not open'));
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-delete-my-account-dialog-light.png`) });
+        await dark(true); await page.screenshot({ path: path.join(out, `hub-admin-${size}-delete-my-account-dialog-dark.png`) }); await dark(false);
+        await page.click('dialog[open] button[data-close]:not(.icon-btn)');
+        await page.waitForTimeout(300);
+        if (await page.locator('dialog[open]').count()) problems.push('Not now did not close the dialog');
+        results.push({ area: 'hub', page: '/settings/accounts (account deletion requests, Checks row, My account menu)', who: 'admin', size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-deletion-requests-light.png` });
+        await ctx.close();
+      }
+    }
   } finally {
     await browser.close();
+    fakeCal.close();
     server.kill();
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  if (!only || only === 'hub') {
+    // The Hub only ever read from the stand-in: GET requests, for the saved address's own path, and at least one of them.
+    const bad = fakeCal.seen.filter((r) => r.method !== 'GET' || !r.url.includes(SMOKE_SECRET));
+    results.push({ area: 'hub', page: '(Google calendar stand-in saw only GET requests)', who: 'server', size: 'desktop', ok: fakeCal.seen.length > 0 && !bad.length,
+      problems: fakeCal.seen.length ? bad.map((r) => `${r.method} ${r.url.slice(0, 30)}`) : ['the Hub never fetched the calendar'], screenshot: '' });
   }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(results, null, 2));
   const failed = results.filter((r) => !r.ok);

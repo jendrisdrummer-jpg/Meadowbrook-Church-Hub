@@ -25,7 +25,8 @@ export const DEFAULTS = Object.freeze({
 // A web address that must be https (social and app links). '' when it isn't one.
 export const httpsUrl = (v) => { const s = cleanLink(v); return /^https:\/\//i.test(s) ? s : ''; };
 export const PHONE = /^[0-9+().\-\sx]{3,30}$/i;
-export const EMAIL = /^[^\s@<>"'`\\,;:()[\]]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,188}[A-Za-z0-9])?\.[A-Za-z]{2,}$/;
+// No ? # & = % / before the @: in a mailto: link they would add a second recipient, a subject or a body.
+export const EMAIL = /^[^\s@<>"'`\\,;:()[\]?#&=%/]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,188}[A-Za-z0-9])?\.[A-Za-z]{2,}$/;
 
 // The title pattern may use {page} and {church} and nothing else in braces; it must hold {page} so pages differ.
 export function patternProblem(p) {

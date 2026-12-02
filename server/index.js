@@ -47,15 +47,19 @@ import studyRoutes from './routes/studies.js';
 import websiteRoutes from './routes/website.js';
 import siteImageRoutes, { siteFileRoutes } from './routes/site-images.js';
 import siteSettingsRoutes from './routes/site-settings.js';
+import siteThemeRoutes from './routes/site-theme.js';
 import { settingsPhotoUse } from './site/settings.js';
 import previewRoutes from './site/preview.js';
 import classRoutes from './routes/classes.js';
+import calendarRoutes from './routes/calendar.js';
+import { refreshSource, sourceConfigured, REFRESH_EVERY_MS } from './calendar-source.js';
 import { sendReminders } from './notify.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 // now: the clock (tests pass a fixed one); classes work out "today" from it.
-export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS || path.join(root, 'data', 'uploads'), now = () => new Date() } = {}) {
+// calendar: test settings for the Google calendar copy's fetch (time and size limits, a stand-in for fetch, the environment).
+export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS || path.join(root, 'data', 'uploads'), now = () => new Date(), calendar = {} } = {}) {
   const app = express();
   app.disable('x-powered-by');
   // Behind a cloud load balancer / tunnel, trust its X-Forwarded-Proto so cookies are marked Secure.
@@ -130,7 +134,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(eventRoutes(db));
   api.use(searchRoutes(db));
   api.use(backupRoutes(db, { uploadDir }));
-  api.use(checkRoutes(db, { codeCapHitAt: auth.codeCapHitAt }));
+  api.use(checkRoutes(db, { codeCapHitAt: auth.codeCapHitAt, now }));
   api.use(mediaRoutes(db, { now }));
   api.use(announcementRoutes(db));
   api.use(chatRoutes(db, { uploadDir }));
@@ -146,7 +150,9 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(websiteRoutes(db));
   api.use(siteImageRoutes(db, { uploadDir, settingsUse: () => settingsPhotoUse(db) }));
   api.use(siteSettingsRoutes(db));
+  api.use(siteThemeRoutes(db));
   api.use(classRoutes(db, { now }));
+  api.use(calendarRoutes(db, { now, fetching: calendar }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
   // A page's draft as a real web page, for the website team (the Hub's own host only).
@@ -242,6 +248,10 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
     for (const [urls, file] of [[['/', '/app.html'], 'app.html'], [['/login', '/login.html'], 'login.html'], [['/app/', '/app/index.html'], 'app/index.html'],
       [['/checkin', '/checkin.html'], 'checkin.html'], [['/give', '/give.html'], 'give.html'], [['/privacy', '/privacy.html'], 'privacy.html']]) app.get(urls, withBanner(file));
   }
+  // The website's free fonts (R8). The preview and the editor's canvas are sandboxed pages with no origin of their own, and the browser
+  // fetches a font with CORS, so these open fonts (SIL Open Font License) say any page may use them.
+  app.use('/site/fonts', (_req, res, next) => { res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'); next(); },
+    express.static(path.join(pub, 'site', 'fonts'), { maxAge: '7d', fallthrough: false, index: false, dotfiles: 'ignore' }));
   // Pages, scripts and styles are always re-checked with the server (ETag; a quick 304 when unchanged), so a
   // browser never runs a mix of old and new files after an update. There is no build step to add version
   // numbers to file names, and a stale app.js beside a new theme.js once undid the per-device light/dark choice.
@@ -313,6 +323,11 @@ function startLive(port) {
     // Video calls: meeting reminders, closing empty rooms, the monthly minutes limit.
     setInterval(() => syncCalls(db).catch((e) => console.error('Call sync failed:', e.message)), 60e3).unref();
     setInterval(() => sendDueAnnouncements(db), 60e3).unref();
+    // The read-only copy of the Google calendar (Calendar page): every 15 minutes, once the address is set in Render.
+    // It never throws and never writes to Google; a failed try keeps the last good copy.
+    const calendarCopy = () => { if (sourceConfigured()) refreshSource(db).catch(() => console.error('Google calendar copy: refresh failed (internal).')); };
+    setTimeout(calendarCopy, 45e3).unref();
+    setInterval(calendarCopy, REFRESH_EVERY_MS).unref();
     // Expired sessions and old sign-in codes, once a day (and shortly after start-up).
     const tidy = () => { try { purgeStale(db, new Date(), { uploadDir }); } catch (e) { console.error('Clean-up failed:', e.message); } };
     setTimeout(tidy, 5 * 60e3).unref();

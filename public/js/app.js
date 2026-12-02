@@ -5,6 +5,7 @@ import { inSiteSpace, siteNav, siteSearchItems } from './website/space.js';
 import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed, groupLabels } from './lib.js';
 import { initSearch, searchButton, openSearch } from './search.js';
 import { setCourseLabels, courses } from './labels.js';
+import { openDeleteAccountDialog } from './delete-account.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
@@ -43,6 +44,8 @@ const NAV = [
     { path: '/studies', label: 'Bible studies', icon: 'book', min: 'volunteer', studies: true },
   ] },
   { group: 'Outreach', key: 'outreach', icon: 'megaphone', items: [
+    // The read-only Google calendar copy. Shown to whoever the server says may see it (staff and up unless an admin changed it); /me carries canCalendar.
+    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'leader', calendar: true },
     { path: '/events', label: 'Events', icon: 'event', min: 'staff' },
     { path: '/announcements', label: 'Announcements', icon: 'bell', min: 'volunteer', announce: true },
     { path: '/forms', label: 'Forms', icon: 'file', min: 'staff', badge: 'forms' },
@@ -97,6 +100,7 @@ const ROUTES = [
   [/^\/schedule$/, 'schedule'],
   [/^\/away$/, 'away'],
   [/^\/songs$/, 'songs'],
+  [/^\/calendar$/, 'calendar'],
   [/^\/events$/, 'events'],
   [/^\/events\/(new|\d+)(?:\/(signups))?$/, 'event'],
   [/^\/templates$/, 'templates'],
@@ -187,7 +191,8 @@ async function boot() {
   watchPressed();
   // The skip link must not touch the address (pages are routed by it), so it moves focus by hand.
   document.querySelector('[data-skip]')?.addEventListener('click', (e) => { e.preventDefault(); const m = $('#main'); m.focus(); m.scrollIntoView({ block: 'start' }); });
-  window.addEventListener('hashchange', () => { if (bellOpen) { bellOpen = false; drawBell(); } focusTitleNext = true; route(); });
+  // An error message belongs to the screen it came from: moving to another screen takes it away.
+  window.addEventListener('hashchange', () => { document.querySelectorAll('.toast.bad').forEach((t) => t.remove()); if (bellOpen) { bellOpen = false; drawBell(); } focusTitleNext = true; route(); });
   route();
   initSearch(searchPages, go);
   drawBell();
@@ -282,7 +287,7 @@ document.addEventListener('click', (e) => {
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
 const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...(state.me.siteEditor ? siteSearchItems() : []), ...HELP_LINKS.filter((n) => can(n.min))];
 const courseNav = (n) => (n.classes ? { ...n, label: courses() } : n);
-const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.checkin || state.me.canCheckin) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff') || state.teachesStudies) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n.path === '/studies' && !state.me.studies && !can('staff') ? { ...n, label: 'My Bible studies' } : n)) })).filter((g) => g.items.length);
+const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.calendar || state.me.canCalendar) && (!n.checkin || state.me.canCheckin) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff') || state.teachesStudies) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n.path === '/studies' && !state.me.studies && !can('staff') ? { ...n, label: 'My Bible studies' } : n)) })).filter((g) => g.items.length);
 
 // ---------------------------------------------------------------- sidebar: top level and area sub-menus
 const navLink = (n, label = n.label) => html`<a href="${n.external ? n.path : '#' + n.path}" data-path="${n.path}">${icon(n.icon)}<span>${label}</span>${n.badge ? html`<span class="nav-badge hidden" data-badge="${n.badge}"></span>` : ''}</a>`;
@@ -430,6 +435,7 @@ function openMore() {
       ${can('admin') ? html`<a href="#/settings">${icon('settings')} Settings</a>` : ''}
       <a href="#/help">${icon('info')} Help</a>
       <a href="#/feedback">${icon('bulb')} Feedback</a>
+      <button type="button" data-delete-account>${icon('trash')} Delete my account</button>
       <button type="button" data-logout>${icon('logout')} Sign out</button>
     </div>
   </div>`);
@@ -447,6 +453,7 @@ function openMore() {
       window.mbTheme?.set(pick.dataset.themePick);
       dlg.querySelectorAll('[data-theme-pick]').forEach((b) => { const on = b === pick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     }
+    if (e.target.closest('[data-delete-account]')) { close(); openDeleteAccountDialog(); return; }
     if (e.target.closest('[data-logout]')) signOut();
   });
   dlg.showModal();
@@ -474,7 +481,8 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
         : html`<button type="button" role="menuitem" aria-disabled="true" data-profile-off aria-describedby="me-note">${icon('user')} My profile</button><p class="menu-note small muted" id="me-note">${NOT_LINKED_NOTE}</p>`}
       <hr><div class="menu-head">Appearance <span class="muted small">On this device</span></div>
       ${THEMES.map(([v, label]) => html`<button type="button" role="menuitemradio" aria-checked="${String(deviceTheme() === v)}" data-theme-pick="${v}" class="${deviceTheme() === v ? 'on' : ''}">${deviceTheme() === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
-      <hr><button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
+      <hr><button type="button" role="menuitem" data-delete-account>${icon('trash')} Delete my account</button>
+      <button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
     </div>` : ''}`);
   const close = (refocus) => { drawMe(false, sel); if (refocus) $(sel).querySelector('[data-me-btn]')?.focus(); };
   box.onclick = async (e) => {
@@ -490,6 +498,7 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
     if (e.target.closest('[data-logout]')) {
       return signOut();
     }
+    if (e.target.closest('[data-delete-account]')) { close(false); return openDeleteAccountDialog(); }
     if (e.target.closest('[data-me-btn]')) { if (open) close(true); else drawMe(true, sel, '[data-profile], [data-profile-off]'); }
   };
   box.onkeydown = (e) => {
@@ -521,7 +530,7 @@ const PAGE_RULES = {
   // The same minimums the server's guards use for each page's own data (the server still decides; this just shows the kind refusal first).
   people: () => can('leader'), person: () => can('leader'), team: () => can('leader'), connect: () => can('leader'), schedule: () => can('leader'), attendance: () => can('leader'),
   templates: () => can('leader'), template: () => can('leader'), events: () => can('staff'), event: () => can('staff'), forms: () => can('staff'), stations: () => can('staff'),
-  away: () => can('leader'), studies: (me) => me.studies || can('staff') || state.teachesStudies, 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, website: (me) => me.siteEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
+  calendar: (me) => me.canCalendar, away: () => can('leader'), studies: (me) => me.studies || can('staff') || state.teachesStudies, 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, website: (me) => me.siteEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
 
 // The one "No access" screen, used for every page someone may not open (a typed address, an old link, or the server saying no).
 export function noAccessScreen(message = 'If you think you should, ask an admin.') {

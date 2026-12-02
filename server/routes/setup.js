@@ -7,12 +7,15 @@ import { getSetting, churchName, setSetting, updateFields, ensureAccountLinkInde
 import { bad, notFound, forbidden, int, str, required, oneOf, audit, HttpError } from '../http.js';
 import { notify } from '../notify.js';
 import { publicDemoOn, NOT_IN_DEMO, isDemoAccount } from '../demo-profile.js';
+import { createLimiter } from '../ratelimit.js';
 import { closeStreams } from '../live.js';
 import { revokeCheckin, canCheckin } from './checkin.js';
 import { syncLeaderAccessFor } from './teams.js';
 import { linkSuggestion } from '../link-suggestion.js';
+import { EMPTY_PALETTE, normalisePalette, validatePalette } from '../../public/js/palette.js';
 import { GROUP_LABEL, GROUP_LABEL_PLURAL, GROUP_INTRO, MAX_GROUP_TYPES, MAX_GROUP_TYPE_LENGTH, MAX_GROUP_INTRO, cleanGroupTypes, cleanGroupIntro } from '../group-label.js';
 import { COURSE_DEFAULTS, cleanLabel } from '../classes.js';
+import { canSeeGoogle } from '../calendar-access.js';
 
 export default function setupRoutes(db, { uploadDir } = {}) {
   const r = Router();
@@ -108,7 +111,9 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     group_label_plural: GROUP_LABEL_PLURAL,
     group_types: [],                           // this church's kinds of group (empty = none, and the type choice is hidden)
     group_intro: GROUP_INTRO,                  // the church's own words at the top of the groups page
-    brand_color: '#135fd1',
+    account_contact: '',                       // who to contact about an account or its data, shown on "Delete my account" (blank: the church office)
+    brand_color: '#135fd1',                    // the primary colour: the Hub, the member app, emails and the website all read this
+    brand_palette: EMPTY_PALETTE,              // optional secondary, accent, dark, light ('' = worked out from the primary); website only for now
     workspace_domain: '',
     sign_in_policy: 'anyone',
     plan_edit_role: 'leader',
@@ -129,6 +134,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   r.get('/settings', requireRole('volunteer'), (req, res) => {
     res.json({
       ...Object.fromEntries(Object.entries(SETTINGS).filter(([k]) => req.user.role === 'admin' || !ADMIN_ONLY.includes(k)).map(([k, v]) => [k, getSetting(db, k, v)])),
+      brand_palette: normalisePalette(getSetting(db, 'brand_palette', null)), // always the four roles, '' where not set
       church_name: churchName(db),
       app_icon_version: getSetting(db, 'app_icon_version', 0),
       custom_app_icon: fs.existsSync(path.join(uploadDir, 'app-icon', '512.png')),
@@ -151,6 +157,11 @@ export default function setupRoutes(db, { uploadDir } = {}) {
         const text = cleanGroupIntro(v);
         if (text.length > MAX_GROUP_INTRO) throw bad(`Keep the description to ${MAX_GROUP_INTRO} letters or fewer.`);
         setSetting(db, k, text || GROUP_INTRO); continue; // blank puts the default back
+      }
+      if (k === 'brand_palette') {
+        const p = validatePalette(v);
+        if (p.error) throw bad(p.error);
+        setSetting(db, k, p.value); continue;
       }
       if (k === 'church_name' && !(v.trim() && v.length <= 120)) throw bad('Give the church name up to 120 letters.');
       if (typeof v === 'string' && v.length > 500) throw bad(`Keep ${k.replace(/_/g, ' ')} to 500 letters or fewer.`);
@@ -184,7 +195,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   r.get('/me', (req, res) => {
     if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
     // canCheckin only decides whether the menu shows Kids check-in; the check-in routes enforce it themselves.
-    const me = { ...req.user, canCheckin: canCheckin(db, req.user) };
+    const me = { ...req.user, canCheckin: canCheckin(db, req.user), canCalendar: canSeeGoogle(db, req.user) };
     res.json(publicDemoOn() ? { ...me, demo: true } : me); // demo: tells the pages to say "Not available in the demo"
   });
 
@@ -235,6 +246,66 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     res.json({ linked: false, notified: true });
   });
 
+  // ---------------------------------------------------------------- "Delete my account" (Apple 5.1.1(v))
+  // A request, not an instant delete: an admin reviews it (Settings → Sign-in & accounts), because the person's record
+  // in People (family, giving statements the church must keep, serving history) is the church's to handle by hand.
+  // Open to a waiting account as well (limitUnlinked's own-account list). It only ever marks the caller's own account.
+  // Keys carry the email as well as the id: SQLite hands a deleted account's id to the next new account.
+  const deletionLimit = createLimiter();
+  const DELETION_ASKS_PER_HOUR = 5;
+  const deletionState = (userId) => db.prepare('SELECT deletion_requested_at FROM users WHERE id = ?').get(userId)?.deletion_requested_at ?? null;
+
+  r.get('/me/deletion-request', requireRole('volunteer'), (req, res) => {
+    const contact = getSetting(db, 'account_contact', '');
+    res.json({ requested_at: deletionState(req.user.id), church_name: churchName(db), contact: typeof contact === 'string' ? contact.trim() : '' });
+  });
+
+  r.post('/me/deletion-request', requireRole('volunteer'), (req, res) => {
+    if (publicDemoOn()) throw new HttpError(403, NOT_IN_DEMO);
+    if (!deletionLimit.hit(`ask:${req.user.id}:${req.user.email}`, DELETION_ASKS_PER_HOUR, 3600e3)) throw new HttpError(429, 'That’s a lot of tries. Please wait a little and try again.');
+    // Asking again changes nothing: one request, one notice, one audit line.
+    const already = deletionState(req.user.id);
+    if (already) return res.json({ requested: true, requested_at: already, already: true });
+    db.prepare("UPDATE users SET deletion_requested_at = datetime('now') WHERE id = ? AND deletion_requested_at IS NULL").run(req.user.id);
+    // Safety step: other devices are signed out right away (this one stays signed in so the person can read what
+    // happens next), and push subscriptions are removed for every device, this one included, so notifications are off
+    // everywhere. (If they change their mind, they turn notifications on again in the app.)
+    const others = db.prepare('SELECT token FROM sessions WHERE user_id = ? AND token != ?').all(req.user.id, req.sessionHash ?? '');
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(req.user.id, req.sessionHash ?? '');
+    for (const o of others) closeStreams({ token: o.token });
+    db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(req.user.id);
+    // Generic words everywhere (inbox and lock screen): the list in Settings says who.
+    // At most one notice per account a day (asking, withdrawing and asking again is still recorded and audited), and only to
+    // admins who could manage that account: admins covering every campus always, a campus-limited admin only in reach.
+    const target = loadAccount(req.user.id);
+    const admins = deletionLimit.hit(`notice:${req.user.id}:${req.user.email}`, 1, 24 * 3600e3)
+      ? db.prepare("SELECT id, campus_ids FROM users WHERE active = 1 AND role = 'admin' AND id != ?").all(req.user.id)
+        .filter((a) => accountInReach({ id: a.id, campusIds: a.campus_ids ? JSON.parse(a.campus_ids) : null }, target)).map((a) => a.id)
+      : [];
+    notify(db, admins, {
+      kind: 'account',
+      title: 'Someone asked to delete their account',
+      body: 'Open Settings → Sign-in & accounts to review the request. Their record in People stays until you decide what to do with it.',
+      url: '/#/settings/accounts',
+      push_title: 'An account deletion request',
+      push_body: 'Open the Hub to review it.',
+      app_url: `${(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '')}/#/settings/accounts`,
+    });
+    audit(db, req, 'user.deletion_request', req.user.email);
+    res.json({ requested: true, requested_at: deletionState(req.user.id), already: false });
+  });
+
+  // Changing their mind. Nothing was deleted, so this just clears the request.
+  r.delete('/me/deletion-request', requireRole('volunteer'), (req, res) => {
+    if (publicDemoOn()) throw new HttpError(403, NOT_IN_DEMO);
+    if (!deletionLimit.hit(`ask:${req.user.id}:${req.user.email}`, DELETION_ASKS_PER_HOUR, 3600e3)) throw new HttpError(429, 'That’s a lot of tries. Please wait a little and try again.');
+    if (deletionState(req.user.id)) {
+      db.prepare('UPDATE users SET deletion_requested_at = NULL WHERE id = ?').run(req.user.id);
+      audit(db, req, 'user.deletion_withdraw', req.user.email);
+    }
+    res.json({ requested: false });
+  });
+
   // Accounts with more than volunteer access, or (?q=) anyone matching a search. Everyone in
   // People gets a volunteer account by signing in, so those don't need listing.
   r.get('/users', requireRole('admin'), (req, res) => {
@@ -267,34 +338,71 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       .filter((g) => g.people.every((p) => canCampus(req.user, p.campus_id))).slice(0, 100)
       .map((g) => ({ email: g.email, people: g.people.slice(0, 20).map((p) => ({ id: p.id, name: `${p.first_name} ${p.last_name}`.trim(), campus: p.campus_id == null ? '' : (p.campus_short || p.campus_name) })) }));
     const duplicates = duplicateAccountLinks(db).map((d) => ({ ...d, accounts: d.accounts.filter((a) => reach(loadAccount(a.id))) })).filter((d) => !limited || d.accounts.length > 1);
+    // Accounts that asked to be deleted, oldest first (a campus-limited admin sees only those they could manage).
+    const deletionRequests = db.prepare(`SELECT u.id, u.email, u.role, u.person_id, u.campus_ids, u.last_login, u.deletion_requested_at, u.finance, u.announce, u.app_editor, u.site_editor, u.studies, u.courses,
+        p.first_name, p.last_name, p.campus_id person_campus_id
+      FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE u.deletion_requested_at IS NOT NULL ORDER BY u.deletion_requested_at, u.id LIMIT ${limited ? 5000 : 200}`).all()
+      .filter((u) => reach(u)).slice(0, 200)
+      .map((u) => ({ id: u.id, email: u.email, role: u.role, person_id: u.person_id, person_name: u.first_name ? `${u.first_name} ${u.last_name}`.trim() : '', last_login: u.last_login, requested_at: u.deletion_requested_at }));
     res.json({
+      deletion_requests: deletionRequests,
       users: rows.filter((u) => reach({ ...u, person_campus_id: u.person_campus_id })).slice(0, 200)
         .map(({ person_campus_id: _p, ...u }) => ({ ...u, attendance: Boolean(u.attendance), studies: Boolean(u.studies), courses: Boolean(u.courses), life_groups: Boolean(u.life_groups), has_password: Boolean(u.has_password), campus_ids: u.campus_ids ? JSON.parse(u.campus_ids) : null, checkin: checkinIds.includes(u.id) })),
       volunteers, people_with_email: withEmail, unlinked, shared_emails: shared, duplicate_links: duplicates,
     });
   });
 
-  // Removes the sign-in (and its sessions and devices). The person stays in People.
-  r.delete('/users/:id', requireRole('admin'), (req, res) => {
-    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
-    if (!u) throw notFound('Account');
+  // Campus-limited admins reach only the accounts they could manage anywhere else.
+  function checkReach(req, u) {
+    if (!req.user.campusIds) return;
+    if (u.id === req.user.id) throw new HttpError(403, SELF_MSG);
+    if (!accountInReach(req.user, loadAccount(u.id))) throw new HttpError(403, OUT_MSG);
+  }
+  // Removes the sign-in (and its sessions and devices). The person stays in People. One path for "Delete account" in
+  // the account dialog and for approving a "Delete my account" request, so both do exactly the same, and both are audited.
+  function removeAccount(req, u, action = 'user.delete') {
     if (publicDemoOn() && isDemoAccount(u.email)) throw new HttpError(403, 'The demo’s own accounts can’t be changed or removed.');
-    if (req.user.campusIds) {
-      if (u.id === req.user.id) throw new HttpError(403, SELF_MSG);
-      if (!accountInReach(req.user, loadAccount(u.id))) throw new HttpError(403, OUT_MSG);
-      // Its next sign-in would make it an admin again (MB_ADMIN_EMAILS): leave that to an admin who covers every campus.
-      if (wouldBeAdmin(db, u.email)) throw new HttpError(403, OUT_MSG);
-    }
+    checkReach(req, u);
+    // Its next sign-in would make it an admin again (MB_ADMIN_EMAILS): leave that to an admin who covers every campus.
+    if (req.user.campusIds && wouldBeAdmin(db, u.email)) throw new HttpError(403, OUT_MSG);
     if (u.id === req.user.id) throw bad('You can’t delete your own account. Ask another admin.');
     if (u.role === 'admin' && db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND active = 1").get().n <= 1) {
       throw bad('This is the only admin. Make someone else an admin first.');
     }
     db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(u.id); // no pushes to a deleted account's devices
-    db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
+    db.prepare('DELETE FROM users WHERE id = ?').run(u.id); // sessions and other sign-in rows go with it
     closeStreams({ userId: u.id });
     revokeCheckin(db, u.id);
-    audit(db, req, 'user.delete', u.email);
+    audit(db, req, action, u.email);
     ensureAccountLinkIndex(db); // a duplicate may just have been resolved
+  }
+
+  r.delete('/users/:id', requireRole('admin'), (req, res) => {
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+    if (!u) throw notFound('Account');
+    removeAccount(req, u);
+    res.json({ ok: true });
+  });
+
+  // A "Delete my account" request, decided by an admin: delete the account (as above; the person's record in People
+  // is left alone, to archive or edit by hand) or cancel the request.
+  // Order matters: an admin outside this account's campus gets 403 whether or not it asked, so a 409 can't reveal it.
+  const requestedAccount = (req) => {
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+    if (!u) throw notFound('Account');
+    if (publicDemoOn() && isDemoAccount(u.email)) throw new HttpError(403, 'The demo’s own accounts can’t be changed or removed.');
+    checkReach(req, u);
+    if (!u.deletion_requested_at) throw new HttpError(409, 'That account hasn’t asked to be deleted, or the request was already dealt with.');
+    return u;
+  };
+  r.post('/users/:id/deletion-request/approve', requireRole('admin'), (req, res) => {
+    removeAccount(req, requestedAccount(req), 'user.deletion_approve');
+    res.json({ ok: true });
+  });
+  r.post('/users/:id/deletion-request/cancel', requireRole('admin'), (req, res) => {
+    const u = requestedAccount(req);
+    db.prepare('UPDATE users SET deletion_requested_at = NULL WHERE id = ?').run(u.id);
+    audit(db, req, 'user.deletion_cancel', u.email);
     res.json({ ok: true });
   });
 

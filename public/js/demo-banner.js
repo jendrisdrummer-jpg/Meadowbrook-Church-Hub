@@ -31,15 +31,18 @@
     fetch('/auth/options').then(function (r) { return r.ok ? r.json() : null; }),
   ]).then(function (res) {
     var me = res[0], list = res[1] && res[1].demo;
-    if (!me || !me.demo || !Array.isArray(list)) return;
+    // Signed out (a visitor in the demo) still gets the menu, so they can pick a role again.
+    if (!Array.isArray(list) || (me && !me.demo)) return;
+    if (!me) me = { email: '' };
     var current = String(me.email || '').split('@')[0];
     var label = function (a) { return a.note ? a.label + ' (' + a.note + ')' : a.label; };
     var now = list.filter(function (a) { return a.key === current; })[0];
-    var who = inMemberApp ? 'the member app' : now ? now.label : 'a demo account';
+    var who = now ? now.label : 'a visitor';
     text.textContent = 'All names and data are made up. Changes reset every night. ';
     var here = document.createElement('span');
     here.className = 'demo-here';
-    here.textContent = 'You’re exploring ' + (inMemberApp ? 'the member app' : 'as ' + who) + '.';
+    here.textContent = !now && !inMemberApp ? 'You’re not signed in.'
+      : 'You’re exploring ' + (inMemberApp ? 'the member app as ' + (now ? now.label : 'a visitor') : 'as ' + who) + '.';
     text.append(here);
 
     var btn = document.createElement('button');
@@ -56,13 +59,18 @@
     panel.hidden = true;
     var head = document.createElement('p');
     head.className = 'demo-panel-head';
-    head.textContent = 'Explore as a different role';
+    head.textContent = inMemberApp ? 'See the member app as' : 'Explore as a different role';
     var msg = document.createElement('p');
     msg.className = 'demo-panel-msg';
     msg.setAttribute('role', 'status');
     panel.append(head);
-    var choices = list.map(function (a) { return { key: a.key, text: label(a), to: '/', on: !inMemberApp && a.key === current }; });
-    choices.push({ key: 'volunteer', text: 'Member app', to: '/app/', on: inMemberApp });
+    // In the Hub each role opens the Hub; in the member app each role stays in the member app, so the app can be
+    // seen as an admin, staff, a team leader or a volunteer. "Visitor" signs out and opens the app as a guest.
+    // Moving between the Hub and the app keeps the current role (no new sign-in).
+    var choices = list.map(function (a) { return { key: a.key, text: label(a), to: inMemberApp ? '/app/' : '/', on: a.key === current }; });
+    if (inMemberApp) choices.push({ key: '', text: 'Visitor (not signed in)', to: '/app/', on: !now });
+    // A waiting account is sent to the member app wherever it goes, so "Open the Hub as" would only bounce back.
+    if (now && !(inMemberApp && now.key === 'waiting')) choices.push({ go: true, text: inMemberApp ? 'Open the Hub as ' + (now ? now.label : 'this role') : 'Open the member app as ' + (now ? now.label : 'this role'), to: inMemberApp ? '/' : '/app/' });
     var buttons = choices.map(function (c) {
       var b = document.createElement('button');
       b.type = 'button';
@@ -71,7 +79,8 @@
       b.addEventListener('click', function () {
         buttons.forEach(function (x) { x.disabled = true; });
         msg.textContent = 'Switching…';
-        post('/auth/logout').then(function () { return post('/auth/demo', { who: c.key }); }).then(function (r) {
+        if (c.go) { location.href = c.to; return; }
+        post('/auth/logout').then(function () { return c.key ? post('/auth/demo', { who: c.key }) : { ok: true }; }).then(function (r) {
           if (r.ok) { location.href = c.to; return; }
           buttons.forEach(function (x) { x.disabled = false; });
           msg.textContent = (r.data && r.data.error) || 'That didn’t work. Please try again.';

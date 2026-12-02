@@ -1,7 +1,7 @@
 // App Builder: choose the member app's tabs and home screen, with a live phone preview.
-import { get, put, api, html, raw, mount, icon, options, toast, fail, chips, confirm, shrinkImage, scrollBehavior } from '../lib.js';
+import { get, put, api, html, raw, mount, icon, options, toast, fail, chips, confirm, dialog, shrinkImage, scrollBehavior } from '../lib.js';
 import { setTitle } from '../app.js';
-import { WIDGETS, SIZES, STYLES, ICONS, MAX_LINKS, DEFAULT_APP, linkableTab } from '../app-widgets.js';
+import { WIDGETS, GROUPS, AUDIENCES, NARROWABLE, ICONS, MAX_LINKS, QUICK_MIN, QUICK_MAX, QUICK_LABEL_MAX, QUICK_DESTS, quickTilesOf, DEFAULT_APP, linkableTab, audienceOf, isLocked, widthOf, countChanges } from '../app-widgets.js';
 
 // [short name, what it does]. The long text sits behind a small "?" so rows stay short on a phone.
 const TAB_INFO = {
@@ -11,13 +11,13 @@ const TAB_INFO = {
   watch: ['Watch', 'Past messages from Media (search, speaker, series, topic), and the livestream when you’re live.'],
   give: ['Give', 'Opens your online giving page.'],
   connect: ['Connect card', 'Guests tell you they were here. Cards arrive under Connect cards.'],
-  chat: ['Chat', 'Team chats and groups, for signed-in volunteers. Always reachable from the chat button at the top too.'],
+  chat: ['Chat', 'Team chats and groups, for signed-in volunteers. The tab shows the unread count. While it’s on, Home’s header leaves out its own chat button.'],
   tasks: ['Tasks', 'Tasks people are given (and their own), with due dates and checklists. Also under More.'],
   page: ['Page', 'Your own text: beliefs, next steps, staff, anything.'],
   link: ['Link', 'Opens any website: events, sermons, small groups sign-up…'],
   more: ['More', 'Account, notifications, appearance, campuses. Always last and always on.'],
 };
-const WIDGET_ICON = { countdown: 'clock', events: 'calendar', button: 'link', image: 'image', welcome: 'home', serving: 'calendar', thisweek: 'clock', tasks: 'tasks', times: 'clock', watch: 'play', sermon: 'video', text: 'edit', announcement: 'bell', linklist: 'menu' };
+const WIDGET_ICON = { countdown: 'clock', events: 'calendar', button: 'link', image: 'image', welcome: 'home', serving: 'calendar', thisweek: 'clock', tasks: 'tasks', times: 'clock', watch: 'play', sermon: 'video', text: 'edit', announcement: 'bell', linklist: 'menu', quicklinks: 'link', attention: 'alert', weekservices: 'calendar', quickactions: 'check', lastsunday: 'chart', biblestudies: 'book', lifegroups: 'people' };
 const MAX_TABS = 5;
 
 // What this widget is called in the list: the words on it, or its kind when it has none.
@@ -43,19 +43,27 @@ function targetField(path, o, { optional = '', label = 'Opens' } = {}) {
     ${needsTarget(o) ? html`<p class="b-hint">Choose where it opens</p>` : ''}`;
 }
 
-// One home screen widget in the list; the selected one opens to show its settings.
+// "Everyone", "Visitors", "Signed in", "Leaders" or "Staff": who a card is for, as a small tag.
+const tag = (w) => html`<span class="b-tag b-tag-${audienceOf(w)}">${AUDIENCES[audienceOf(w)]}</span>`;
+const WHO_TEXT = { visitors: 'Visitors and people waiting to be connected. Members never see it.', members: 'Signed-in people.', leaders: 'Leaders and staff, only what their role already lets them see in the hub.', staff: 'Staff and admins only. Leaders, volunteers, visitors and people waiting to be connected never see it, even with a switch like Bible studies.' };
+
+// One home screen card in the list; the selected one opens to show its settings.
 function widgetRow(w, i) {
   const d = WIDGETS[w.type];
   const k = (f) => `home.${i}.${f}`;
-  const size = SIZES[w.size];
   const named = customName(w);
+  const half = Boolean(d.half);
+  const highlighted = w.style === 'accent' || w.style === 'color';
   return html`<div class="w-row ${w.id === SELECTED.id ? 'on' : ''}" data-row="${w.id}">
-    <button type="button" class="w-row-head" data-pick="${w.id}">${icon(WIDGET_ICON[w.type])}<span class="grow"><b>${widgetName(w)}</b> <span class="muted small">${named ? `${d.label} · ` : ''}${size?.label || ''}</span></span>${icon('down', 'ic small-ic')}</button>
+    <button type="button" class="w-row-head" data-pick="${w.id}">${icon(WIDGET_ICON[w.type])}<span class="grow"><b>${widgetName(w)}</b> <span class="muted small">${named ? `${d.label} · ` : ''}${half ? (widthOf(w) === 'half' ? 'Half width' : 'Full width') : ''}</span></span>${tag(w)}${icon('down', 'ic small-ic')}</button>
     ${w.id === SELECTED.id ? html`<div class="w-row-body">
-      <div class="field"><span>Size</span><div class="seg w-sizes">${d.sizes.map((sz) => html`<button type="button" class="${w.size === sz ? 'on' : ''}" data-size="${i}:${sz}" title="${SIZES[sz].plain}">${sizeIcon(sz)}<span>${SIZES[sz].label}</span></button>`)}</div>
-        <p class="muted small" style="margin:6px 0 0">${size?.plain || ''}</p></div>
-      <div class="field"><span>Look</span><div class="row" style="gap:6px;flex-wrap:wrap">${Object.entries(STYLES).map(([st, label]) => html`<button type="button" class="chip ${w.style === st ? 'on' : ''}" data-style="${i}:${st}">${label}</button>`)}
-        ${w.style === 'color' ? html`<input type="color" data-k="${k('color')}" value="${w.color || '#135fd1'}" aria-label="Color" class="w-color">` : ''}</div></div>
+      ${half ? html`<div class="field"><span>Width</span><div class="seg w-sizes" role="group" aria-label="Width">${['full', 'half'].map((wd) => html`<button type="button" class="${widthOf(w) === wd ? 'on' : ''}" data-width="${i}:${wd}">${widthIcon(wd)}<span>${wd === 'full' ? 'Full' : 'Half'}</span></button>`)}</div>
+        <p class="muted small" style="margin:6px 0 0">${widthOf(w) === 'full' ? 'Fills the width of the phone.' : 'Sits next to another half-width card.'}</p></div>` : ''}
+      <label class="check b-highlight"><input type="checkbox" class="switch" data-highlight="${i}" ${highlighted ? 'checked' : ''}><span><b>Highlight this card</b><span class="muted small" style="display:block">Uses your church color so it stands out.</span></span></label>
+      <div class="field"><span>Who sees it</span>${d.audience === 'everyone'
+        ? html`<select data-audience="${i}" aria-label="Who sees it">${options([{ value: 'everyone', label: 'Everyone' }, { value: 'visitors', label: 'Visitors only (not signed in)' }, { value: 'members', label: 'Signed-in people only' }], NARROWABLE.includes(w.audience) ? w.audience : 'everyone')}</select>`
+        : html`<p class="muted small" style="margin:0">${tag(w)} ${WHO_TEXT[d.audience]}</p>`}
+        ${isLocked(w) ? html`<p class="muted small" style="margin:6px 0 0">People can’t hide announcements in Customise Home.</p>` : ''}</div>
       ${d.image ? html`<div class="field"><span>Picture${w.type === 'image' ? '' : ' (optional, shows behind the words)'}</span><div class="row" style="gap:8px">
         ${w.image ? html`<img src="${w.image}" alt="" class="w-thumb"><button type="button" class="btn small ghost" data-unimage="${i}">Remove</button>` : ''}
         <label class="btn small">${icon('upload')} ${w.image ? 'Replace' : 'Upload'}<input type="file" accept="image/*" data-image="${i}" hidden></label></div></div>` : ''}
@@ -63,9 +71,10 @@ function widgetRow(w, i) {
       ${d.fields.includes('icon') ? html`<div class="field"><span>Icon</span>${iconPicker(`data-icon="${i}:`, w.icon)}</div>` : ''}
       ${d.fields.includes('campus') && CAMPUSES.length > 1 ? html`<label class="field">Campus<select data-campus="${i}">${options([{ value: '', label: 'Any campus (the soonest)' }, ...CAMPUSES.map((c) => ({ value: c.id, label: c.name }))], w.campus_id ?? '')}</select></label>` : ''}
       ${d.fields.includes('title') ? html`<label class="field">${{ image: 'Caption (optional)', countdown: 'Heading (optional)', announcement: 'Headline' }[w.type] || 'Heading'}<input type="text" data-k="${k('title')}" value="${w.title || ''}" maxlength="${w.type === 'announcement' ? 80 : 120}"></label>` : ''}
-      ${d.fields.includes('text') ? html`<label class="field">Text<textarea data-k="${k('text')}" rows="3" maxlength="${w.type === 'announcement' ? 300 : 4000}">${w.text || ''}</textarea></label>` : ''}
+      ${d.fields.includes('text') ? html`<label class="field">${w.type === 'welcome' ? 'A few words from your church (optional)' : 'Text'}<textarea data-k="${k('text')}" rows="3" maxlength="${w.type === 'announcement' ? 300 : 4000}">${w.text || ''}</textarea></label>` : ''}
       ${d.fields.includes('link') ? targetField(`home.${i}`, w, { optional: w.type === 'image' ? 'Nothing (just a picture)' : w.type === 'announcement' ? 'Nothing (just show it)' : '' }) : ''}
       ${d.fields.includes('ends') ? html`<label class="field">Hide after<input type="date" data-k="${k('ends')}" value="${w.ends || ''}"><span class="muted small">Optional. It stays up through this day and hides itself the day after.</span></label>` : ''}
+      ${d.fields.includes('tiles') ? tilesField(i, w) : ''}
       ${d.fields.includes('links') ? html`<div class="field"><span>Links (${(w.links || []).length} of ${MAX_LINKS})</span>
         ${(w.links || []).map((x, j) => html`<div class="b-ll"><div class="row" style="gap:6px"><input type="text" data-k="${k(`links.${j}.label`)}" value="${x.label || ''}" maxlength="40" placeholder="Link text" aria-label="Link text"><button type="button" class="icon-btn danger" data-del-link="${i}:${j}" aria-label="Remove this link">${icon('trash')}</button></div>
           ${targetField(k(`links.${j}`), x)}</div>`)}
@@ -76,16 +85,41 @@ function widgetRow(w, i) {
     </div>` : ''}</div>`;
 }
 
+// Quick links: the tiles in order. Each opens a place in the app (every place once) or a website with its own text and icon.
+function tilesField(i, w) {
+  const tiles = quickTilesOf(w);
+  const taken = new Set(tiles.map((t) => t.dest).filter(Boolean));
+  const full = tiles.length >= QUICK_MAX;
+  return html`<div class="field"><span>Tiles (${tiles.length} of ${QUICK_MAX}, at least ${QUICK_MIN})</span>
+    ${tiles.map((t, j) => {
+      const web = t.dest === undefined;
+      const choices = [...Object.entries(QUICK_DESTS).filter(([id]) => id === t.dest || !taken.has(id)).map(([id, d]) => ({ value: id, label: d.label })), { value: '__url', label: 'A website…' }];
+      return html`<div class="b-ll" data-tile="${i}:${j}">
+        <div class="row" style="gap:6px"><select data-tile-dest="${i}:${j}" aria-label="Tile ${j + 1} opens">${options(choices, web ? '__url' : t.dest)}</select>
+          <button type="button" class="icon-btn" data-tile-up="${i}:${j}" ${j === 0 ? 'disabled' : ''} aria-label="Move tile ${j + 1} earlier">↑</button>
+          <button type="button" class="icon-btn" data-tile-down="${i}:${j}" ${j === tiles.length - 1 ? 'disabled' : ''} aria-label="Move tile ${j + 1} later">↓</button>
+          <button type="button" class="icon-btn danger" data-tile-del="${i}:${j}" ${tiles.length <= QUICK_MIN ? 'disabled' : ''} aria-label="Remove tile ${j + 1}">${icon('trash')}</button></div>
+        ${web ? html`<input type="text" data-k="home.${i}.tiles.${j}.label" value="${t.label || ''}" maxlength="${QUICK_LABEL_MAX}" placeholder="Text on the tile" aria-label="Text on the tile">
+          <input type="url" data-k="home.${i}.tiles.${j}.url" value="${t.url || ''}" placeholder="https://…" aria-label="Website" class="${t.url ? '' : 'bad'}"><p class="b-hint" data-hint ${t.url ? 'hidden' : ''}>Add a website (it starts with https://)</p>
+          <details class="b-icon"><summary title="Icon" aria-label="Icon: ${t.icon || 'link'}"><span class="b-icon-preview">${icon(t.icon || 'link')}</span>${icon('down', 'ic small-ic')}</summary>${iconPicker(`data-tile-icon="${i}:${j}:`, t.icon || 'link')}</details>` : ''}</div>`;
+    })}
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn small" data-tile-add="${i}" ${full ? 'disabled' : ''}>${icon('plus')} ${full ? `${QUICK_MAX} of ${QUICK_MAX} tiles` : 'Add a tile'}</button>
+      ${Array.isArray(w.tiles) ? html`<button type="button" class="btn small ghost" data-tile-reset="${i}">Back to the standard four</button>` : ''}</div>
+    <p class="muted small" style="margin:6px 0 0">Until you change them, the tiles are Give, Events, Watch live and Connect. People only see the tiles that are set up and open to them.</p></div>`;
+}
+
 // A grid of icons to choose from; `attr` is the start of a data attribute (the choice is appended).
 function iconPicker(attr, current) {
   return html`<div class="w-icons">${ICONS.map((x) => html`<button type="button" class="${current === x ? 'on' : ''}" ${raw(`${attr}${x}"`)} title="${x}" aria-label="${x}">${icon(x)}</button>`)}</div>`;
 }
 
-// A tiny drawing of a size on the four-wide grid.
-function sizeIcon(sz) {
-  const s = SIZES[sz];
-  return html`<svg viewBox="0 0 28 16" class="w-size-ic" aria-hidden="true"><rect x="0.5" y="0.5" width="27" height="15" rx="2" fill="none" stroke="currentColor" opacity=".3"/><rect x="1.5" y="1.5" width="${s.w * 6.25}" height="${s.h ? s.h * 6.5 : 13}" rx="1.5" fill="currentColor"/></svg>`;
+// A tiny drawing of a width on the four-wide grid.
+function widthIcon(width) {
+  return html`<svg viewBox="0 0 28 16" class="w-size-ic" aria-hidden="true"><rect x="0.5" y="0.5" width="27" height="15" rx="2" fill="none" stroke="currentColor" opacity=".3"/><rect x="1.5" y="1.5" width="${width === 'full' ? 25 : 12}" height="13" rx="1.5" fill="currentColor"/></svg>`;
 }
+
+// The "Add a card" sheet: cards grouped by purpose, each with what it does in plain words and who sees it.
+const addableCards = () => GROUPS.map(([id, label]) => [label, Object.entries(WIDGETS).filter(([, d]) => d.group === id && d.add !== false)]).filter(([, list]) => list.length);
 
 // Asks for a picture before adding a Picture widget.
 function pickFile() {
@@ -101,31 +135,40 @@ export default async function appBuilder(el) {
   const [{ config, campuses }, settings] = await Promise.all([get('/app/config'), get('/settings')]);
   CAMPUSES = campuses || [];
   let cfg = structuredClone(config);
+  let published = structuredClone(config); // what everyone has now; the count of changes is measured against it
   let dirty = false;
   let selected = null; // the home screen widget being edited
   let previewAs = 'me'; // or 'guest': the signed-out view, drawn by the preview alone
   const appUrl = settings.app_url.startsWith('http') ? settings.app_url : new URL(settings.app_url, location.origin).href;
-  const frameSrc = () => `/app/?preview=${previewAs === 'guest' ? 'guest' : '1'}&edit=1`;
+  const frameSrc = () => `/app/?preview=${{ guest: 'guest', member: 'member' }[previewAs] || '1'}&edit=1`;
 
   if (!el.isConnected) return;
-  setTitle('App Builder', html`<a class="btn ghost b-wide-only" href="${appUrl}" target="_blank" rel="noopener">${icon('external')} Open the app</a><button class="btn b-narrow-only" data-preview-open>${icon('phone')} Preview</button><button class="btn primary" data-save>Save changes</button>`);
-  mount(el, html`<p class="muted" style="margin-top:-6px">Your church app is at <a href="${appUrl}" target="_blank" rel="noopener"><b>${appUrl.replace(/^https?:\/\//, '')}</b></a>. Anyone can use it; signing in adds serving schedules and notifications. Changes show in the preview straight away and reach everyone when you save.</p>
-    <div class="b-tools"><span class="muted small" data-state></span><span class="grow"></span>
-      <button type="button" class="btn small ghost" data-discard>Discard changes</button><button type="button" class="btn small ghost" data-reset>Reset to starting layout</button></div>
+  setTitle('App Builder', html`<a class="btn ghost b-wide-only" href="${appUrl}" target="_blank" rel="noopener">${icon('external')} Open the app</a>`);
+  mount(el, html`<p class="muted" style="margin-top:-6px">Your church app is at <a href="${appUrl}" target="_blank" rel="noopener"><b>${appUrl.replace(/^https?:\/\//, '')}</b></a>. Anyone can use it; signing in adds serving schedules and notifications. Changes show in the preview straight away and reach everyone when you press Publish.</p>
+    <div class="b-tools"><button type="button" class="btn small ghost" data-reset>Reset to starting layout</button></div>
     <div class="builder"><div class="builder-edit" data-edit></div>
       <div class="builder-phone" data-phone><div class="b-sheet-head"><b>Preview</b><button type="button" class="btn small" data-preview-close>${icon('x')} Close</button></div>
-        <div class="seg b-as" role="group" aria-label="Preview as"><button type="button" class="on" data-as="me">Me</button><button type="button" data-as="guest">A guest</button></div>
+        <div class="seg b-as" role="group" aria-label="See it as"><button type="button" class="on" data-as="me">Me</button><button type="button" data-as="member">A member</button><button type="button" data-as="guest">A visitor</button></div>
         <div class="phone"><iframe src="${frameSrc()}" title="App preview" data-preview></iframe></div>
-        <p class="muted small" style="text-align:center">On the home screen, drag widgets to move them and drag a corner to resize. Tap one to change it.</p></div></div>`);
+        <p class="muted small" style="text-align:center">On the home screen, drag cards to move them and drag a corner for full or half width. Tap one to change it. “A member” and “A visitor” show what those people see.</p></div></div>
+    <div class="b-foot" role="region" aria-label="Publish"><span class="b-foot-state" data-state aria-live="polite"></span><span class="grow"></span>
+      <button type="button" class="btn b-narrow-only" data-preview-open>${icon('phone')} Preview</button>
+      <button type="button" class="btn ghost" data-discard>Discard</button><button type="button" class="btn primary" data-publish>Publish</button></div>`);
   const frame = el.querySelector('[data-preview]');
   const phone = el.querySelector('[data-phone]');
   const sendPreview = () => frame.contentWindow?.postMessage({ type: 'app-config', config: cfg, selected, keepScroll: true }, location.origin);
   frame.addEventListener('load', sendPreview);
+  let changes = 0;
   const updateTools = () => {
-    el.querySelector('[data-state]').textContent = dirty ? 'You have changes that aren’t saved yet.' : 'Everything is saved.';
+    changes = countChanges(published, cfg);
+    dirty = changes > 0;
+    el.querySelector('[data-state]').textContent = dirty ? `${changes} ${changes === 1 ? 'change' : 'changes'}, not published yet` : 'Everything is published';
     el.querySelector('[data-discard]').disabled = !dirty;
+    const pub = el.querySelector('[data-publish]');
+    pub.disabled = !dirty;
+    pub.textContent = dirty ? `Publish ${changes} ${changes === 1 ? 'change' : 'changes'}` : 'Publish';
   };
-  const changed = (redraw = false) => { dirty = true; updateTools(); sendPreview(); if (redraw) draw(); };
+  const changed = (redraw = false) => { updateTools(); sendPreview(); if (redraw) draw(); };
   // The preview tells us when a widget is tapped, moved or resized on the phone.
   const onMessage = (e) => {
     if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
@@ -140,7 +183,7 @@ export default async function appBuilder(el) {
   const sheet = (open) => { phone.classList.toggle('b-sheet-open', open); if (open) setTimeout(sendPreview, 50); };
   const onKey = (e) => { if (e.key === 'Escape') sheet(false); };
   document.addEventListener('keydown', onKey);
-  document.querySelector('[data-actions] [data-preview-open]').onclick = () => sheet(true);
+  el.querySelector('[data-preview-open]').onclick = () => sheet(true);
   phone.querySelector('[data-preview-close]').onclick = () => sheet(false);
   phone.querySelector('.b-as').addEventListener('click', (e) => {
     const b = e.target.closest('[data-as]');
@@ -169,27 +212,29 @@ export default async function appBuilder(el) {
     const full = onCount >= MAX_TABS;
     TARGETS = cfg.tabs.filter((t) => linkableTab(cfg.tabs, t.id)).map((t) => ({ value: t.id, label: `${t.label} tab` }));
     mount(box, html`
-      <div class="card"><div class="card-head"><h2>Tabs</h2><span class="b-count ${full ? 'full' : ''}">${onCount} of ${MAX_TABS} tabs${full ? ', the bar is full' : ''}</span>
+      <div class="card" data-home><div class="card-head"><h2>Home screen</h2><span class="muted small">${cfg.home.length} card${cfg.home.length === 1 ? '' : 's'}</span>
+          <button type="button" class="btn small primary" data-add-card>${icon('plus')} Add a card</button></div>
+        <p class="muted small" style="margin:0 0 10px">Each card is full or half width. New cards go in near the top. Drag cards on the phone, or use Earlier and Later. Cards tagged Leaders, Visitors or Signed in only show to those people.</p>
+        <div class="w-rows">${cfg.home.map((w, i) => widgetRow(w, i))}</div>
+        ${!cfg.home.length ? html`<p class="muted">Add cards to build the home screen.</p>` : ''}</div>
+
+      <div class="card"><div class="card-head"><h2>Tabs</h2><span class="b-count ${full ? 'full' : ''}">${onCount} of ${MAX_TABS} on the bar${full ? ', it’s full' : ''}</span>
           <button class="btn small" data-add-tab="page">${icon('plus')} Page</button><button class="btn small" data-add-tab="link">${icon('plus')} Link</button></div>
         ${cfg.tabs.map((t, i) => html`<div class="b-row ${t.on ? '' : 'off'}">
           <div class="b-move">${t.type !== 'more' ? html`<button type="button" class="icon-btn" data-up="tabs:${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button type="button" class="icon-btn" data-down="tabs:${i}" ${i >= cfg.tabs.length - 2 ? 'disabled' : ''} aria-label="Move down">↓</button>` : ''}</div>
           <details class="b-icon"><summary title="Icon" aria-label="Icon: ${t.icon}"><span class="b-icon-preview">${icon(t.icon)}</span>${icon('down', 'ic small-ic')}</summary>
             ${iconPicker(`data-tabicon="${i}:`, t.icon)}</details>
           <div class="b-main"><input type="text" data-k="tabs.${i}.label" value="${t.label}" maxlength="20" aria-label="Tab name">
-            <div class="muted small b-kind">${TAB_INFO[t.type][0]}<details class="b-help"><summary aria-label="What is this?">?</summary><p>${TAB_INFO[t.type][1]}</p></details></div>
+            <div class="muted small b-kind">${TAB_INFO[t.type][0]} · ${t.on ? 'On the bar' : 'In More'}<details class="b-help"><summary aria-label="What is this?">?</summary><p>${TAB_INFO[t.type][1]}</p></details></div>
             ${t.type === 'link' ? html`<input type="url" data-k="tabs.${i}.url" value="${t.url || ''}" placeholder="https://…" aria-label="Link" class="${t.url ? '' : 'bad'}"><p class="b-hint" data-hint ${t.url ? 'hidden' : ''}>Add a website</p>` : ''}
             ${t.type === 'page' ? html`<input type="text" data-k="tabs.${i}.title" aria-label="Page heading" value="${t.title || ''}" placeholder="Page heading"><textarea data-k="tabs.${i}.body" aria-label="What the page says" rows="4" placeholder="What the page says">${t.body || ''}</textarea>` : ''}
           </div>
-          ${['more', 'home'].includes(t.type) ? html`<span class="muted small b-on">Always on</span>` : html`<label class="check small b-on"><input type="checkbox" data-k="tabs.${i}.on" ${t.on ? 'checked' : ''} ${!t.on && full ? 'disabled' : ''} ${!t.on && full ? raw('title="The bottom bar is full. Turn another tab off first."') : ''}> On</label>`}
+          ${['more', 'home'].includes(t.type) ? html`<span class="muted small b-on">Always on</span>`
+            : t.on ? html`<button type="button" class="btn small b-on" data-to-more="${i}">To More</button>`
+            : html`<button type="button" class="btn small b-on" data-onto-bar="${i}">${full ? 'Swap onto bar' : 'Put on bar'}</button>`}
           ${['page', 'link'].includes(t.type) ? html`<button type="button" class="icon-btn danger b-del" data-del="tabs:${i}" title="Remove" aria-label="Remove this tab">${icon('trash')}</button>` : html`<span class="b-del-gap"></span>`}
         </div>`)}
-        <p class="muted small" style="margin:8px 0 0">Tabs that are off still appear in the app’s More tab, so pages and links can live there.</p></div>
-
-      <div class="card" data-home><div class="card-head"><h2>Home screen</h2><span class="muted small">${cfg.home.length} widget${cfg.home.length === 1 ? '' : 's'}</span></div>
-        <p class="muted small" style="margin:0 0 10px">Widgets sit on a grid four squares wide. Drag them around on the phone, drag a corner to make one bigger or smaller, and tap one to change it here.</p>
-        <div class="w-add">${Object.entries(WIDGETS).map(([k, d]) => html`<button type="button" class="w-add-btn" data-add-widget="${k}" title="${d.hint}">${icon(WIDGET_ICON[k])}<span>${d.label}</span></button>`)}</div>
-        <div class="w-rows">${cfg.home.map((w, i) => widgetRow(w, i))}</div>
-        ${!cfg.home.length ? html`<p class="muted">Add widgets to build the home screen.</p>` : ''}</div>
+        <p class="muted small" style="margin:8px 0 0">Tabs that aren’t on the bar are listed in the app’s More tab. Visitors and people waiting to be connected get their own bar (Home, Events, Give, More): Serve, Chat and Tasks only make sense signed in.</p></div>
 
       <div class="card"><h2>Links</h2><div class="form">
         <label class="field wide">Livestream<input type="url" data-k="watch_url" value="${cfg.watch_url}" placeholder="https://www.youtube.com/@yourchurch/live or a channel link">
@@ -204,6 +249,8 @@ export default async function appBuilder(el) {
     chips(box.querySelector('[data-interests]'), cfg.connect.interests, (list) => { cfg.connect.interests = [...list]; changed(); }, { placeholder: 'e.g. Baptism', addLabel: 'Add' });
   }
 
+  // The tiles of a Quick links card, ready to change: the standard four become a saved list the first time.
+  const editTiles = (wi) => (cfg.home[wi].tiles ||= structuredClone(quickTilesOf(cfg.home[wi])));
   const setPath = (path, value) => {
     const keys = path.split('.');
     const o = keys.slice(0, -1).reduce((x, k) => x[k], cfg);
@@ -232,6 +279,24 @@ export default async function appBuilder(el) {
       checkDead();
       return changed(true);
     }
+    if (t.dataset.highlight !== undefined) {
+      const w = cfg.home[Number(t.dataset.highlight)];
+      const d = WIDGETS[w.type];
+      delete w.color;
+      w.style = t.checked ? 'accent' : (d.style === 'accent' ? 'card' : d.style);
+      return changed(true);
+    }
+    if (t.dataset.audience !== undefined) {
+      const w = cfg.home[Number(t.dataset.audience)];
+      if (NARROWABLE.includes(t.value)) w.audience = t.value; else delete w.audience;
+      return changed(true);
+    }
+    if (t.dataset.tileDest !== undefined) {
+      const [wi, j] = t.dataset.tileDest.split(':').map(Number);
+      const tiles = editTiles(wi);
+      tiles[j] = t.value === '__url' ? { label: '', url: '', icon: 'link' } : { dest: t.value };
+      return changed(true);
+    }
     if (t.dataset.campus !== undefined) {
       cfg.home[Number(t.dataset.campus)].campus_id = t.value ? Number(t.value) : null;
       return changed(true);
@@ -252,6 +317,27 @@ export default async function appBuilder(el) {
       } catch (err) { fail(err); }
     }
   });
+  // A new card drops in under the top, so it's rarely lost at the end of a long list.
+  async function addCard(type) {
+    const d = WIDGETS[type];
+    const w = { id: `${type}-${Date.now().toString(36)}`, type, size: d.size, style: d.style };
+    if (type === 'button') Object.assign(w, { label: 'New button', icon: 'link', tab: cfg.tabs[0].id });
+    if (type === 'times') w.title = 'Service times';
+    if (type === 'welcome') Object.assign(w, { title: 'Welcome', text: '' });
+    if (type === 'text') Object.assign(w, { title: 'Heading', text: '' });
+    if (type === 'announcement') Object.assign(w, { title: 'Good news', text: '' });
+    if (type === 'linklist') Object.assign(w, { title: 'Quick links', links: [{ label: 'New link', tab: cfg.tabs[0].id }] });
+    if (type === 'image') {
+      const file = await pickFile();
+      if (!file) return;
+      try { w.image = (await api('POST', '/app/images', await shrinkImage(file, 1600))).url; } catch (err) { return fail(err); }
+    }
+    cfg.home.splice(Math.min(1, cfg.home.length), 0, w);
+    selected = w.id;
+    changed(true);
+    scrollToWidget();
+  }
+
   box.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -269,12 +355,12 @@ export default async function appBuilder(el) {
       const item = cfg[list][Number(i)];
       if (list === 'tabs') {
         const n = refsTo(item.id);
-        if (!(await confirm(`Remove the “${item.label}” tab?`, n ? `${refsText(n)}. They’ll stop opening anything, and you can choose a new place for them. It comes off the app when you save.` : 'It comes off the app when you save.', 'Remove'))) return;
+        if (!(await confirm(`Remove the “${item.label}” tab?`, n ? `${refsText(n)}. They’ll stop opening anything, and you can choose a new place for them. It comes off the app when you publish.` : 'It comes off the app when you publish.', 'Remove'))) return;
         cfg.tabs.splice(Number(i), 1);
         checkDead();
         return changed(true);
       }
-      if (!(await confirm(`Remove “${widgetName(item)}”?`, 'It comes off the home screen when you save.', 'Remove'))) return;
+      if (!(await confirm(`Remove “${widgetName(item)}”?`, 'It comes off the home screen when you publish.', 'Remove'))) return;
       cfg[list].splice(Number(i), 1);
       return changed(true);
     }
@@ -288,38 +374,66 @@ export default async function appBuilder(el) {
       if (!on) toast('Added to the More tab. Turn another tab off to put it on the bottom bar.');
       return changed(true);
     }
-    // Home screen widgets
-    if (b.dataset.pick) { selected = selected === b.dataset.pick ? null : b.dataset.pick; sendPreview(); return draw(); }
-    if (b.dataset.addWidget) {
-      const type = b.dataset.addWidget;
-      const d = WIDGETS[type];
-      const w = { id: `${type}-${Date.now().toString(36)}`, type, size: d.size, style: d.style };
-      if (type === 'button') Object.assign(w, { label: 'New button', icon: 'link', tab: cfg.tabs[0].id });
-      if (type === 'times') w.title = 'Service times';
-      if (type === 'welcome') Object.assign(w, { title: 'Welcome home', text: '' });
-      if (type === 'text') Object.assign(w, { title: 'Heading', text: '' });
-      if (type === 'announcement') Object.assign(w, { title: 'Good news', text: '' });
-      if (type === 'linklist') Object.assign(w, { title: 'Quick links', links: [{ label: 'New link', tab: cfg.tabs[0].id }] });
-      if (type === 'image') {
-        const file = await pickFile();
-        if (!file) return;
-        try { w.image = (await api('POST', '/app/images', await shrinkImage(file, 1600))).url; } catch (err) { return fail(err); }
-      }
-      cfg.home.push(w);
-      selected = w.id;
-      changed(true);
-      return scrollToWidget();
-    }
-    if (b.dataset.addLink) { (cfg.home[b.dataset.addLink].links ||= []).push({ label: '', tab: cfg.tabs[0].id }); return changed(true); }
-    if (b.dataset.delLink) { const [wi, j] = b.dataset.delLink.split(':'); cfg.home[wi].links.splice(Number(j), 1); return changed(true); }
-    const [wi, val] = (b.dataset.size || b.dataset.style || b.dataset.icon || '').split(':');
-    if (b.dataset.size) { cfg.home[wi].size = val; return changed(true); }
-    if (b.dataset.style) {
-      cfg.home[wi].style = val;
-      if (val === 'color') cfg.home[wi].color ||= '#135fd1';
+    // Quick links tiles (the first edit turns the standard four into a saved list)
+    const tileAt = (spec) => spec.split(':').map(Number);
+    if (b.dataset.tileAdd !== undefined) {
+      const tiles = editTiles(Number(b.dataset.tileAdd));
+      if (tiles.length >= QUICK_MAX) return;
+      const free = Object.keys(QUICK_DESTS).find((id) => !tiles.some((t) => t.dest === id));
+      tiles.push(free ? { dest: free } : { label: '', url: '', icon: 'link' });
       return changed(true);
     }
+    if (b.dataset.tileDel) { const [wi, j] = tileAt(b.dataset.tileDel); const tiles = editTiles(wi); if (tiles.length > QUICK_MIN) tiles.splice(j, 1); return changed(true); }
+    if (b.dataset.tileUp || b.dataset.tileDown) {
+      const [wi, j] = tileAt(b.dataset.tileUp || b.dataset.tileDown);
+      const k2 = j + (b.dataset.tileUp ? -1 : 1);
+      const tiles = editTiles(wi);
+      if (k2 >= 0 && k2 < tiles.length) [tiles[j], tiles[k2]] = [tiles[k2], tiles[j]];
+      return changed(true);
+    }
+    if (b.dataset.tileIcon) { const [wi, j, name] = b.dataset.tileIcon.split(':'); editTiles(Number(wi))[Number(j)].icon = name; return changed(true); }
+    if (b.dataset.tileReset !== undefined) { delete cfg.home[Number(b.dataset.tileReset)].tiles; return changed(true); }
+    // Home screen widgets
+    if (b.dataset.pick) { selected = selected === b.dataset.pick ? null : b.dataset.pick; sendPreview(); return draw(); }
+    if (b.dataset.addLink) { (cfg.home[b.dataset.addLink].links ||= []).push({ label: '', tab: cfg.tabs[0].id }); return changed(true); }
+    if (b.dataset.delLink) { const [wi, j] = b.dataset.delLink.split(':'); cfg.home[wi].links.splice(Number(j), 1); return changed(true); }
+    const [wi, val] = (b.dataset.width || b.dataset.icon || '').split(':');
+    if (b.dataset.width) { cfg.home[wi].size = WIDGETS[cfg.home[wi].type][val]; return changed(true); }
     if (b.dataset.icon) { cfg.home[wi].icon = val; return changed(true); }
+    if (b.dataset.toMore !== undefined) {
+      const tab = cfg.tabs[Number(b.dataset.toMore)];
+      const n = tab.type === 'page' ? refsTo(tab.id) : 0;
+      if (n && !(await confirm(`Move “${tab.label}” to More?`, `${refsText(n)}. Once it’s in More, they won’t open anything until you choose a new place for them.`, 'To More', { danger: false }))) return;
+      tab.on = false;
+      checkDead();
+      return changed(true);
+    }
+    if (b.dataset.ontoBar !== undefined) {
+      const i = Number(b.dataset.ontoBar);
+      if (cfg.tabs.filter((x) => x.on).length < MAX_TABS) { cfg.tabs[i].on = true; return changed(true); }
+      // The bar is full: choose which tab gives up its place. The new one takes that spot on the bar.
+      const swappable = cfg.tabs.map((x, j) => ({ x, j })).filter(({ x }) => x.on && !['home', 'more'].includes(x.type));
+      const pick = await dialog({
+        title: `Put “${cfg.tabs[i].label}” on the bar`, submit: 'Swap', cancel: 'Cancel',
+        body: html`<p class="muted">The bar holds ${MAX_TABS}. Which tab moves to More?</p><div class="stack">${swappable.map(({ x, j }, n) => html`<label class="check"><input type="radio" name="swap" value="${j}" ${n === 0 ? 'checked' : ''}> ${x.label}</label>`)}</div>`,
+        onSubmit: (f) => Number(new FormData(f).get('swap')),
+      });
+      if (pick === undefined) return;
+      const [a, c] = [cfg.tabs[i], cfg.tabs[pick]];
+      a.on = true; c.on = false;
+      [cfg.tabs[i], cfg.tabs[pick]] = [c, a]; // the new tab takes the old one's place along the bar
+      checkDead();
+      return changed(true);
+    }
+    if (b.dataset.addCard !== undefined) {
+      const type = await dialog({
+        title: 'Add a card', submit: null, cancel: 'Close', wide: true,
+        body: html`<div class="b-addsheet">${addableCards().map(([label, list]) => html`<h3>${label}</h3>${list.map(([k, d]) => html`<button type="button" class="b-addcard" data-pick-card="${k}">${icon(WIDGET_ICON[k])}<span class="grow"><b>${d.label}</b><span class="muted small">${d.blurb}</span></span><span class="b-tag b-tag-${d.audience}">${AUDIENCES[d.audience]}</span></button>`)}`)}</div>`,
+        onOpen: (d, close) => d.addEventListener('click', (e) => { const c = e.target.closest('[data-pick-card]'); if (c) close(c.dataset.pickCard); }),
+      });
+      if (!type || typeof type !== 'string') return;
+      return addCard(type);
+    }
     if (b.dataset.unimage) {
       if (cfg.home[b.dataset.unimage].type === 'image') return toast('A Picture widget needs a picture. Replace it, or remove the widget.', 'bad');
       delete cfg.home[b.dataset.unimage].image;
@@ -346,6 +460,11 @@ export default async function appBuilder(el) {
         if (w.url !== undefined && !w.url.trim()) out.push({ id: w.id, msg: `Add a website for “${name}”.` });
         else if (w.type === 'button' && w.url === undefined && !w.tab) out.push({ id: w.id, msg: `Choose where “${name}” opens.` });
       }
+      for (const t of w.tiles || []) {
+        if (t.dest !== undefined) continue;
+        if (!t.label?.trim()) out.push({ id: w.id, msg: `Give each website tile in “${name}” some text.` });
+        else if (!/^https:\/\/./i.test(t.url || '')) out.push({ id: w.id, msg: `Websites start with https:// (the “${t.label}” tile in “${name}”).` });
+      }
       for (const x of w.links || []) {
         if (!x.label?.trim()) out.push({ id: w.id, msg: `Give each link in “${name}” some text.` });
         else if (x.url !== undefined ? !x.url.trim() : !x.tab) out.push({ id: w.id, msg: `Choose where “${x.label}” opens, in “${name}”.` });
@@ -361,31 +480,31 @@ export default async function appBuilder(el) {
       if (first.id) { selected = first.id; sendPreview(); draw(); scrollToWidget(); }
       return;
     }
-    if (!cfg.home.length && !(await confirm('Your home screen is empty', 'The Home tab will show nothing. Save it anyway?', 'Save anyway', { danger: false }))) return;
+    if (!cfg.home.length && !(await confirm('Your home screen is empty', 'The Home tab will show nothing. Publish it anyway?', 'Publish anyway', { danger: false }))) return;
     try {
       cfg = await put('/app/config', cfg);
-      dirty = false;
+      published = structuredClone(cfg);
       updateTools();
-      toast('Saved. Everyone sees the changes the next time they open the app.');
+      toast('Published. Everyone sees the changes the next time they open the app.');
       draw();
       frame.contentWindow?.location.reload();
     } catch (err) { fail(err); }
   };
-  document.querySelector('[data-actions] [data-save]').onclick = save;
+  el.querySelector('[data-publish]').onclick = save;
 
   // Go back to what's saved.
   el.querySelector('[data-discard]').onclick = async () => {
-    if (dirty && !(await confirm('Discard your changes?', 'The builder goes back to what’s saved, and what you changed since is lost.', 'Discard'))) return;
+    if (dirty && !(await confirm('Discard your changes?', 'The builder goes back to what’s published, and what you changed since is lost.', 'Discard'))) return;
     try {
       cfg = structuredClone((await get('/app/config')).config);
-      dirty = false; selected = null;
+      published = structuredClone(cfg); selected = null;
       updateTools(); draw(); sendPreview();
-      toast('Back to what’s saved.');
+      toast('Back to what’s published.');
     } catch (err) { fail(err); }
   };
   // The tabs and home screen a new church starts with. Nothing is saved until Save; Discard undoes it.
   el.querySelector('[data-reset]').onclick = async () => {
-    if (!(await confirm('Reset to the starting layout?', 'The tabs and home screen go back to how a new church’s app starts, and any pages and links you added come off. Your livestream, giving and connect card settings stay. Nothing changes in the app until you press Save changes.', 'Reset', { danger: false }))) return;
+    if (!(await confirm('Reset to the starting layout?', 'The tabs and home screen go back to how a new church’s app starts, and any pages and links you added come off. Your livestream, giving and connect card settings stay. Nothing changes in the app until you press Publish.', 'Reset', { danger: false }))) return;
     cfg.tabs = structuredClone(DEFAULT_APP.tabs);
     cfg.home = structuredClone(DEFAULT_APP.home);
     selected = null;

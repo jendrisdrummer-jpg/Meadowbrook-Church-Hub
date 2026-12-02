@@ -462,7 +462,7 @@ test('editor source: restoring over someone else’s newer draft asks first and 
 test('editor source: the page is drawn at real size; undo selects what it brings back; the save state starts drawn', async () => {
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../public/js/website/editor.js', import.meta.url), 'utf8');
-  assert.match(src, /layoutFor\(S\.want, \{ w: stage\.clientWidth, h: stage\.clientHeight \}\)/, 'the frame is sized from the room beside the rail');
+  assert.match(src, /layoutFor\(S\.want, \{ w: stage\.clientWidth - inset, h: stage\.clientHeight \}\)/, 'the frame is sized from the room beside the rail');
   assert.ok(!/scale\(|transform-origin|MIN_SCALE/.test(src), 'the page is never scaled');
   assert.match(src, /const back = ops\.order\(S\.doc\)\.filter\(\(id\) => !had\.has\(id\)\)/);
   assert.match(src, /drawSave\('saved'\);\n\}/);
@@ -513,7 +513,7 @@ test('the Pages drawer: the page list marks the current page and escapes names; 
   assert.match(pageOutline(empty(), null).toString(), /This page is empty/);
 });
 
-test('the rail and top bar: words under every icon, one toolbar, aria-expanded on what opens, and Theme leaves only Screen', async () => {
+test('the rail and top bar: words under every icon, one toolbar, aria-expanded on what opens, and Theme swaps in its own five', async () => {
   const { railHtml, barHtml, RAIL } = await import('../public/js/website/shell.js');
   const S = { drawer: 'pages', panel: false, device: 'tablet', screenOpen: false };
   const rail = railHtml('page', S).toString();
@@ -523,9 +523,9 @@ test('the rail and top bar: words under every icon, one toolbar, aria-expanded o
   assert.match(rail, /data-drawer-btn="pages"[^>]*aria-expanded="true"/);
   assert.match(rail, /aria-label="Screen: Tablet"/);
   const theme = railHtml('theme', S).toString();
-  assert.equal((theme.match(/class="se-rb/g) || []).length, 6, 'the Theme tab’s rail shows its five planned items and Screen');
-  assert.equal((theme.match(/aria-disabled="true"/g) || []).length, 5, 'the five are not live until R8');
-  assert.match(theme, /title="Arrives with themes"/);
+  assert.equal((theme.match(/class="se-rb/g) || []).length, 6, 'the Theme tab’s rail shows its five items and Screen');
+  assert.ok(!/aria-disabled/.test(theme), 'the five are live since R8');
+  for (const d of ['colours', 'fonts', 'shape', 'chrome', 'motion']) assert.match(theme, new RegExp(`data-drawer-btn="theme-${d}"[^>]*aria-expanded="false"`), `${d} opens its drawer`);
   for (const w of ['Colours', 'Fonts', 'Shape and buttons', 'Header and footer', 'Motion']) assert.match(theme, new RegExp(`<span>${w}</span>`));
   assert.equal(RAIL.theme.length, 5);
   assert.match(rail, /role="toolbar"[^>]*aria-label="Tools"/, 'the toolbar and its nav are not both called Editor tools');
@@ -624,7 +624,7 @@ test('the canvas frame carries a one-use token, both sides check it, a held Dele
   const ed = read('website/editor.js');
   const edit = read('site/edit.js');
   assert.match(ed, /const token = crypto\.randomUUID\(\)/);
-  assert.match(ed, /\?edit=1#t=\$\{token\}/);
+  assert.match(ed, /\?edit=1[^`]*#t=\$\{token\}/, 'the token rides in the fragment, which is never sent to the server');
   assert.match(ed, /if \(m\.t !== token\) return;\n    if \(m\.type === 'ready'\)/, 'nothing, not even ready, is believed without the token');
   assert.ok(ed.indexOf('m.t !== token') < ed.indexOf("m.type === 'ready'"));
   assert.match(edit, /history\.replaceState/, 'the token is taken out of the address once read');

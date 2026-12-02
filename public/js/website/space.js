@@ -3,11 +3,17 @@
 // Opening the editor (#/website/edit/<id>) leaves the space; the editor has its own full screen.
 import { html, icon, mount } from '../lib.js';
 
+// The Theme screen (R8's seven starter cards) is hidden until the new theme gallery (WD4) replaces it. WD4 turns it back on by
+// setting this to true (or deleting the flag). While it is false the screen is not in the menu, the phone dropdown, the Hub search,
+// the Overview links or the editor's "Choose a different theme" link; #/website/theme still opens by address (for testing), and
+// saved looks, the editor's Theme tab and the public preview keep working. Nothing is deleted.
+export const THEME_SCREEN_ENABLED = false;
+
 // `soon` marks screens that are not built yet; they show a kind note instead of a broken page.
-export const SITE_MENU = [
+const MENU_ALL = [
   { path: '/website', label: 'Overview', icon: 'home' },
   { path: '/website/pages', label: 'Pages', icon: 'file' },
-  { path: '/website/theme', label: 'Theme', icon: 'wand', soon: 'The themes arrive in a later step. Then you can change the colours, fonts and look of the whole site here.' },
+  { path: '/website/theme', label: 'Theme', icon: 'wand', note: 'The look of the whole site.' },
   { path: '/website/images', label: 'Images', icon: 'image', note: 'Photos for your site.' },
   { path: '/website/settings/general', label: 'Settings', icon: 'settings', group: '/website/settings', children: [
     { path: '/website/settings/general', label: 'General' },
@@ -15,6 +21,8 @@ export const SITE_MENU = [
   ] },
   { path: '/forms', label: 'Forms', icon: 'external', hub: true },
 ];
+export const buildSiteMenu = (themeScreen = THEME_SCREEN_ENABLED) => MENU_ALL.filter((m) => themeScreen || m.path !== '/website/theme');
+export const SITE_MENU = buildSiteMenu();
 
 export const inSiteSpace = (path) => typeof path === 'string' && (path === '/website' || (path.startsWith('/website/') && !path.startsWith('/website/edit/')));
 const same = (a, b) => a === b;

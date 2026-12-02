@@ -55,7 +55,8 @@ Run the affected ones for every change, and all of them before a significant rel
 | 9 | Chat: team chat, group, reply, mention, file, task card | Volunteer / leader | Live updates; unread counts; only members see it |
 | 10 | Tasks: assign, remind, complete, repeat | Volunteer / leader | Notifications; next repeat created |
 | 11 | Give online (one-time, recurring) and record a cash batch | Guest / Finance | Gift recorded; statements; non-Finance accounts see nothing |
-| 12 | App Builder: change home widgets and tabs | Admin, or staff with Edit the app | Member app shows the change; guests too |
+| 12 | App Builder: add a card, change its width, Publish, swap a tab onto the bar | Admin, or staff with Edit the app | Publish shows the count; the member app shows the change; guests too |
+| 12b | Customise Home: hide a card, reload, sign in on another device | Any signed-in member | The card stays hidden on every device; “Use the church’s layout” brings it back |
 | 13 | Media: new video arrives, edit title/trim, watch in app | Staff → member | Trimmed playback; library filters |
 | 14 | Sign in by Google / email code / password; sign out | Anyone | Correct role and campuses; policy respected |
 | 15 | Permissions sweep | Volunteer, campus staff | Staff-only pages refused; other campus invisible (`npm run test:ui` covers page level) |
@@ -67,6 +68,10 @@ Run the affected ones for every change, and all of them before a significant rel
 
 Campus eligibility tests (`campus eligibility:` in `test/api.test.js`) build two campuses, a church-wide
 team and volunteers with a home campus, a list and no campus at all. Dates come from `nextSunday()`.
+
+## Calendar (Phase 0)
+
+`test/calendar-ics.test.js` (time zones, the golden Google export in `test/fixtures/calendar/`, hostile and oversized input, repeat rules, all with fixed dates) and `test/calendar-google.test.js` (a stand-in Google server: fetch, 304, timeout, too big, wrong host, cross-host redirect, failures keep the copy, empty answer held, test override ignored on a live server, permission matrix, GET only, and a search of every response, log line and table for the secret address). The clock is `createApp({ now })`. `npm run test:ui` adds the Calendar page (month, list, Settings, light and dark, phone and desktop) against a local fake iCal server.
 
 ## Mobile and browser checks
 

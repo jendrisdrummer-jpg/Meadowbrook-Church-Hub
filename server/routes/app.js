@@ -15,7 +15,7 @@ import { stripeConfigured } from '../stripe.js';
 import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 import { courseLabels } from '../classes.js';
 import { outsideNote } from '../serving-rules.js';
-import { WIDGETS, STYLES, ICONS, MAX_LINKS, DEFAULT_APP, isHex, isAppImage, isDay, linkableTab, upgradeHome } from '../../public/js/app-widgets.js';
+import { WIDGETS, STYLES, ICONS, MAX_LINKS, QUICK_MIN, QUICK_MAX, QUICK_LABEL_MAX, QUICK_DESTS, DEFAULT_APP, NARROWABLE, isHex, isAppImage, isDay, linkableTab, upgradeHome, normaliseSize, canSeeCard, whoIs, isLocked } from '../../public/js/app-widgets.js';
 
 // Ready-made tab types. "more" (account, notifications, settings) is always last.
 export const TAB_TYPES = ['home', 'serve', 'events', 'watch', 'give', 'connect', 'chat', 'tasks', 'page', 'link', 'more'];
@@ -44,6 +44,33 @@ const cleanTarget = (k, tabs) => {
   return {};
 };
 
+// Quick links tiles: each is a place in the app ({ dest }) or a website ({ url, label, icon }). Refused rather than quietly
+// fixed, so what the church sees in the builder is what gets saved: 2 to 6 tiles, a known place (each once), an https
+// address, a short label and an icon from the app's own set.
+function cleanTiles(v) {
+  if (!Array.isArray(v)) throw bad('Quick links needs a list of tiles.');
+  if (v.length < QUICK_MIN || v.length > QUICK_MAX) throw bad(`Quick links needs ${QUICK_MIN} to ${QUICK_MAX} tiles.`);
+  const used = new Set();
+  return v.map((t) => {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) throw bad('One of the Quick links tiles isn’t right. Please try again.');
+    if (t.dest !== undefined) {
+      if (typeof t.dest !== 'string' || !Object.hasOwn(QUICK_DESTS, t.dest)) throw bad('One of the Quick links tiles opens somewhere the app doesn’t have.');
+      if (used.has(t.dest)) throw bad(`“${QUICK_DESTS[t.dest].label}” is in Quick links twice. Each place can be a tile once.`);
+      used.add(t.dest);
+      return { dest: t.dest };
+    }
+    const label = typeof t.label === 'string' ? t.label.trim() : '';
+    if (!label) throw bad('Give each website tile in Quick links some text.');
+    if (label.length > QUICK_LABEL_MAX) throw bad(`Quick links text is limited to ${QUICK_LABEL_MAX} characters so it fits on a tile (check “${label.slice(0, 30)}”).`);
+    const link = typeof t.url === 'string' ? t.url.trim() : '';
+    if (!link) throw bad(`Add a website for the “${label}” tile.`);
+    if (link.length > 500) throw bad(`The website for “${label}” is too long.`);
+    if (!/^https:\/\/[^\s/]/i.test(link)) throw bad(`Links need to start with https:// (check ${link.slice(0, 60)})`);
+    if (!ICONS.includes(t.icon)) throw bad(`Choose an icon for the “${label}” tile from the list.`);
+    return { label, url: link, icon: t.icon };
+  });
+}
+
 // Validates an App Builder save; unknown fields are dropped.
 function cleanConfig(b) {
   if (!b || !Array.isArray(b.tabs) || !Array.isArray(b.home)) throw bad('Missing tabs or home screen.');
@@ -61,7 +88,9 @@ function cleanConfig(b) {
   const home = upgradeHome(b.home).slice(0, 40).map((k, i) => {
     const def = WIDGETS[k.type];
     if (!def) throw bad('Unknown home screen widget.');
-    const w = { id: id(k.id, i), type: k.type, size: def.sizes.includes(k.size) ? k.size : def.size, style: STYLES[k.style] ? k.style : def.style };
+    const w = { id: id(k.id, i), type: k.type, size: normaliseSize(k.type, k.size), style: STYLES[k.style] ? k.style : def.style };
+    // Who sees it: a card meant for everyone can be narrowed to visitors or to signed-in people; the others are fixed by their kind.
+    if (def.audience === 'everyone' && NARROWABLE.includes(k.audience)) w.audience = k.audience;
     if (w.style === 'color') w.color = isHex(k.color) ? k.color.toLowerCase() : '#135fd1';
     if (def.image && k.image) {
       if (!isAppImage(k.image)) throw bad('Pictures are uploaded in the App Builder.');
@@ -78,6 +107,8 @@ function cleanConfig(b) {
       w.text = str(k.text, 300);
       if (k.ends) { if (!isDay(k.ends)) throw bad('The last day to show an announcement should look like 2026-12-31.'); w.ends = k.ends; }
     }
+    // Quick links starts as the standard four (no tiles saved); null or a missing list keeps it so.
+    if (def.fields.includes('tiles') && k.tiles != null) w.tiles = cleanTiles(k.tiles);
     if (def.fields.includes('links')) {
       w.links = (Array.isArray(k.links) ? k.links : []).slice(0, MAX_LINKS)
         .map((x) => ({ label: str(x?.label, 40), ...cleanTarget(x || {}, tabs) })).filter((x) => x.label && (x.url || x.tab));
@@ -162,8 +193,40 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
       hub_url: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
       giving: stripeConfigured(),
       ...(publicDemoOn() ? { demo: true } : {}),
-      user: req.user ? { name: req.user.name, role: req.user.role, linked: Boolean(req.user.personId), limited: req.user.limited, person_id: req.user.personId ?? null, campus_id: personCampus(req), photo: req.user.photo, theme: req.user.theme } : null,
+      user: req.user ? {
+        id: req.user.id, name: req.user.name, role: req.user.role, linked: Boolean(req.user.personId), limited: req.user.limited, person_id: req.user.personId ?? null, campus_id: personCampus(req), photo: req.user.photo, theme: req.user.theme,
+        // The account's own switches and campuses, so the app knows which cards to draw. They only describe this account; every
+        // card still gets its data from an endpoint that checks the same rules (nothing here grants anything).
+        campus_ids: req.user.campusIds,
+        switches: { attendance: req.user.attendance, announce: req.user.announce, studies: req.user.studies, courses: req.user.courses, life_groups: req.user.lifeGroups, app_editor: req.user.appEditor },
+        app_layout: req.user.appLayout,
+      } : null,
     });
+  });
+
+  // ---------------------------------------------------------------- my Home layout (Customise Home)
+  // A personal preference like the theme: only the signed-in account's own row, and it isn't audited. Body: { order: [cardId], hidden: [cardId] }.
+  // Cards are named by the id they have in the church's layout. A person can only name cards this account may see, can't hide a locked
+  // card (announcements) and can't add anything the church didn't turn on.
+  const myCards = (user) => appConfig(db).home.filter((w) => canSeeCard(w, whoIs(user)));
+  const cardIds = (v, what, cards) => {
+    if (!Array.isArray(v) || v.length > 60) throw bad(`The ${what} list isn’t right. Please try again.`);
+    if (v.some((x) => typeof x !== 'string') || new Set(v).size !== v.length) throw bad(`The ${what} list isn’t right. Please try again.`);
+    if (v.some((x) => !cards.some((w) => w.id === x))) throw bad('One of those cards isn’t on your Home any more. Please refresh and try again.');
+    return v;
+  };
+  r.put('/me/app-layout', requireRole('volunteer'), (req, res) => {
+    const cards = myCards(req.user);
+    const layout = { order: cardIds(req.body?.order, 'order', cards), hidden: cardIds(req.body?.hidden, 'hidden', cards) };
+    const locked = cards.find((w) => isLocked(w) && layout.hidden.includes(w.id));
+    if (locked) throw bad(`“${locked.title || WIDGETS[locked.type].label}” can’t be turned off. It’s news the church wants everyone to see.`);
+    db.prepare('UPDATE users SET app_layout = ? WHERE id = ?').run(JSON.stringify(layout), req.user.id);
+    res.json({ app_layout: layout });
+  });
+  // Back to the church's layout.
+  r.delete('/me/app-layout', requireRole('volunteer'), (req, res) => {
+    db.prepare('UPDATE users SET app_layout = NULL WHERE id = ?').run(req.user.id);
+    res.json({ app_layout: null });
   });
 
   r.put('/app/config', requireAppEditor, (req, res) => {
