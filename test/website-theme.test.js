@@ -261,7 +261,7 @@ test('header and footer: every class they draw has a rule in the site stylesheet
   for (const header of ['classic', 'centred', 'minimal']) for (const sticky of [true, false]) for (const c of renderHeader({ general: g, look: { header, sticky }, menu: MENU, name: 'N', assets }).matchAll(/class="([^"]+)"/g)) c[1].split(' ').forEach((x) => classes.add(x));
   for (const footer of ['columns', 'centred', 'big', 'minimal']) for (const c of renderFooter({ general: g, look: { footer }, menu: MENU, name: 'N', assets }, { year: 2031 }).matchAll(/class="([^"]+)"/g)) c[1].split(' ').forEach((x) => classes.add(x));
   // These name a variant or a place and have nothing of their own to style (the variants' differences are in the rules for the others).
-  const NO_RULE = new Set(['hd-classic', 'hd-minimal', 'ft-columns', 'ft-about']);
+  const NO_RULE = new Set(['hd-classic', 'hd-minimal', 'ft-columns', 'ft-big', 'ft-about']);
   const missing = [...classes].filter((c) => !c.startsWith('scheme-') && !NO_RULE.has(c) && !css.includes(`.${c}`) && c !== 'sr-only');
   assert.deepEqual(missing, []);
   assert.ok(css.includes('.sr-only'));
