@@ -7,6 +7,7 @@ import { PRESETS, PRESET_ORDER, presetLook, pairName, LOOK_KEYS } from '../site/
 import { fit } from './overview.js';
 
 const LAPTOP = { w: 1280, h: 800 };
+const CARD = { w: 1280, h: 640 }; // the card's picture shows the header, the opening section and the one after it
 const PHONE = { w: 390, h: 780 };
 const frameUrl = (id) => `/site-preview/?embed=1${id ? `&theme=${encodeURIComponent(id)}` : ''}`;
 // Is the look in use the starter theme exactly as it ships (the church's own colour aside)?
@@ -24,7 +25,7 @@ export default async function themeScreen(el) {
   const apply = (d) => { T = d; };
   // A change made from an out-of-date copy loads the newer one and says so (the server already refused it).
   const attempt = async (fn, done) => {
-    try { apply(await fn()); if (done) toast(done); draw(); return true; } catch (e) {
+    try { apply(await fn()); if (done) toast(done); draw(); el.querySelector('.th-card.on .th-name')?.focus(); return true; } catch (e) {
       if (e.status === 409) { try { apply(await get('/site/theme')); } catch { /* the toast below still explains */ } draw(); }
       fail(e); return false;
     }
@@ -33,8 +34,9 @@ export default async function themeScreen(el) {
   const useMine = (m) => attempt(() => post('/site/theme/use', { rev: T.rev, mine: m.id }), `Now using ${m.name}. Your words and photos stay.`);
 
   const swatches = (id) => { const p = PRESETS[id]; return html`<span class="th-sw" aria-hidden="true">${[p.bg, p.alt, p.text, p.inv.bg].map((c) => html`<i data-c="${c}"></i>`)}</span>`; };
-  const shot = (id) => (home
-    ? html`<div class="th-shot site-shot" data-shot data-w="${LAPTOP.w}" data-h="${LAPTOP.h}" aria-hidden="true"><iframe class="site-shot-frame" src="${frameUrl(id)}" sandbox="" inert tabindex="-1" loading="lazy" style="width:${LAPTOP.w}px;height:${LAPTOP.h}px" title=""></iframe></div>`
+  // While a picture loads (they load as they scroll in) the box is the theme's own page colour, not a white flash.
+  const shot = (id, bg) => (home
+    ? html`<div class="th-shot site-shot" style="background:${bg}" data-shot data-w="${CARD.w}" data-h="${CARD.h}" aria-hidden="true"><iframe class="site-shot-frame" src="${frameUrl(id)}" sandbox="" inert tabindex="-1" loading="lazy" style="width:${CARD.w}px;height:${CARD.h}px" title=""></iframe></div>`
     : html`<div class="th-shot th-nopage" aria-hidden="true">${icon('file')}<span>Make your pages first to see them here</span></div>`);
 
   const inUse = (kind, id) => (kind === 'mine' ? T.mine_id === id : !T.mine_id && T.active.preset === id);
@@ -46,8 +48,8 @@ export default async function themeScreen(el) {
     const changed = on && !stock(T.active);
     const pair = pairName(p.look.head, p.look.body);
     return html`<li class="th-card${on ? ' on' : ''}" data-theme="${id}">
-      ${shot(on ? '' : id)}
-      <div class="th-info"><h3 class="th-name">${p.name}${on ? html` <span class="pill good">In use${changed ? ', with your changes' : ''}</span>` : ''}</h3>
+      ${shot(on ? '' : id, on ? PRESETS[T.active.preset].bg : p.bg)}
+      <div class="th-info"><h3 class="th-name" tabindex="-1">${p.name}${on ? html` <span class="pill good">In use${changed ? ', with your changes' : ''}</span>` : ''}</h3>
         <p class="muted small th-line">${p.tagline}</p>
         <p class="muted small th-meta">${swatches(id)}<span>${pair}</span></p></div>
       <div class="th-acts">${on
@@ -59,8 +61,8 @@ export default async function themeScreen(el) {
     const on = inUse('mine', m.id);
     const base = PRESETS[m.look.preset];
     return html`<li class="th-card${on ? ' on' : ''}" data-mine="${m.id}">
-      ${shot(on ? '' : m.id)}
-      <div class="th-info"><h3 class="th-name">${m.name}${on ? html` <span class="pill good">In use</span>` : ''}</h3>
+      ${shot(on ? '' : m.id, base.bg)}
+      <div class="th-info"><h3 class="th-name" tabindex="-1">${m.name}${on ? html` <span class="pill good">In use</span>` : ''}</h3>
         <p class="muted small th-line">Started from ${base.name}. ${fonts(m.look)}.</p></div>
       <div class="th-acts">${on
         ? html`<button type="button" class="btn" data-customise>${icon('wand')} Change colours and fonts</button>`

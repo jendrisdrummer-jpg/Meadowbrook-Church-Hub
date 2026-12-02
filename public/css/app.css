@@ -2277,3 +2277,13 @@ dialog.md-panel.im-drawer { overflow: clip; }
 .th-chip b { min-width: 6.5rem; }
 .th-chip i { font-style: normal; font-weight: 650; padding: 2px 10px; border-radius: 999px; }
 .th-tog { padding: 4px 0; }
+
+.th-shot::after { content: none; }
+.th-name:focus { outline: none; }
+.th-ctl .btn.small, .th-hex input { min-height: 44px; }
+.th-swatch { position: relative; display: inline-flex; }
+.th-swatch.none input { opacity: .4; }
+.th-swatch.none::after { content: ""; position: absolute; inset: 8px 6px; pointer-events: none; background: linear-gradient(to top right, transparent calc(50% - 1px), var(--text-2) calc(50% - 1px), var(--text-2) calc(50% + 1px), transparent calc(50% + 1px)); }
+.th-err { margin: 0; color: var(--bad); font-weight: 600; }
+.th-err:empty { display: none; }
+.th-hex input[aria-invalid=true] { border-color: var(--bad); }

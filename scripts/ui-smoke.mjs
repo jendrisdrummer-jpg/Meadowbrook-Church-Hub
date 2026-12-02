@@ -1395,6 +1395,25 @@ async function main() {
           const call = (method, url, body) => page.evaluate(async ([m, u, b]) => (await fetch(`/api${u}`, { method: m, headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined })).status, [method, url, body]);
           // The church needs pages to be drawn in a theme: the starter pages are made by earlier checks; make them if they are not there.
           await call('POST', '/site/starter');
+          // The earlier checks leave test content on the Home page and in Settings (odd words, test pictures). The pictures of the themes
+          // must be judged on a Home page that reads like a church's, so it is written here and put back at the end.
+          const homeId = await page.evaluate(async () => (await (await fetch('/api/site/pages')).json()).find((p) => p.slug === '').id);
+          const origHome = await page.evaluate(async (id) => { const p = await (await fetch(`/api/site/pages/${id}`)).json(); return { doc: p.draft, rev: p.draft_rev }; }, homeId);
+          const origGeneral = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()).general);
+          const H = (id, text, size = 'l') => ({ id, type: 'heading', props: { text, eyebrow: '' }, style: { size } });
+          const T = (id, text, size) => ({ id, type: 'text', props: { body: [{ k: 'p', runs: [{ t: text }] }] }, style: size ? { size } : {} });
+          const Bt = (id, label, link, kind = 'main') => ({ id, type: 'button', props: { label, link }, style: { kind } });
+          const Sec = (id, variant, scheme, blocks) => ({ id, variant, scheme, space: 'm', width: 'normal', anchor: '', blocks });
+          const realHome = { v: 1, sections: [
+            Sec('sechero1', 'hero', 'brand', [H('bhero001', 'Welcome to Grace Fellowship', 'xl'), T('bhero002', 'Sunday gatherings, kids’ classes, and a coffee table that stays open after the service.', 'lead'), Bt('bhero003', 'Plan your visit', '/plan-your-visit'), Bt('bhero004', 'Times and places', '/times-and-locations', 'secondary')]),
+            Sec('sectime1', 'stack', 'light', [H('btime001', 'Sundays'), T('btime002', 'Sundays at 9:00 and 10:45 am at 120 Main Street. Kids’ classes run at both services, and there is parking behind the building.')]),
+            Sec('secabou1', 'stack', 'alt', [H('babou001', 'Who we are'), T('babou002', 'Grace Fellowship has met in this town for thirty years. We are a few hundred people, from toddlers to great-grandparents, who eat together, serve together and argue kindly about the sermon.')]),
+            Sec('secvisi1', 'centered', 'brand', [H('bvisi001', 'Visiting for the first time?'), T('bvisi002', 'Tell us you are coming and someone will meet you at the door, show you where to park, and help with kids.', 'lead'), Bt('bvisi003', 'Plan your visit', '/plan-your-visit')]),
+            Sec('seckids1', 'stack', 'light', [H('bkids001', 'Kids on Sunday'), T('bkids002', 'Classes for ages 0 to 12 run during both services. Check in at the hallway desk and we will text you if you are needed.'), Bt('bkids003', 'About kids', '/kids', 'secondary')]),
+            Sec('secnext1', 'centered', 'dark', [H('bnext001', 'This Sunday'), T('bnext002', 'Sunday at 10:45 am. We are reading Luke 15 together.', 'lead'), Bt('bnext003', 'Plan your visit', '/plan-your-visit')]),
+          ] };
+          await page.evaluate(async ([id, doc, rev]) => { await fetch(`/api/site/pages/${id}/draft`, { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ doc, rev }) }); }, [homeId, realHome, origHome.rev]);
+          await page.evaluate(async () => { const cur = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: cur.rev, general: { name: 'Grace Fellowship', logo: '', announce: { on: false, text: '', link: '', dismissible: true }, contact: { phone: '(555) 010-2030', email: 'office@gracefellowship.example', hours: 'Office: Tuesday to Friday, 9 to 4' }, social: { facebook: 'https://facebook.com/gracefellowship', instagram: 'https://instagram.com/gracefellowship' }, apps: { ios: '', android: '' } } }) }); });
           await page.goto(`${base}/#/website/theme`);
           await page.waitForSelector('.th-card');
           const cards = await page.locator('section[aria-labelledby=th-start] .th-card').count();
@@ -1402,7 +1421,9 @@ async function main() {
           if (!(await page.locator('.th-card.on .pill', { hasText: 'In use' }).count())) problems.push('no theme is marked “In use”');
           const frames = await page.evaluate(() => [...document.querySelectorAll('.th-card iframe')].map((f) => [f.getAttribute('sandbox'), f.hasAttribute('inert')]));
           if (!frames.length || frames.some(([sb, inert]) => sb !== '' || !inert)) problems.push('the theme pictures are not inert, fully sandboxed frames');
-          await page.waitForTimeout(1800); // the pictures load as they scroll in
+          // The pictures load as they scroll in: bring each card into view, one at a time, so every one is drawn before the screenshots.
+          for (let i = 0; i < await page.locator('.th-card').count(); i++) { await page.locator('.th-card').nth(i).scrollIntoViewIfNeeded(); await page.waitForTimeout(450); }
+          await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
           const over = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
           if (over > 1) problems.push(`the Theme screen scrolls sideways by ${over}px`);
           await shot(`r8-theme-screen-${size}`);
@@ -1422,7 +1443,8 @@ async function main() {
           if (!(await toastHas(page, 'Now using Signal'))) problems.push('using a theme did not say so');
           const signalPage = await page.request.get(`${base}/site-preview/`);
           const signalHtml = await signalPage.text();
-          if (!/hd-minimal/.test(signalHtml) || !/ft-minimal/.test(signalHtml)) problems.push('the preview did not follow the theme in use');
+          if (!/hd-classic/.test(signalHtml) || !/ft-minimal/.test(signalHtml)) problems.push('the preview did not follow the theme in use');
+          if (/&lt;b&gt;|Hello from my phone|\[One or two/.test(signalHtml)) problems.push('the preview still shows test words or bracketed placeholders');
           // Every starter theme, drawn as a real page at this width.
           for (const id of ['daybreak', 'hearth', 'chapel', 'signal', 'meadow', 'studio', 'signature']) {
             const pv = await ctx.newPage();
@@ -1470,6 +1492,9 @@ async function main() {
             await fr.locator('[data-sid]').first().waitFor();
             await page.waitForFunction(() => document.querySelector('[data-frame]').contentWindow !== null);
             await page.waitForTimeout(700);
+            await page.waitForTimeout(500);
+            if (!(await page.evaluate(() => document.activeElement?.matches('input[name="th-shape"][value="round"]')))) problems.push(`focus was lost after a Theme choice (it is on ${await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 80))})`);
+            if (!(await page.locator('[data-live]').textContent()).includes('Corners: Round. Saved.')) problems.push(`the saved choice was not said aloud (“${await page.locator('[data-live]').textContent()}”)`);
             const now = await radius();
             if (now !== '28px') problems.push(`Round corners did not reach the canvas (radius ${now}, was ${was})`);
             if ((await state()).mine.find((m) => m.name === 'Smoke look')?.look.shape !== 'round') problems.push('a change did not reach the saved theme being edited');
@@ -1502,7 +1527,32 @@ async function main() {
             await page.waitForFunction(() => location.hash === '#/website/theme', null, { timeout: 5000 }).catch(() => problems.push(`Close went to ${page.url()}`));
             await page.waitForSelector('.th-card');
           }
+          // Tabbing backwards on a page at 195 px wide (a phone zoomed to 200%): focus stays on screen, nothing covers it, no sideways scroll.
+          {
+            const zc = await browser.newContext({ viewport: { width: 195, height: 700 }, extraHTTPHeaders: { cookie: (await ctx.cookies()).map((c) => `${c.name}=${c.value}`).join('; ') } });
+            const zp = await zc.newPage();
+            await zp.goto(`${base}/site-preview/?theme=daybreak`);
+            await zp.waitForSelector('.site-ft');
+            const sideways = await zp.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            if (sideways > 1) problems.push(`at 195 px wide the page scrolls sideways by ${sideways}px`);
+            await zp.evaluate(() => { const l = [...document.querySelectorAll('.site-ft a')].pop(); l.focus(); });
+            for (let i = 0; i < 8; i++) {
+              await zp.keyboard.press('Shift+Tab');
+              const seen = await zp.evaluate(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.x + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.y + r.height / 2))); return { on: r.bottom > 0 && r.top < innerHeight, covered: !(hit === e || e.contains(hit) || hit?.contains(e)), tag: e.tagName + ':' + (e.textContent || '').trim().slice(0, 20) }; });
+              if (!seen.on || seen.covered) problems.push(`tabbing backwards at 195 px: ${seen.tag} is ${seen.on ? 'covered' : 'off screen'}`);
+            }
+            // The Menu button opens its panel in the page and the same button closes it again.
+            await zp.evaluate(() => window.scrollTo(0, 0));
+            await zp.click('.hd-more > summary');
+            if (!(await zp.locator('.hd-more[open] .hd-nav').isVisible())) problems.push('the Menu button did not open the menu on a narrow screen');
+            await zp.screenshot({ path: path.join(out, `r8-site-menu-open-195.png`) });
+            await zp.click('.hd-more > summary');
+            if (await zp.locator('.hd-more[open]').count()) problems.push('the Menu button did not close the menu again');
+            await zc.close();
+          }
           // Put the site back the way it was for the checks after this one.
+          await page.evaluate(async ([id, doc]) => { const cur = await (await fetch(`/api/site/pages/${id}`)).json(); await fetch(`/api/site/pages/${id}/draft`, { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ doc, rev: cur.draft_rev }) }); }, [homeId, origHome.doc]);
+          await page.evaluate(async (g) => { const cur = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: cur.rev, general: g }) }); }, origGeneral);
           const st = await state();
           await call('POST', '/site/theme/use', { rev: st.rev, preset: 'daybreak' });
           const st2 = await state();

@@ -10,7 +10,7 @@ import { PRESETS, PRESET_ORDER, LIMITS, LOOK_KEYS, presetLook, cleanLook, derive
 import { readTheme, writeTheme, churchBrand, newMineId, isMineId } from '../site/theme.js';
 import { signFile } from '../site/file-token.js';
 
-export const cssUrl = (db, rev) => `/site/theme.css?v=${rev}&t=${signFile(db, 'theme-css')}`;
+export const cssUrl = (db, rev) => `/site/theme.css?v=${rev}&t=${signFile(db, 'css:theme')}`;
 
 export default function siteThemeRoutes(db) {
   const r = Router();
@@ -84,7 +84,8 @@ export default function siteThemeRoutes(db) {
     if (!t) return;
     const label = name(req.body.name);
     room(t);
-    const id = newMineId();
+    let id = newMineId();
+    while (t.mine.some((m) => m.id === id)) id = newMineId();
     t.mine.push({ id, name: label, look: structuredClone(t.active) });
     t.mine_id = id;
     save(t);
@@ -110,7 +111,9 @@ export default function siteThemeRoutes(db) {
     const m = t.mine.find((x) => x.id === req.params.id);
     if (!m) throw notFound('That theme');
     room(t);
-    const copy = { id: newMineId(), name: cleanText(`${m.name} copy`, LIMITS.name), look: structuredClone(m.look) };
+    let cid = newMineId();
+    while (t.mine.some((x) => x.id === cid)) cid = newMineId();
+    const copy = { id: cid, name: cleanText(`${m.name} copy`, LIMITS.name), look: structuredClone(m.look) };
     t.mine.push(copy);
     save(t);
     audit(db, req, 'site.theme', { action: 'duplicate', rev: t.rev, from: m.name, to: copy.name });

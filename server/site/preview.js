@@ -59,7 +59,7 @@ export default function previewRoutes(db) {
   // opened by a signed-in website editor or by a short-lived signed address (one for this stylesheet only). It holds only the
   // church's checked design choices. `use` names a starter theme or one of the church's saved themes (to try one on); never a colour.
   r.get('/site/theme.css', (req, res) => {
-    const ok = canEditSite(req.user) || verifyFile(db, 'theme-css', req.query.t);
+    const ok = canEditSite(req.user) || verifyFile(db, 'css:theme', req.query.t);
     if (!ok) return res.status(req.user ? 403 : 401).type('text/plain').set('Cache-Control', 'no-store').send(req.user ? 'This is for the website team.' : 'Please sign in.');
     const use = typeof req.query.use === 'string' ? req.query.use : undefined;
     const css = themeStylesheet(db, use);
@@ -94,7 +94,7 @@ export default function previewRoutes(db) {
     const assets = assetMap(db, doc, [cfg.general.logo]);
     const chrome = { general: cfg.general, look: used.look, menu: headerMenu(db), name, assets };
     const copts = { base: '/site-preview', inert: edit || req.query.embed === '1', current: row.slug, year: new Date().getFullYear() };
-    const theme = `/site/theme.css?v=${themes.rev}${tried ? `&use=${encodeURIComponent(req.query.theme)}` : ''}&t=${signFile(db, 'theme-css')}`;
+    const theme = `/site/theme.css?v=${themes.rev}${tried ? `&use=${encodeURIComponent(req.query.theme)}` : ''}&t=${signFile(db, 'css:theme')}`;
     const site = {
       bar: renderAnnouncement(cfg.general, { base: '/site-preview' }), icon: fav ? `/uploads/site/${fav.name}-800?v=${fav.rev}&t=${signFile(db, fav.name)}` : '',
       theme, header: renderHeader(chrome, copts), footer: renderFooter(chrome, copts),

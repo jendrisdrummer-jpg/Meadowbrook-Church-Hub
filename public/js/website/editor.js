@@ -59,7 +59,7 @@ export default async function editor(el, pageId) {
     panel: false, screenOpen: false, pop: null,
     photos: [], // the photo library as the server describes it (for the page's pictures and the panel); loaded after the page opens
     rect: null, view: null, barKind: null, // where the selected item is on the canvas (reported by the frame), and which toolbars are drawn
-    items: [], ptr: null, plus: null, plusHold: false, insertAt: null, // every item's place (for "+" and drop lines), the pointer, the "+" shown, where the Blocks drawer adds
+    top0: null, fresh: false, keepScroll: 0, steps: 0, items: [], ptr: null, plus: null, plusHold: false, insertAt: null, // every item's place (for "+" and drop lines), the pointer, the "+" shown, where the Blocks drawer adds
     plusTimer: 0, expectFmt: false, editing: null, typingIn: null, drag: null, // typing in place: { id, field, rich, fmt, mode, href }; the field the frame said it is typing in ({ id, field }, kept until it says it has stopped, so the last words after Done still count); a drag in progress
   };
   const hist = createHistory();
@@ -165,6 +165,10 @@ export default async function editor(el, pageId) {
   // `r` makes each address new, so setting it always loads the page again (a changed fragment alone would not).
   function reloadFrame() {
     const again = loads++ ? `&r=${loads}` : '';
+    // Where the page was scrolled to (from where its top item sits now) is put back once the new page reports itself, using the
+    // frame's existing "scroll" message, so a theme choice doesn't throw the reader back to the top.
+    S.keepScroll = S.top0 != null && S.items.length ? Math.max(0, S.top0 - Math.min(...S.items.map((i) => i.y))) : 0;
+    S.top0 = null; S.fresh = false; S.items = []; S.steps = 0;
     S.frameReady = false;
     frame.src = `${previewPath(page)}?edit=1${again}#t=${token}`;
   }
@@ -176,7 +180,11 @@ export default async function editor(el, pageId) {
     if (!alive()) return;
     const stage = $b('[data-stage]');
     const wrap = $b('[data-wrap]');
-    const L = layoutFor(S.want, { w: stage.clientWidth, h: stage.clientHeight });
+    // While a Theme drawer is open the page sits beside it instead of under it, so the whole page can be seen as it changes
+    // (a page edit's drawers still float over it, so the layout being judged never moves while editing).
+    const inset = S.drawer?.startsWith('theme-') && window.matchMedia('(min-width: 1100px)').matches ? $b('[data-drawer]').offsetWidth : 0;
+    const L = layoutFor(S.want, { w: stage.clientWidth - inset, h: stage.clientHeight });
+    wrap.style.marginLeft = inset ? `${inset + (L.framed ? Math.max(0, (stage.clientWidth - inset - L.width) / 2) : 0)}px` : '';
     const changed = L.device !== S.device || L.canDesktop !== S.canDesktop;
     S.device = L.device;
     S.canDesktop = L.canDesktop;
@@ -240,6 +248,7 @@ export default async function editor(el, pageId) {
     d.classList.toggle('open', !!name);
     if (name) d.removeAttribute('inert'); else d.setAttribute('inert', '');
     drawRail();
+    layoutStage();
     placeBars();
     if (name && focus) $b('[data-drawer] [data-heading]')?.focus();
     else if (!name && back && was) (railBtn(was === 'pages' ? 'pages' : was === 'blocks' ? 'blocks' : was.startsWith('theme-') ? was : 'sections') || $b('.se-pagebtn'))?.focus();
@@ -801,8 +810,15 @@ export default async function editor(el, pageId) {
   // ---------------------------------------------------------------- drawing the rest
   function drawUndo() {
     const theme = S.tab === 'theme'; // on the Theme tab, Undo and Redo step through the theme's changes
-    $b('[data-act="undo"]').disabled = !(theme ? themeTab.canUndo : hist.canUndo);
-    $b('[data-act="redo"]').disabled = !(theme ? themeTab.canRedo : hist.canRedo);
+    const undoB = $b('[data-act="undo"]');
+    const redoB = $b('[data-act="redo"]');
+    const offU = !(theme ? themeTab.canUndo : hist.canUndo);
+    const offR = !(theme ? themeTab.canRedo : hist.canRedo);
+    // A button that is about to switch itself off must not be holding the keyboard: focus moves to its partner, or to the heading.
+    const was = document.activeElement;
+    undoB.disabled = offU;
+    redoB.disabled = offR;
+    if ((was === undoB && offU) || (was === redoB && offR)) (was === undoB && !offR ? redoB : was === redoB && !offU ? undoB : $b('[data-drawer].open [data-heading]') || $b('.se-pagebtn'))?.focus();
   }
   const drawAll = () => { drawFrame(); drawOutline(); drawPanel(); drawUndo(); drawBars(); drawBlocks(); };
   drawRail();
@@ -995,7 +1011,7 @@ export default async function editor(el, pageId) {
     const m = e.data;
     if (!m || typeof m !== 'object' || typeof m.type !== 'string') return;
     if (m.t !== token) return;
-    if (m.type === 'ready') { S.frameReady = true; drawFrame(); }
+    if (m.type === 'ready') { S.frameReady = true; S.fresh = true; drawFrame(); }
     else if (m.type === 'select') {
       // A click on the page puts the Pages drawer and any pop-up away; the Blocks drawer stays, so several blocks can be added.
       closePop();
@@ -1005,6 +1021,14 @@ export default async function editor(el, pageId) {
     else if (m.type === 'rects') {
       // Numbers only, for ids that are on this page (rects.js); anything else is dropped.
       const r = cleanRects(m, (id) => Boolean(ops.locate(S.doc, id)), MAX_ALL);
+      if (r && r.items.length) {
+        const top = Math.min(...r.items.map((i) => i.y));
+        if (S.fresh && S.top0 == null) S.top0 = top; // a page that has just loaded is at its top
+        if (S.keepScroll > 0 && S.top0 != null && S.steps < 400) {
+          const dy = top - (S.top0 - S.keepScroll); // how far still to go (the frame moves at most 80 at a time)
+          if (Math.abs(dy) <= 1) S.keepScroll = 0; else { S.steps += 1; send({ type: 'scroll', dy: Math.max(-80, Math.min(80, dy)) }); }
+        }
+      }
       if (r) { S.view = r.view; S.items = r.items; S.rect = r.items.find((i) => i.id === S.selected && !Object.hasOwn(i, 'col')) || null; placeBars(); if (S.drag?.live) updateDrop(); }
     }
     // Typing in place (text-msg.js checks every one of these; nothing here is ever HTML).
@@ -1285,6 +1309,7 @@ export default async function editor(el, pageId) {
   // The Theme tab's drawers (R8): its controls are plain radios, switches, selects and colour inputs, handled in theme-tab.js.
   el.addEventListener('change', (e) => { if (themeTab.onChange(e)) setTimeout(drawUndo, 0); });
   el.addEventListener('click', (e) => { if (themeTab.onClick(e)) setTimeout(drawUndo, 0); });
+  el.addEventListener('input', (e) => { themeTab.onInput(e); });
   el.addEventListener('input', (e) => {
     if (e.target.matches('[data-page-search]')) { S.pageQuery = e.target.value; drawPageList(); }
     else if (e.target.matches('[data-pop-search]')) mount($b('[data-pop-list]'), pageRows(pages, page.id, e.target.value));

@@ -462,7 +462,7 @@ test('editor source: restoring over someone else’s newer draft asks first and 
 test('editor source: the page is drawn at real size; undo selects what it brings back; the save state starts drawn', async () => {
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../public/js/website/editor.js', import.meta.url), 'utf8');
-  assert.match(src, /layoutFor\(S\.want, \{ w: stage\.clientWidth, h: stage\.clientHeight \}\)/, 'the frame is sized from the room beside the rail');
+  assert.match(src, /layoutFor\(S\.want, \{ w: stage\.clientWidth - inset, h: stage\.clientHeight \}\)/, 'the frame is sized from the room beside the rail');
   assert.ok(!/scale\(|transform-origin|MIN_SCALE/.test(src), 'the page is never scaled');
   assert.match(src, /const back = ops\.order\(S\.doc\)\.filter\(\(id\) => !had\.has\(id\)\)/);
   assert.match(src, /drawSave\('saved'\);\n\}/);

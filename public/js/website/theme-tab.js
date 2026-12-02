@@ -25,6 +25,11 @@ const toggle = (name, label, on, hint = '') => html`<label class="toggle-row th-
 // A small picture of a tone, in the tokens the page itself will use (so what is shown is what is drawn).
 const chip = (label, s) => html`<li class="th-chip" style="background:${s.bg};color:${s.text}"><b>${label}</b><span style="color:${s.link}">A link</span><i style="background:${s.primary};color:${s.onPrimary}">Button</i></li>`;
 
+// What is said aloud once a choice is saved: what changed, that it saved, and (for a colour) what the readability guard did.
+const LABEL = { brand: 'Brand colour', accent2: 'Second colour', head: 'Heading font', body: 'Body font', size: 'Text size', scale: 'Heading size', caps: 'Capital headings', shape: 'Corners', btn: 'Buttons', density: 'Spacing', header: 'Header', sticky: 'Sticky header', footer: 'Footer', footer_tone: 'Footer colour', motion: 'Movement' };
+const NAMES = { shape: SHAPES, btn: BUTTONS, density: DENSITIES, scale: SCALES, size: SIZES, header: HEADERS, footer: FOOTERS, footer_tone: FOOTER_TONES, motion: MOTIONS };
+const valueName = (k, v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : (k === 'head' || k === 'body') ? FONTS[v]?.label : NAMES[k]?.[v] ?? (v === '' ? (k === 'brand' ? 'your church’s colour' : 'none') : v));
+
 export function createThemeTab({ root, announce, onApplied }) {
   let T = null;
   let past = [];
@@ -33,6 +38,11 @@ export function createThemeTab({ root, announce, onApplied }) {
   let drawn = null;
 
   const look = () => T.active;
+  const sayFor = (patch) => {
+    const said = Object.keys(patch).filter((k) => LABEL[k]).map((k) => `${LABEL[k]}: ${valueName(k, patch[k])}`).join('. ');
+    const colour = ('brand' in patch || 'accent2' in patch) && T.notes?.length ? ` ${T.notes.map((n) => n.text).join(' ')}` : '';
+    return `${said || 'Theme'}. Saved.${colour}`;
+  };
   const brandNow = () => (isHex(look().brand) ? look().brand : T.church_brand);
 
   // ------------------------------------------------------------ the drawers
@@ -44,15 +54,15 @@ export function createThemeTab({ root, announce, onApplied }) {
     return html`<div class="th-ctl">
       <fieldset class="th-set"><legend>Your brand colour</legend>
         <p class="muted small th-hint">${L.brand ? 'A colour you chose for this site.' : 'This is your church’s colour from Settings, so it follows if you change it there.'}</p>
-        <div class="th-colour"><input type="color" value="${brand}" data-th-colour="brand" aria-label="Brand colour, colour picker"><label class="field th-hex"><span class="sr-only">Brand colour as a code</span><input type="text" value="${brand}" data-th-hex="brand" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="th-brand-help"></label>
+        <div class="th-colour"><input type="color" value="${brand}" data-th-colour="brand" aria-label="Brand colour, colour picker"><label class="field th-hex"><span class="sr-only">Brand colour as a code</span><input type="text" value="${brand}" data-th-hex="brand" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="th-brand-help th-err-brand"></label>
           ${L.brand ? html`<button type="button" class="btn small" data-th-follow>Use my church’s colour</button>` : ''}</div>
-        <p class="muted small" id="th-brand-help">Type a code like #135fd1, or pick a colour.</p>
+        <p class="muted small" id="th-brand-help">Type a code like #135fd1, or pick a colour.</p><p class="th-err small" id="th-err-brand" role="alert"></p>
         ${d.notes.length ? html`<div class="alert th-note" role="status">${icon('info')}<ul>${d.notes.map((n) => html`<li>${n.text}</li>`)}</ul></div>` : html`<p class="small th-ok">${icon('check')} <span>This colour reads well on buttons and as links, so it is used exactly as it is.</span></p>`}
       </fieldset>
       <fieldset class="th-set"><legend>A second colour (optional)</legend>
-        <p class="muted small th-hint">Used exactly as you choose it, for small details like icons. Never for words, so it can’t make anything hard to read.</p>
-        <div class="th-colour"><input type="color" value="${second || brand}" data-th-colour="accent2" aria-label="Second colour, colour picker"><label class="field th-hex"><span class="sr-only">Second colour as a code</span><input type="text" value="${second}" placeholder="None" data-th-hex="accent2" maxlength="7" spellcheck="false" autocomplete="off"></label>
-          ${second ? html`<button type="button" class="btn small" data-th-clear2>Remove it</button>` : ''}</div>
+        <p class="muted small th-hint" id="th-second-help">Used exactly as you choose it, for small details like icons and thin lines. Never for words. On a section where it would be faint (less than 3 to 1), that section uses your brand colour for its details instead.</p>
+        <div class="th-colour"><span class="th-swatch${second ? '' : ' none'}"><input type="color" value="${second || brand}" data-th-colour="accent2" aria-label="${second ? 'Second colour, colour picker' : 'Second colour, none chosen, colour picker'}"></span><label class="field th-hex"><span class="sr-only">Second colour as a code</span><input type="text" value="${second}" placeholder="None chosen" data-th-hex="accent2" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="th-second-help th-err-accent2"></label>
+          ${second ? html`<button type="button" class="btn small" data-th-clear2>Remove it</button>` : ''}</div><p class="th-err small" id="th-err-accent2" role="alert"></p>
       </fieldset>
       <section aria-labelledby="th-tones"><h3 class="th-sub" id="th-tones">How it looks in each kind of section</h3>
         <p class="muted small th-hint">The other colours come from ${d.preset.name}. Words are never a free choice, so every section stays readable.</p>
@@ -93,12 +103,13 @@ export function createThemeTab({ root, announce, onApplied }) {
   }
 
   // ------------------------------------------------------------ saving (one at a time, each from the version before it)
-  const send = (patch) => {
+  const send = (patch, say) => {
     const job = queue.then(async () => {
       try {
         const next = await put('/site/theme', { rev: T.rev, look: patch });
         T = next;
         onApplied(T);
+        announce(say || sayFor(patch));
       } catch (e) {
         if (e.status === 409 && e.data?.rev != null) { T = e.data; onApplied(T); toast('Someone else changed the theme. We’ve loaded their version.', 'bad'); } else toast(e.message || 'That couldn’t be saved.', 'bad');
         past.pop();
@@ -116,8 +127,7 @@ export function createThemeTab({ root, announce, onApplied }) {
     if (Object.keys(patch).every((k) => was[k] === next[k])) return null;
     past.push(was);
     future = [];
-    if (say) announce(say);
-    return send(patch).catch(() => {});
+    return send(patch, say).catch(() => {});
   }
   function step(redo) {
     if (!T) return;
@@ -131,21 +141,30 @@ export function createThemeTab({ root, announce, onApplied }) {
     });
   }
 
+  // Where focus is, as selectors to try in order after the drawer is drawn again (the drawer's markup is replaced on every save).
+  const esc = (v) => CSS.escape(String(v));
+  function focusTargets(el, host) {
+    if (!el || !host.contains(el)) return [];
+    const out = [];
+    if (el.matches('input[type=radio]')) out.push(`input[type="radio"][name="${esc(el.name)}"][value="${esc(el.value)}"]`);
+    for (const a of ['data-th-hex', 'data-th-colour', 'data-th', 'data-th-reset']) if (el.hasAttribute(a)) out.push(`[${a}="${esc(el.getAttribute(a))}"]`);
+    if (el.hasAttribute('data-th-follow')) out.push('[data-th-hex="brand"]');
+    if (el.hasAttribute('data-th-clear2')) out.push('[data-th-hex="accent2"]');
+    return out;
+  }
   function redraw() {
     const host = root.querySelector('[data-drawer]');
     if (!host || !drawn || !host.querySelector('[data-thd]')) return;
-    const focused = document.activeElement;
-    const key = focused && host.contains(focused) ? focused.getAttribute('data-th') || focused.getAttribute('data-th-colour') || focused.getAttribute('data-th-hex') || focused.name : null;
-    const val = focused?.tagName === 'INPUT' && focused.type === 'radio' ? focused.value : null;
+    const targets = focusTargets(document.activeElement, host);
+    const hadFocus = host.contains(document.activeElement);
     const was = host.querySelector('[data-thd]')?.scrollTop;
-    // Redraw in place: the drawer's own markup is replaced and focus goes back to the same control.
+    // Redraw in place: the drawer's own markup is replaced and focus goes back to the same control (or, failing that, the heading).
     mount(host, drawer(drawn));
     const body = host.querySelector('[data-thd]');
     if (body && was) body.scrollTop = was;
-    if (key) {
-      const sel = val != null ? `[name="${CSS.escape(key)}"][value="${CSS.escape(val)}"]` : `[data-th="${CSS.escape(key)}"], [data-th-colour="${CSS.escape(key)}"], [data-th-hex="${CSS.escape(key)}"], [name="${CSS.escape(key)}"]`;
-      host.querySelector(sel)?.focus({ preventScroll: true });
-    }
+    if (!hadFocus) return;
+    const hit = targets.map((q) => host.querySelector(q)).find(Boolean) || host.querySelector('[data-heading]');
+    hit?.focus({ preventScroll: true });
   }
 
   // ------------------------------------------------------------ events (the editor hands every click and change here)
@@ -159,23 +178,34 @@ export function createThemeTab({ root, announce, onApplied }) {
     if (t.matches('[data-th-hex]')) {
       const k = t.dataset.thHex;
       const v = t.value.trim();
-      if (v === '' && k === 'accent2') change({ accent2: '' });
-      else if (isHex(v)) change({ [k]: v.toLowerCase() });
-      else { toast(`The ${k === 'brand' ? 'brand colour' : 'second colour'} should look like #135fd1.`, 'bad'); t.value = k === 'brand' ? brandNow() : look().accent2; }
+      if (v === '' && k === 'accent2') { markHex(t, ''); change({ accent2: '' }); }
+      else if (isHex(v)) { markHex(t, ''); change({ [k]: v.toLowerCase() }); }
+      else markHex(t, `The ${k === 'brand' ? 'brand colour' : 'second colour'} should look like #135fd1. What you typed is kept so you can fix it.`);
       return true;
     }
     return false;
   }
+  // A hex box that isn't a colour keeps what was typed, is marked invalid, and says why under the box (read out by the alert).
+  function markHex(t, message) {
+    const err = root.querySelector(`#th-err-${CSS.escape(t.dataset.thHex)}`);
+    if (message) t.setAttribute('aria-invalid', 'true'); else t.removeAttribute('aria-invalid');
+    if (err) err.textContent = message;
+  }
+  // Typing a good colour clears the complaint at once.
+  function onInput(e) {
+    const t = e.target;
+    if (T && t.matches?.('[data-th-hex][aria-invalid]') && (isHex(t.value.trim()) || (t.value.trim() === '' && t.dataset.thHex === 'accent2'))) markHex(t, '');
+  }
   function onClick(e) {
     const b = e.target.closest?.('button');
     if (!T || !b) return false;
-    if (b.hasAttribute('data-th-follow')) { change({ brand: '' }, 'Using your church’s colour.'); return true; }
-    if (b.hasAttribute('data-th-clear2')) { change({ accent2: '' }, 'Second colour removed.'); return true; }
+    if (b.hasAttribute('data-th-follow')) { change({ brand: '' }); return true; }
+    if (b.hasAttribute('data-th-clear2')) { change({ accent2: '' }); return true; }
     if (b.dataset.thReset) {
       const base = presetLook(look().preset);
       const own = OWN[b.dataset.thReset] || [];
       const patch = Object.fromEntries(own.map((k) => [k, k === 'brand' ? '' : base[k]]));
-      change(patch, `Back to ${PRESETS[look().preset].name}’s own look.`);
+      change(patch, `Back to ${PRESETS[look().preset].name}’s own look. Saved.`);
       return true;
     }
     return false;
@@ -191,6 +221,6 @@ export function createThemeTab({ root, announce, onApplied }) {
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },
     undo: (redo = false) => step(redo),
-    onChange, onClick,
+    onChange, onClick, onInput,
   };
 }

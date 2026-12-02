@@ -18,8 +18,9 @@ import {
   PRESETS, PRESET_ORDER, FONTS, FONT_PAIRS, LIMITS, LOOK_KEYS, presetLook, cleanLook, tidyLook, derive, checkSchemes, themeCss, fontsUsed, fontsFor, resolveLook, isHex,
 } from '../public/js/site/theme.js';
 import { renderHeader, renderFooter } from '../public/js/site/chrome.js';
-import { DEFAULTS } from '../public/js/site/site-settings.js';
+import { DEFAULTS, EMAIL } from '../public/js/site/site-settings.js';
 
+const luminanceOf = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 // No tag carries an event handler or an inline style (words that look like one, inside escaped text, are harmless).
 const clean = (html) => [...html.matchAll(/<[a-z][^>]*>/gi)].every((t) => !/\son\w+\s*=|\sstyle\s*=|^<script/i.test(t));
@@ -61,6 +62,16 @@ test('colours: any brand colour on any theme, with solid or outline buttons, rea
   }
 });
 
+test('the brand-colour sections differ between themes (a full, a deep or a soft band), and all still read well', () => {
+  const band = (id) => derive(presetLook(id, '#1f5fd6'));
+  assert.equal(band('daybreak').schemes.brand.bg, '#1f5fd6'); assert.equal(band('signal').schemes.brand.bg, '#1f5fd6');
+  for (const id of ['hearth', 'chapel', 'studio']) { const d = band(id); assert.notEqual(d.schemes.brand.bg, d.brandFill, `${id} uses a deep shade`); assert.ok(luminanceOf(d.schemes.brand.bg) < 0.1, `${id}: deep`); }
+  assert.ok(luminanceOf(band('meadow').schemes.brand.bg) > 0.5, 'meadow: a soft tint');
+  const sig = derive(presetLook('signature', '#d7f25a')).schemes.brand;
+  assert.equal(sig.bg, '#d7f25a'); assert.equal(sig.primary, PRESETS.signature.inv.bg, 'signature: off-white buttons on the band');
+  assert.ok(new Set(PRESET_ORDER.map((id) => derive(presetLook(id, '#1f5fd6')).schemes.brand.bg)).size >= 3, 'a full, a deep and a soft band across the seven themes');
+});
+
 test('colours: a colour that is fine is used exactly; one that is not is moved to the nearest shade and explained in plain words', () => {
   const fine = derive(presetLook('daybreak', '#1f5fd6'));
   assert.equal(fine.brandFill, '#1f5fd6'); assert.equal(fine.brandInk, '#ffffff'); assert.deepEqual(fine.notes, []);
@@ -68,15 +79,20 @@ test('colours: a colour that is fine is used exactly; one that is not is moved t
   assert.equal(yellow.brandFill, '#f2c230', 'bright yellow keeps its fill and gets dark words on it');
   assert.notEqual(yellow.brandInk, '#ffffff'); assert.ok(contrast(yellow.brandInk, yellow.brandFill) >= 4.5);
   assert.notEqual(yellow.brandText, '#f2c230'); assert.ok(contrast(yellow.brandText, '#ffffff') >= 4.5);
-  assert.ok(yellow.notes.some((n) => /links and coloured words/.test(n.text) && n.text.includes(yellow.brandText)));
+  assert.ok(yellow.notes.some((n) => /^Links and coloured words use a deeper shade of your colour/.test(n.text) && n.text.includes(yellow.brandText)));
   const red = derive(presetLook('daybreak', '#e63946'));
   assert.ok(contrast(red.brandInk, red.brandFill) >= 4.5);
-  assert.ok(red.notes.every((n) => /^Your colour is a little (light|dark) for /.test(n.text)), 'notes are plain sentences');
+  assert.ok(red.notes.length && red.notes.every((n) => /^(Buttons use|Links and coloured words use|So that everything stays easy to read, buttons use) /.test(n.text) && !/a little/.test(n.text)), 'notes are plain, firm sentences');
+  assert.equal(red.notes.length, 1, 'buttons and links that went opposite ways are explained once, not as two contradicting notes');
   const dark = derive(presetLook('signal', '#135fd1'));
   assert.ok(contrast(dark.brandText, PRESETS.signal.bg) >= 4.5 && contrast(dark.brandText, PRESETS.signal.alt) >= 4.5, 'on a dark page links are lightened');
   // The second colour is decoration only: exactly as chosen, never in a word colour.
   const two = derive({ ...presetLook('daybreak', '#1f5fd6'), accent2: '#ffee00' });
-  for (const s of Object.values(two.schemes)) { assert.equal(s.deco, '#ffee00'); assert.notEqual(s.link, '#ffee00'); assert.notEqual(s.text, '#ffee00'); }
+  for (const [name, s] of Object.entries(two.schemes)) {
+    assert.equal(s.deco, contrast('#ffee00', s.bg) >= 3 ? '#ffee00' : s.accent, `${name}: exactly as chosen, unless it would be faint there`);
+    assert.notEqual(s.link, '#ffee00'); assert.notEqual(s.text, '#ffee00');
+    assert.ok(contrast(s.deco, s.bg) >= 3, `${name}: the details are never fainter than 3 to 1`);
+  }
   // The church's own colour is used when the look follows it.
   assert.equal(resolveLook({ brand: '' }, '#123456').brand, '#123456');
   assert.equal(resolveLook({ brand: '' }, 'nonsense').brand, '#135fd1');
@@ -146,7 +162,8 @@ test('the stylesheet follows the choices: shape, buttons, spacing, headings, tex
   const css = (o, church) => themeCss({ ...presetLook('hearth'), ...o }, church);
   assert.match(css({ shape: 'square' }), /--radius: 0;/); assert.match(css({ shape: 'round' }), /--radius: 28px;/);
   assert.match(css({ btn: 'pill' }), /--btn-radius: 999px;/); assert.match(css({ btn: 'block' }), /--btn-radius: 0;[^}]*--btn-case: uppercase;/);
-  assert.match(css({ btn: 'underline' }), /--btn-sec-ul: underline;/); assert.ok(!/--btn-sec-ul/.test(css({ btn: 'solid' })));
+  assert.match(css({ btn: 'underline' }), /--btn-sec-ul: underline;[^}]*--btn-sec-padx: 0;/); assert.match(css({ btn: 'block' }), /--btn-sec-padx: 32px;/); assert.ok(!/--btn-sec-padx/.test(css({ btn: 'pill' })));
+  assert.match(css({ accent2: '#a8842c' }), /--h-rule: 2px;[^}]*--h-gap: 0\.6rem;/); assert.ok(!/--h-rule/.test(css({ accent2: '' })), 'the rule under headings is only drawn with a second colour'); assert.ok(!/--btn-sec-ul/.test(css({ btn: 'solid' })));
   assert.match(css({ btn: 'outline' }), /--c-btn-bg: transparent;/); assert.ok(!/--c-btn-bg: transparent/.test(css({ btn: 'solid' })));
   assert.match(css({ density: 'compact' }), /--dens: 0\.75;/); assert.match(css({ density: 'roomy' }), /--dens: 1\.35;/);
   assert.match(css({ caps: true }), /--f-head-case: uppercase;/); assert.match(css({ caps: false }), /--f-head-case: none;/);
@@ -176,12 +193,13 @@ test('header: the name or logo, the menu and the folders; escaped, links checked
     assert.match(out, /<a href="\/site-preview\/plan-your-visit">Plan your visit<\/a>/);
     assert.match(out, /<li class="hd-folder"><details><summary>About us<\/summary><ul>/);
     assert.match(out, /aria-label="Main menu"/);
-    assert.equal(look === 'minimal', /<details class="hd-more"><summary>Menu<\/summary>/.test(out), 'only the minimal header hides the menu behind a Menu button');
+    assert.match(out, /<details class="hd-more"><summary>Menu<\/summary><nav class="hd-nav" aria-label="Main menu">/, 'a phone always has the Menu button');
+    assert.equal(look !== 'minimal', /<nav class="hd-nav hd-inline"/.test(out), 'only the classic and centred headers also draw the menu inline (the minimal one keeps the button on every screen)');
     assert.equal(look === 'classic', out.includes('hd-sticky'));
     assert.ok(clean(out) && !/<script|javascript:/.test(out));
   }
   const cur = renderHeader({ general: GEN(), look: {}, menu: MENU, name: 'G' }, { base: '/site-preview', current: 'plan-your-visit' });
-  assert.match(cur, /<a href="\/site-preview\/plan-your-visit" aria-current="page">/); assert.equal((cur.match(/aria-current/g) || []).length, 1);
+  assert.match(cur, /<a href="\/site-preview\/plan-your-visit" aria-current="page">/); assert.equal((cur.match(/aria-current/g) || []).length, 2, 'once in each copy of the menu (only one copy is ever shown)');
   assert.match(renderHeader({ general: GEN(), look: {}, menu: MENU, name: 'G' }, { current: '' }), /<a href="\/" aria-current="page">Home/);
   assert.match(renderHeader({ general: GEN(), look: {}, menu: MENU, name: 'G' }, { inert: true }), /<header[^>]* inert>/);
   assert.ok(!/ inert/.test(renderHeader({ general: GEN(), look: {}, menu: MENU, name: 'G' })));
@@ -227,6 +245,7 @@ test('footer: contact, social, app links and small print, every value checked ag
     assert.match(out, /© 2031 Grace Church/); assert.match(out, /Powered by Steeple/);
     assert.match(out, /href="\/site-preview\/about\/leaders"/, 'folder pages are listed in the footer');
     assert.equal(variant === 'big', out.includes('ft-sign'));
+    assert.equal(variant === 'big' || variant === 'minimal', !out.includes('ft-about'), 'the big sign-off already says the name, so it has no logo column');
     assert.ok(clean(out) && !/<script/.test(out));
   }
   const off = renderFooter({ general: GEN({ powered_by: false }), look: {}, menu: null, name: 'G' }, {});
@@ -236,6 +255,14 @@ test('footer: contact, social, app links and small print, every value checked ag
   assert.match(renderFooter({ general: GEN(), look: {}, name: 'G' }, { year: 2031 }), /© 2031 G/);
   assert.match(renderFooter({ general: GEN(), look: {}, name: 'G' }, { inert: true }), /<footer[^>]* inert>/);
   assert.match(renderFooter({ general: GEN(), look: { footer: 'x', footer_tone: 'y' }, name: 'G' }, {}), /class="site-ft scheme-dark ft-columns"/, 'unknown footer choices fall back');
+});
+
+test('footer: an email that would add a recipient, a subject or a body is not made a link', () => {
+  for (const e of ['a?bcc=x@example.com', 'a#b@example.com', 'a&cc=b@example.com', 'a=b@example.com', 'a%40b@example.com', 'a/b@example.com']) {
+    assert.equal(EMAIL.test(e), false, e);
+    assert.ok(!/mailto:/.test(renderFooter({ general: GEN({ contact: { email: e } }), look: {}, name: 'G' }, {})), e);
+  }
+  assert.match(renderFooter({ general: GEN({ contact: { email: 'office+news@church.org' } }), look: {}, name: 'G' }, {}), /mailto:office\+news@church\.org/);
 });
 
 test('footer: hostile contact and social values are escaped or refused (the settings checks are repeated on the way out)', () => {
@@ -340,7 +367,8 @@ test('theme API: a change saves only what was sent, bumps the version, audits th
 });
 
 test('theme API: refused values say why and change nothing; junk shapes change nothing', async () => {
-  const before = JSON.stringify(await theme());
+  const snap = async () => { const { css, ...rest } = await theme(); return JSON.stringify(rest); }; // (the stylesheet address carries a clock-based signature)
+  const before = await snap();
   const cases = [
     [{ brand: 'red' }, /#135fd1/], [{ brand: '#fff;}</style>' }, /#135fd1/], [{ shape: 'wavy' }, /Square, Soft or Round/], [{ btn: 'neon' }, /button styles/], [{ head: 'comic-sans' }, /headings/],
     [{ body: 'dm-serif-display' }, /body text/], [{ preset: 'nope' }, /starter themes/], [{ sticky: 'yes' }, /on or off/], [{ motion: 'wild' }, /Off, Calm or Lively/], [{ footer_tone: 'red' }, /footer colours/],
@@ -352,7 +380,7 @@ test('theme API: refused values say why and change nothing; junk shapes change n
   for (const body of [{}, { rev: 'x', look: {} }, { rev: (await theme()).rev }, { rev: (await theme()).rev, look: 'x' }, { rev: (await theme()).rev, look: [] }, { rev: (await theme()).rev, look: null }]) {
     assert.equal((await api('admin', 'PUT', '/site/theme', body)).status, 400, JSON.stringify(body));
   }
-  assert.equal(JSON.stringify(await theme()), before, 'nothing changed');
+  assert.equal(await snap(), before, 'nothing changed');
   // Unknown keys are ignored, never stored.
   const r = await api('admin', 'PUT', '/site/theme', { rev: (await theme()).rev, look: { evil: '<script>', css: 'body{display:none}', __proto__: { shape: 'x' } } });
   assert.equal(r.status, 200); assert.ok(!JSON.stringify(stored()).includes('script') && !JSON.stringify(stored()).includes('display'));
@@ -441,7 +469,11 @@ test('the stylesheet route: a signed-in website editor or this stylesheet’s ow
   assert.equal((await raw(null, t.css)).status, 200);
   // …but only this stylesheet's, and only while it lasts.
   assert.equal((await raw(null, `/site/theme.css?t=${signFile(db, 'logo1')}`)).status, 401, 'a photo’s signature opens no stylesheet');
-  assert.equal((await raw(null, `/site/theme.css?t=${signFile(db, 'theme-css', Date.now() - 7 * 3600 * 1000)}`)).status, 401, 'an old signature is refused');
+  // A photo that is named like the old stylesheet signature: a photo name can’t contain a colon, the stylesheet’s purpose does.
+  db.exec("INSERT INTO site_assets (name, width, height, bytes, ext, title, uploaded_by) VALUES ('theme-css', 10, 10, 9, 'png', 'Named like it', NULL)");
+  assert.equal((await raw(null, `/site/theme.css?t=${signFile(db, 'theme-css')}`)).status, 401, 'a photo-purpose signature for “theme-css” gets nothing');
+  assert.ok(!/theme-css/.test(read('server/site/preview.js') + read('server/routes/site-theme.js')));
+  assert.equal((await raw(null, `/site/theme.css?t=${signFile(db, 'css:theme', Date.now() - 7 * 3600 * 1000)}`)).status, 401, 'an old signature is refused');
   assert.equal((await raw(null, `/site/theme.css?t=${t.css.split('t=')[1].replace(/.$/, (c) => (c === '0' ? '1' : '0'))}`)).status, 401, 'a changed signature is refused');
   assert.equal((await raw('staff', t.css)).status, 200, 'the signature is the proof, whoever holds it');
   // A named theme is tried on; anything else is not a theme.
@@ -519,9 +551,9 @@ test('the preview: the editor’s canvas gets an inert header and footer; a them
   assert.ok(!/<header[^>]* inert>/.test(plain), 'the real preview’s links work');
   // Trying one on: the stylesheet address and the header choices follow the named theme.
   const tried = await (await raw('admin', '/site-preview/?embed=1&theme=signal')).text();
-  assert.match(tried, /theme\.css\?v=\d+&amp;use=signal&amp;t=/); assert.match(tried, /hd-minimal/); assert.match(tried, /ft-minimal/);
+  assert.match(tried, /theme\.css\?v=\d+&amp;use=signal&amp;t=/); assert.match(tried, /ft-minimal/); assert.ok(!/ft-columns/.test(tried));
   const usual = await (await raw('admin', '/site-preview/?embed=1')).text();
-  assert.ok(!/use=/.test(usual) && !/hd-minimal/.test(usual));
+  assert.ok(!/use=/.test(usual) && !/ft-minimal/.test(usual));
   for (const bad of ['nope', '%3Cscript%3E', '__proto__', 'mabcdefg']) { const p = await (await raw('admin', `/site-preview/?embed=1&theme=${bad}`)).text(); assert.ok(!/use=/.test(p) && !/<script/.test(p), bad); }
   // No page, no access: plain words and no site furniture.
   assert.ok(!/site-hd|site-ft/.test(await (await raw('admin', '/site-preview/nothing-here')).text()));

@@ -59,41 +59,50 @@ export const LIMITS = { mine: 12, name: 40 };
 // ---------------------------------------------------------------- the seven starter themes
 // Neutrals are fixed per theme and were checked with contrast.js (design.md 4.9 and 9.4): text on page 14 to 20, quiet words
 // 6 or better, borders 3 or better. `brand` is only a sample (a church's own colour replaces it). `header` "over the photo"
-// and "split" come with the hero treatments (R9); the closest header that exists today is used.
+// and "split" come with the hero treatments (R9); the closest header that exists today is used. `band` is how the brand-colour
+// sections are filled: the full colour (fill; fill-light has off-white buttons), a deep shade of it (deep) or a stronger tint (soft), so the
+// seven themes don't all show the same bright block.
 export const PRESETS = {
   daybreak: {
     name: 'Daybreak', tagline: 'Bright and modern. Clean white space and confident type.',
     bg: '#ffffff', alt: '#f3f5f8', text: '#111418', muted: '#535b67', line: '#7d8592', inv: { bg: '#0f1720', text: '#f5f7fa', muted: '#b3bcc9' }, brand: '#1f5fd6',
+    band: 'fill',
     look: { head: 'plus-jakarta-sans', body: 'inter', caps: false, scale: 'bold', shape: 'round', btn: 'pill', density: 'roomy', header: 'classic', sticky: true, footer: 'columns', footer_tone: 'dark', motion: 'calm', accent2: '' },
   },
   hearth: {
     name: 'Hearth', tagline: 'Warm and editorial. Ivory pages and a soft serif.',
     bg: '#f7f1e8', alt: '#efe5d6', text: '#241d16', muted: '#5c5145', line: '#8d7f6c', inv: { bg: '#2a221b', text: '#f6efe4', muted: '#cbbfae' }, brand: '#9a4426',
+    band: 'deep',
     look: { head: 'fraunces', body: 'inter', caps: false, scale: 'standard', shape: 'soft', btn: 'solid', density: 'normal', header: 'classic', sticky: false, footer: 'big', footer_tone: 'dark', motion: 'calm', accent2: '' },
   },
   chapel: {
     name: 'Chapel', tagline: 'Classic and timeless. A traditional serif, navy and stone.',
     bg: '#fbfaf7', alt: '#edf0f4', text: '#1b2230', muted: '#4e5767', line: '#7f8796', inv: { bg: '#15213a', text: '#f3f1ea', muted: '#b8c0d0' }, brand: '#1d3a6e',
+    band: 'deep',
     look: { head: 'eb-garamond', body: 'source-sans-3', caps: false, scale: 'standard', shape: 'square', btn: 'outline', density: 'normal', header: 'centred', sticky: false, footer: 'centred', footer_tone: 'dark', motion: 'calm', accent2: '#a8842c' },
   },
   signal: {
     name: 'Signal', tagline: 'Bold and dark. Big capital headings and a vivid colour.',
     bg: '#0e0f11', alt: '#1b1d21', text: '#f4f4f2', muted: '#a7abb2', line: '#6c717a', inv: { bg: '#f4f4f2', text: '#0e0f11', muted: '#4d5058' }, brand: '#ff6a3d',
-    look: { head: 'archivo', body: 'inter', caps: true, scale: 'bold', shape: 'square', btn: 'block', density: 'compact', header: 'minimal', sticky: false, footer: 'minimal', footer_tone: 'alt', motion: 'calm', accent2: '' },
+    band: 'fill',
+    look: { head: 'archivo', body: 'inter', caps: true, scale: 'bold', shape: 'square', btn: 'block', density: 'compact', header: 'classic', sticky: false, footer: 'minimal', footer_tone: 'alt', motion: 'calm', accent2: '' },
   },
   meadow: {
     name: 'Meadow', tagline: 'Soft and friendly. Rounded type and pale green tints.',
     bg: '#fbfdf9', alt: '#e8f2e4', text: '#1c2a20', muted: '#4a5a4e', line: '#7a8a7d', inv: { bg: '#1f3d2b', text: '#f2f8ef', muted: '#bcd3c1' }, brand: '#2b7a4b',
+    band: 'soft',
     look: { head: 'nunito', body: 'nunito-sans', caps: false, scale: 'calm', shape: 'round', btn: 'pill', density: 'roomy', header: 'classic', sticky: true, footer: 'columns', footer_tone: 'dark', motion: 'calm', accent2: '' },
   },
   studio: {
     name: 'Studio', tagline: 'Minimal and photo-led. Black, white and one colour.',
     bg: '#ffffff', alt: '#f1f0ed', text: '#0a0a0a', muted: '#555452', line: '#8a8986', inv: { bg: '#0a0a0a', text: '#fafafa', muted: '#b0afab' }, brand: '#b23a12',
+    band: 'deep',
     look: { head: 'dm-serif-display', body: 'dm-sans', caps: false, scale: 'bold', shape: 'square', btn: 'underline', density: 'roomy', header: 'classic', sticky: false, footer: 'minimal', footer_tone: 'dark', motion: 'calm', accent2: '' },
   },
   signature: {
     name: 'Signature', tagline: 'Bold, dark and lively. Made for movement and big photos.',
     bg: '#0b0b0c', alt: '#161618', text: '#f5f3ef', muted: '#a9a6a0', line: '#6f6c67', inv: { bg: '#f5f3ef', text: '#0b0b0c', muted: '#55524d' }, brand: '#d7f25a',
+    band: 'fill-light',
     look: { head: 'archivo', body: 'inter', caps: true, scale: 'bold', shape: 'soft', btn: 'pill', density: 'roomy', header: 'classic', sticky: true, footer: 'big', footer_tone: 'alt', motion: 'lively', accent2: '' },
   },
 };
@@ -196,13 +205,22 @@ export function derive(look, church = FALLBACK_BRAND) {
   }
   const brandFill = fill;
   const brandInk = inkOn[0];
-  if (brandFill !== brand) notes.push({ key: 'buttons', text: `Your colour is a little ${luminance(brandFill) < luminance(brand) ? 'light' : 'dark'} for buttons with words on them, so buttons use a ${luminance(brandFill) < luminance(brand) ? 'deeper' : 'lighter'} shade (${brandFill}).` });
 
   // The tint, and links on the page, the soft colour and the tint.
   const soft = mix(P.bg, brand, dark ? 0.18 : 0.08);
-  const textSurfaces = [P.bg, P.alt, soft];
+  const band = P.band || 'fill';
+  const soft2 = mix(P.bg, brand, dark ? 0.26 : 0.16); // the stronger tint some themes fill their brand-colour sections with
+  const textSurfaces = band === 'soft' ? [P.bg, P.alt, soft, soft2] : [P.bg, P.alt, soft];
   const brandText = shade(brand, textSurfaces, AA) || (dark ? '#ffffff' : '#000000');
-  if (brandText !== brand) notes.push({ key: 'links', text: `Your colour is a little ${luminance(brandText) < luminance(brand) ? 'light' : 'dark'} for links and coloured words, so they use a ${luminance(brandText) < luminance(brand) ? 'deeper' : 'lighter'} shade (${brandText}).` });
+  // Plain words for what was moved. When buttons and links went opposite ways (deeper for one, lighter for the other) it is said once.
+  const way = (c) => (luminance(c) < luminance(brand) ? 'deeper' : 'lighter');
+  const bMoved = brandFill !== brand;
+  const lMoved = brandText !== brand;
+  if (bMoved && lMoved && way(brandFill) !== way(brandText)) notes.push({ key: 'both', text: `So that everything stays easy to read, buttons use a ${way(brandFill)} shade of your colour (${brandFill}) and links use a ${way(brandText)} one (${brandText}).` });
+  else {
+    if (bMoved) notes.push({ key: 'buttons', text: `Buttons use a ${way(brandFill)} shade of your colour (${brandFill}) so the words on them are easy to read.` });
+    if (lMoved) notes.push({ key: 'links', text: `Links and coloured words use a ${way(brandText)} shade of your colour (${brandText}) so they are easy to read.` });
+  }
   const invBrandText = shade(brand, [P.inv.bg], AA) || (luminance(P.inv.bg) < 0.18 ? '#ffffff' : '#000000');
 
   // A button on the contrast band keeps the brand fill only if it stands out from the band; otherwise it is the band's own text colour.
@@ -216,16 +234,21 @@ export function derive(look, church = FALLBACK_BRAND) {
     alt: { bg: P.alt, surface: P.bg, text: P.text, muted: P.muted, link: brandText, primary: brandFill, onPrimary: brandInk, line: P.line, accent: brandText },
     // contrast band
     dark: { bg: P.inv.bg, surface: mix(P.inv.bg, P.inv.text, 0.1), text: P.inv.text, muted: P.inv.muted, link: invBrandText, primary: onBand.bg, onPrimary: onBand.fg, line: firstOk([P.inv.muted, P.inv.text], P.inv.bg, NONTEXT), accent: invBrandText },
-    // brand colour
+    // brand colour sections
     brand: (() => {
-      const soften = mix(brandInk, brandFill, 0.1);
-      return { bg: brandFill, surface: mix(brandFill, brandInk === '#ffffff' ? '#000000' : '#ffffff', 0.12), text: brandInk, muted: contrast(soften, brandFill) >= AA ? soften : brandInk, link: brandInk, primary: brandInk, onPrimary: brandFill, line: brandInk, accent: brandInk };
+      if (band === 'soft') return { bg: soft2, surface: P.bg, text: P.text, muted: firstOk([P.muted, P.text], soft2, AA), link: brandText, primary: brandFill, onPrimary: brandInk, line: firstOk([P.line, P.muted, P.text], soft2, NONTEXT), accent: brandText };
+      let bg = brandFill; let ink2 = brandInk;
+      if (band === 'deep') { const [h, sat] = hexToHsl(brand); bg = hslToHex(h, sat * 0.8, 0.24); ink2 = best(bg, ['#ffffff', ink])[0]; }
+      const soften = mix(ink2, bg, 0.1);
+      const light = band === 'fill-light';
+      return { bg, surface: mix(bg, ink2 === '#ffffff' ? '#000000' : '#ffffff', 0.12), text: ink2, muted: contrast(soften, bg) >= AA ? soften : ink2, link: ink2, primary: light ? P.inv.bg : ink2, onPrimary: light ? P.inv.text : bg, line: ink2, accent: ink2 };
     })(),
     // tint
     accent: { bg: soft, surface: P.bg, text: P.text, muted: firstOk([P.muted, P.text], soft, AA), link: brandText, primary: brandFill, onPrimary: brandInk, line: firstOk([P.line, P.muted, P.text], soft, NONTEXT), accent: brandText },
   };
   // The second colour is for small decoration only (icons, rules): it is used exactly as chosen and never for words.
-  for (const s of Object.values(schemes)) s.deco = L.accent2 && isHex(L.accent2) ? lower(L.accent2) : s.accent;
+  // On a section where it would be faint (under 3 to 1) the details use that section's own accent instead.
+  for (const s of Object.values(schemes)) s.deco = L.accent2 && isHex(L.accent2) && contrast(lower(L.accent2), s.bg) >= NONTEXT ? lower(L.accent2) : s.accent;
 
   // Buttons follow the chosen style. `outline` draws the main button as an outline in the link colour, which already passes.
   for (const s of Object.values(schemes)) {
@@ -280,7 +303,9 @@ export function themeCss(look, church = FALLBACK_BRAND) {
     '--btn-pad': L.btn === 'block' ? '14px 32px' : '10px 24px', '--dens': String(DENS[L.density]), '--dur': DUR[L.motion], '--hover-zoom': ZOOM[L.motion],
     '--page-bg': d.preset.bg, '--page-text': d.preset.text,
   };
-  if (L.btn === 'underline') { vars['--btn-sec-bd'] = 'transparent'; vars['--btn-sec-ul'] = 'underline'; }
+  if (L.btn === 'underline') { vars['--btn-sec-bd'] = 'transparent'; vars['--btn-sec-ul'] = 'underline'; vars['--btn-sec-padx'] = '0'; }
+  if (L.btn === 'block') vars['--btn-sec-padx'] = '32px';
+  if (isHex(L.accent2)) { vars['--h-rule'] = '2px'; vars['--h-gap'] = '0.6rem'; } // a thin rule in the second colour under section headings
   out.push(`:root { ${Object.entries(vars).map(([k, v]) => `${k}: ${v};`).join(' ')} }`);
   const tokens = (s) => `--c-bg: ${s.bg}; --c-surface: ${s.surface}; --c-text: ${s.text}; --c-muted: ${s.muted}; --c-link: ${s.link}; --c-primary: ${s.primary}; --c-on-primary: ${s.onPrimary}; --c-line: ${s.line}; --c-accent: ${s.accent}; --c-deco: ${s.deco}; --c-btn-bg: ${s.btnBg}; --c-btn-fg: ${s.btnFg}; --c-btn-bd: ${s.btnBd};`;
   for (const [name, s] of Object.entries(d.schemes)) out.push(`.scheme-${name} { ${tokens(s)} }`);

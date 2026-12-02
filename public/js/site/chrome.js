@@ -53,11 +53,14 @@ export function renderHeader({ general = {}, look = {}, menu = null, name = '', 
   const base = baseOf(opts);
   const variant = pick(look.header, HEADERS, 'classic');
   const items = menuItems(menu, base, opts.current);
-  const nav = items.length ? html`<nav class="hd-nav" aria-label="Main menu"><ul>${items}</ul></nav>` : '';
+  const nav = (cls) => (items.length ? html`<nav class="hd-nav${cls}" aria-label="Main menu"><ul>${items}</ul></nav>` : '');
   const cls = `site-hd scheme-light hd-${variant}${look.sticky === true ? ' hd-sticky' : ''}`;
   const b = brand(general, name, assets, base, 'hd');
-  // Minimal: the menu is behind one plain "Menu" button on every screen (a native details element, so it needs no script).
-  const body = variant === 'minimal' && nav ? html`${b}<details class="hd-more"><summary>Menu</summary>${nav}</details>` : html`${b}${nav}`;
+  // The menu is behind one plain "Menu" button on a phone (a native details element, so it needs no script); the classic and centred
+  // headers also draw it inline from 760 px, and the minimal one keeps the button on every screen. The other copy is hidden by the
+  // stylesheet, so a screen reader meets one menu.
+  const more = items.length ? html`<details class="hd-more"><summary>Menu</summary>${nav('')}</details>` : '';
+  const body = variant === 'minimal' ? html`${b}${more}` : html`${b}${nav(' hd-inline')}${more}`;
   return html`<header class="${cls}"${inertAttr(opts)}><div class="hd-in">${body}</div></header>`.toString();
 }
 
@@ -90,7 +93,7 @@ export function renderFooter({ general = {}, look = {}, menu = null, name = '', 
     body = html`<div class="ft-row">${b}<nav aria-label="Footer menu"><ul class="ft-inline">${links}</ul></nav></div>${contact.length || social.length || apps.length ? html`<ul class="ft-inline ft-meta">${contact}${social}${apps}</ul>` : ''}<div class="ft-base">${small}</div>`;
   } else {
     body = html`${variant === 'big' ? html`<p class="ft-sign" aria-hidden="true">${name}</p>` : ''}
-      <div class="ft-cols"><div class="ft-col ft-about">${b}</div>
+      <div class="ft-cols">${variant === 'big' ? '' : html`<div class="ft-col ft-about">${b}</div>`}
       ${links.length ? html`<div class="ft-col"><h2 class="ft-h">Pages</h2><nav aria-label="Footer menu"><ul class="ft-list">${links}</ul></nav></div>` : ''}
       ${group('Contact us', contact)}${group('Follow us', social)}${group('Get our app', apps)}</div>
       <div class="ft-base">${small}</div>`;
