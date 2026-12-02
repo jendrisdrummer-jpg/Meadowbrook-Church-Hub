@@ -1508,7 +1508,7 @@ async function main() {
             await page.fill('[data-th-hex=brand]', '#f2c230');
             await page.press('[data-th-hex=brand]', 'Tab');
             await page.waitForSelector('[data-thd="theme-colours"] .th-note', { timeout: 5000 });
-            if (!/little (light|dark)/.test(await page.locator('.th-note').textContent())) problems.push('a hard-to-read colour was changed without saying so');
+            if (!/shade of your colour/.test(await page.locator('.th-note').textContent())) problems.push('a hard-to-read colour was changed without saying so');
             await page.waitForTimeout(600);
             await page.screenshot({ path: path.join(out, 'r8-editor-theme-colours-note-desktop-light.png') });
             await page.click('[data-rail=theme-fonts]');

@@ -197,9 +197,10 @@ html:has(.hd-sticky) { scroll-padding-top: 80px; }
 .site-ft a:hover, .site-ft a:focus-visible { text-decoration: underline; text-underline-offset: 4px; }
 .ft-in { max-width: 1320px; margin: 0 auto; padding: calc(48px * var(--dens, 1)) var(--gutter) 24px; }
 .ft-sign { margin: 0 0 32px; font: var(--f-head-weight, 750) clamp(2.5rem, 9vw, 6rem)/1 var(--f-head); letter-spacing: var(--f-head-track, -0.01em); text-transform: var(--f-head-case, none); overflow-wrap: anywhere; }
-.ft-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 24px 40px; }
-.ft-columns .ft-cols { grid-template-columns: minmax(200px, 1.4fr) repeat(auto-fit, minmax(160px, 1fr)); }
-@media (max-width: 759px) { .ft-columns .ft-cols { grid-template-columns: 1fr; } }
+.ft-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 24px 40px; }
+.ft-col { min-width: 0; } .site-ft a, .ft-list li { overflow-wrap: anywhere; }
+.ft-columns .ft-cols { grid-template-columns: minmax(200px, 1.4fr) repeat(auto-fit, minmax(min(160px, 100%), 1fr)); }
+@media (max-width: 759px) { .ft-columns .ft-cols { grid-template-columns: minmax(0, 1fr); } }
 .site-ft .ft-brand { color: var(--c-text); }
 .ft-h { margin: 0 0 8px; font: 700 0.85rem/1.3 var(--f-body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-muted); }
 .ft-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
