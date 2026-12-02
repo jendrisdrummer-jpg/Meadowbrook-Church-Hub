@@ -26,16 +26,16 @@ test('migration 37: themes move to device, saved layouts get This week first, on
     assert.deepEqual(db.prepare('SELECT email, theme FROM users ORDER BY email').all().map((u) => [u.email, u.theme]),
       [['a@t.test', 'device'], ['b@t.test', 'dark'], ['c@t.test', 'device']]);
     const cfg = getSetting(db, 'app_config');
-    // 37 puts This week first; 54 (the Home redesign) then adds the leaders' cards (not Needs your attention) around it and Quick links.
-    assert.deepEqual(cfg.home.map((w) => w.type), ['quickactions', 'thisweek', 'weekservices', 'quicklinks', 'welcome', 'times']);
-    assert.deepEqual(cfg.home[4], saved.home[0], 'existing widgets kept as they were');
+    // 37 puts This week first; 54 (the Home redesign) then adds the leaders' cards (not Needs your attention) around it, and 56 the staff cards after This week's services and Quick links.
+    assert.deepEqual(cfg.home.map((w) => w.type), ['quickactions', 'thisweek', 'weekservices', 'lastsunday', 'biblestudies', 'lifegroups', 'quicklinks', 'welcome', 'times']);
+    assert.deepEqual(cfg.home[7], saved.home[0], 'existing widgets kept as they were');
     assert.deepEqual(cfg.tabs, saved.tabs);
 
     // Running it again (e.g. a layout that already has the card) adds nothing.
     db.exec(UNDO_38_TO_51); // also undo migrations 38 to 51, which run again with 37
     db.close();
     db = openDb(file);
-    assert.deepEqual(getSetting(db, 'app_config').home.map((w) => w.type), ['quickactions', 'thisweek', 'weekservices', 'quicklinks', 'welcome', 'times']);
+    assert.deepEqual(getSetting(db, 'app_config').home.map((w) => w.type), ['quickactions', 'thisweek', 'weekservices', 'lastsunday', 'biblestudies', 'lifegroups', 'quicklinks', 'welcome', 'times']);
     db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

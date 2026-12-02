@@ -286,7 +286,7 @@ test('migration 54 on a saved Home: no duplicate ids, existing cards untouched, 
   let d = rerun54(JSON.stringify(saved));
   const home = JSON.parse(d.prepare("SELECT value FROM settings WHERE key = 'app_config'").get().value).home;
   assert.equal(new Set(home.map((w) => w.id)).size, home.length, 'ids stay unique');
-  assert.deepEqual(home.map((w) => `${w.id}:${w.type}`), ['quickactions:quickactions', 'quicklinks:linklist', 'weekservices:weekservices', 'times:times'], 'the other two cards are added, the existing one is kept as it was');
+  assert.deepEqual(home.map((w) => `${w.id}:${w.type}`), ['quickactions:quickactions', 'quicklinks:linklist', 'weekservices:weekservices', 'lastsunday:lastsunday', 'biblestudies:biblestudies', 'lifegroups:lifegroups', 'times:times'], 'the other two cards are added, the existing one is kept as it was');
   // That layout can be saved from the App Builder.
   const s2 = createApp({ db: d, uploadDir: dir }).listen(0);
   await new Promise((r) => s2.once('listening', r));
