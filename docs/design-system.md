@@ -80,7 +80,7 @@ swatch and a one-click "Use #xxxxxx" shade (same hue, lightness adjusted). Savin
 is still allowed: it is the church's choice, but it is warned. Never hard-code text colours over `--accent`;
 use `--accent-ink`.
 
-**Dark mode:** `html[data-theme="dark"]` and `data-theme="device"` (follows the OS). Every new
+**Dark mode:** `html[data-theme="dark"]` and `data-theme="device"` (follows the OS). The choice (Light, Dark, Match my device) is **per device**, stored in `localStorage` `mb.themeChoice` and applied by `js/theme.js` (`window.mbTheme.get/set`); it is never saved to the account, and with nothing stored the page uses `device`. Pickers say “On this device” beside Appearance. Every new
 colour must come from tokens so both themes work. Check both.
 
 Breakpoints in use: `820px` (hub switches to the phone layout with bottom navigation), `900px`,
@@ -107,7 +107,9 @@ Use these before writing new CSS.
 | Page frame | `setTitle(title, actions)` in the hub puts the title and the page's buttons in the top bar |
 
 Member app home screen widgets have their own system (`js/app-widgets.js`): sizes S/M/T/W/L/F on a
-four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size in everyday words for the App Builder.
+four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size in everyday words for the App Builder. In the real app (not the App Builder
+preview), a Medium or Square button tile left alone beside an empty half (say "Give" for a visitor, when Serving is
+hidden) is drawn Wide instead (`widenLoneButtons` in `member/widgets.js`), so it never sits tall and half-empty.
 
 ## Patterns
 
@@ -231,7 +233,7 @@ four-column grid, styles card/soft/accent/color. `SIZES[x].plain` has each size 
 - Fixed bottom bars leave room for the iPhone home indicator (`env(safe-area-inset-bottom)`).
 - Inputs use the right `type`/`inputmode` so phones show the right keyboard.
 - Long tables collapse or scroll inside their card, never the page. A card holding a `table.list`
-  scrolls it sideways on phones as a safety net. Add `stack-sm` to the table (the Away list uses it, so it is a card list on phones) (`table.list.stack-sm`) when
+  scrolls it sideways on phones as a safety net (Connect → App sign-ups uses `stack-sm signups`: name and status, date, then the action on its own 44px row). Add `stack-sm` to the table (the Away list uses it, so it is a card list on phones) (`table.list.stack-sm`) when
   rows carry long text: on a phone each row becomes a small card (first cell is the title line, the rest wrap
   after it, `data-label="Key"` on a cell shows a label before its value, empty cells hide). Desktop is
   unchanged. Repeating services (`series-list`) use the same idea with a fixed title / rhythm / campus ·

@@ -44,14 +44,12 @@ const LOCKED_PAGES = ['plan', 'classes', 'my-info', 'inbox', 'giving', 'tasks', 
 const tabs = () => app.config.tabs.filter((t) => t.on && !(app.account && LOCKED_TABS.includes(t.type)));
 const signInHref = (back) => `/login?next=${encodeURIComponent(`/app/#${back}`)}`;
 
-// Guests have no saved choice, so index.html starts them on "device" (follow the phone's light or dark);
-// only a signed-in person's saved theme is cached and applied.
+// Light/dark is per device: theme.js already applied this browser's choice (or "device", which follows the
+// phone's light or dark setting). Only the brand colour comes from the church.
 function applyTheme() {
   const root = document.documentElement;
-  if (app.user?.theme) root.dataset.theme = app.user.theme;
   if (/^#[0-9a-f]{6}$/i.test(app.brand_color)) root.style.setProperty('--accent', app.brand_color);
   try {
-    if (app.user) localStorage.setItem('mb.theme', root.dataset.theme);
     localStorage.setItem('mb.accent', app.brand_color);
   } catch { /* private window */ }
 }
@@ -539,7 +537,7 @@ async function more(el, tab, q) {
       ${forms.map((x) => html`<a href="#/form/${x.slug}">${icon('file')}<span class="grow">${x.title}</span></a>`)}
       ${extra.map((t) => html`<a href="${t.type === 'link' ? t.url : `#/${t.id}`}" ${t.type === 'link' ? raw('target="_blank" rel="noopener"') : ''}>${icon(t.icon)}<span class="grow">${t.label}</span></a>`)}
       ${app.campuses.filter((c) => c.address).map((c) => html`<a href="https://maps.google.com/?q=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">${icon('map')}<span class="grow">${c.name}<br><span class="muted small">${c.address}</span></span></a>`)}
-      ${app.user ? html`<button data-theme-cycle>${icon('settings')}<span class="grow">Appearance</span><span class="muted small">${{ light: 'Light', dark: 'Dark', device: 'Match my device' }[document.documentElement.dataset.theme] || 'Light'}</span></button>` : ''}
+      ${app.user ? html`<button data-theme-cycle>${icon('settings')}<span class="grow">Appearance<span class="muted small" style="display:block">On this device</span></span><span class="muted small">${{ light: 'Light', dark: 'Dark', device: 'Match my device' }[window.mbTheme?.get()] || 'Match my device'}</span></button>` : ''}
       ${app.user ? html`<a href="#/help">${icon('info')}<span class="grow">Help</span></a>` : ''}
       ${app.user ? html`<button data-feedback>${icon('chat')}<span class="grow">Send feedback</span></button>` : ''}
       ${atLeast('leader') ? html`<a href="${app.hub_url ? `${app.hub_url}/` : '/'}">${icon('external')}<span class="grow">Staff dashboard</span></a>` : ''}
@@ -580,10 +578,7 @@ async function more(el, tab, q) {
     }
     if (b.matches('[data-theme-cycle]')) {
       const order = ['light', 'dark', 'device'];
-      const next = order[(order.indexOf(document.documentElement.dataset.theme) + 1) % 3];
-      app.user.theme = next;
-      applyTheme();
-      patch('/me', { theme: next }).catch(fail);
+      window.mbTheme?.set(order[(order.indexOf(window.mbTheme?.get()) + 1) % 3]);
       more(el, tab, q);
     }
   };
