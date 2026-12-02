@@ -155,6 +155,9 @@ export function createThemeTab({ root, announce, onApplied }) {
   function redraw() {
     const host = root.querySelector('[data-drawer]');
     if (!host || !drawn || !host.querySelector('[data-thd]')) return;
+    // Someone typing a colour code is never interrupted: a redraw that arrives while the box holds words not yet saved waits for them.
+    const typing = document.activeElement;
+    if (typing?.matches?.('[data-th-hex]') && host.contains(typing) && typing.value.trim() !== (typing.dataset.thHex === 'brand' ? brandNow() : look().accent2)) return;
     const targets = focusTargets(document.activeElement, host);
     const hadFocus = host.contains(document.activeElement);
     const was = host.querySelector('[data-thd]')?.scrollTop;

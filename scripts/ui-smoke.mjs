@@ -1505,6 +1505,7 @@ async function main() {
             // A colour that is too light for buttons and links is moved, and the drawer says so in plain words.
             await page.click('[data-rail=theme-colours]');
             await page.waitForSelector('[data-thd="theme-colours"] [data-th-hex=brand]');
+            await page.waitForTimeout(800); // the drawer is drawn again once the undo is saved; type after that
             await page.fill('[data-th-hex=brand]', '#f2c230');
             await page.press('[data-th-hex=brand]', 'Tab');
             await page.waitForSelector('[data-thd="theme-colours"] .th-note', { timeout: 5000 });
