@@ -2,7 +2,7 @@
 // for one (which screen opens first is the campus's attendance mode). Leaders and above can use it
 // too. It reuses the roll call from the service page, with no links to people.
 import { get, html, mount, fmtDate, fmtTime, fail, today as todayKey } from '../lib.js';
-import { setTitle, go } from '../app.js';
+import { setTitle, go, state, can } from '../app.js';
 import { drawRollCall } from '../rollcall.js';
 
 const modeLabel = { names: 'Names', headcount: 'Headcount', both: 'Names and headcount' };
@@ -62,5 +62,5 @@ async function oneService(el, id) {
     <a href="#/take-attendance" class="muted small">← All services</a>
     <div><h2 style="margin:0">${s.title || 'Service'}</h2><div class="muted small">${fmtDate(s.starts_at, { weekday: 'long', month: 'long', day: 'numeric' })} · ${fmtTime(s.starts_at)}${s.campus_short ? ` · ${s.campus_short}` : ''} · ${modeLabel[s.attendance_mode] || modeLabel.both}</div></div>
     <div data-roll></div></div>`);
-  await drawRollCall(el.querySelector('[data-roll]'), s, { mode: s.attendance_mode });
+  await drawRollCall(el.querySelector('[data-roll]'), s, { mode: s.attendance_mode, simple: !can('leader'), areas: state.settings.headcount_areas });
 }

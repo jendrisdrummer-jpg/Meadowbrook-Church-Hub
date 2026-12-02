@@ -222,5 +222,5 @@ async function drawPeople(panel, s, chats) {
 
 // ---------------------------------------------------------------- attendance
 function drawCounts(panel, s) {
-  drawRollCall(panel, s).catch(fail);
+  drawRollCall(panel, s, { simple: !can('leader'), areas: state.settings.headcount_areas }).catch(fail);
 }

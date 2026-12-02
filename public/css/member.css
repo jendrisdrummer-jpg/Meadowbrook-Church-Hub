@@ -431,3 +431,55 @@ fieldset.q legend { padding: 0; margin-bottom: 6px; }
 .cust-on { padding: 0 8px; white-space: nowrap; }
 .cust-row .cust-main .switch { flex: none; }
 .w-svc .row .grow { flex: 1 1 11rem; min-width: 0; }
+
+/* Pull down to refresh (member/pull-refresh.js). The browser's own pull-to-refresh and rubber-band are off here, because the
+   app draws its own; a pull at the top would otherwise run both. */
+html, body.member { overscroll-behavior-y: contain; }
+.m-main { position: relative; }
+.m-soft-new { position: absolute; left: 16px; right: 16px; top: 4px; visibility: hidden; pointer-events: none; } /* the refreshed screen, built out of sight until it replaces the old one */
+.m-ptr { position: fixed; left: 50%; z-index: 25; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 99px; background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 0.875rem; font-weight: 600; opacity: 0; pointer-events: none; transform: translate(-50%, var(--ptr-y, -52px)); white-space: nowrap; }
+.m-ptr.settle { transition: transform .22s ease, opacity .22s ease; }
+.m-ptr-spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--line-input); border-top-color: var(--accent); flex: none; transform: rotate(var(--ptr-turn, 0deg)); }
+.m-ptr.ready .m-ptr-spin { border-top-color: var(--good); }
+.m-ptr.spinning .m-ptr-spin { animation: m-ptr-spin .8s linear infinite; }
+@keyframes m-ptr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .m-ptr.settle { transition: none; }
+  .m-ptr.spinning .m-ptr-spin { animation: none; border-top-color: var(--accent); border-right-color: var(--accent); } /* no turning: the words say it's working */
+}
+/* The Refresh button for screen readers and keyboards: out of sight until it has focus. */
+.m-sr-refresh { position: absolute; left: -9999px; top: 0; }
+.m-sr-refresh:focus { left: 16px; top: calc(8px + var(--m-inset)); z-index: 40; }
+
+/* Take attendance in the app (member/attendance.js): one big card for the service to count, big rows for the rest, big tap targets. */
+.m-att { display: grid; gap: 14px; }
+.m-att-hero { display: grid; gap: 4px; text-decoration: none; color: var(--text); padding: 18px; border-radius: 20px; }
+.m-att-title { font-size: 1.375rem; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.m-att-go { margin-top: 10px; min-height: 52px; font-size: 1.0625rem; justify-content: center; pointer-events: none; }
+.m-att-day { margin: 4px 0 8px; font-size: 1rem; }
+.m-att .m-list a { min-height: 56px; }
+.m-att-date { display: grid; gap: 10px; }
+.m-att-date .btn { min-height: 44px; }
+.m-att-head { display: grid; gap: 2px; }
+.m-att .roll { grid-template-columns: 1fr; }
+.m-att .roll-family.multi { grid-template-columns: 1fr; }
+.m-att .roll-person { min-height: 60px; font-size: 1.0625rem; }
+.m-att .roll-check { width: 32px; height: 32px; }
+.m-att .roll-head .btn, .m-att .card-head .btn, .m-att [data-guest], .m-att [data-to-headcount] { min-height: 44px; }
+.m-att .seg button { min-height: 44px; }
+.m-att input[type=number] { min-height: 52px; font-size: 1.25rem; }
+.m-att .card > .row { flex-wrap: wrap; }
+.m-att-foot { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 10; display: grid; padding: 8px 0; background: linear-gradient(to top, var(--bg) 70%, transparent); }
+.m-att-foot .btn { min-height: 54px; font-size: 1.0625rem; justify-content: center; }
+.m-att-done { display: grid; gap: 12px; justify-items: center; text-align: center; padding: 24px 18px; }
+.m-att-done .stack { width: 100%; }
+.m-att-done .btn { min-height: 52px; justify-content: center; }
+.m-att-tick { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--good-soft); color: var(--good); }
+.m-att-tick .ic { width: 30px; height: 30px; }
+a.m-att-hero, a.m-att-hero:hover, a.m-att-hero * { text-decoration: none; }
+.m-att .roll-name { min-width: 0; }
+/* "Checked in" (a child already in kids' check-in) goes under the name instead of squeezing it to a letter a line on a 320px phone. */
+.m-att .roll-person { flex-wrap: wrap; row-gap: 0; }
+.m-att .roll-person > .muted.small { flex-basis: 100%; padding-left: 84px; margin-top: 0; padding-bottom: 6px; }
+.m-att .roll-name { flex: 1 1 8rem; }
+.m-att .roll-name .pill { white-space: nowrap; }
