@@ -1,7 +1,8 @@
 # Church calendar: implementation plan
 
 Status: **proposal, waiting for the owner** (requested 2 Dec 2026). Plan only; nothing is built.
-Author: Chief Architect. **Revision 3.** Revision 2 folded in the real `security-specialist` review
+Author: Chief Architect. **Revision 4** records the owner's 2 Dec answers to the open questions
+(section 16) and adds **Phase 0** (section 0). **Revision 3:** Revision 2 folded in the real `security-specialist` review
 (findings F1 to F16) and the real `church-operations` review (items 1 to 7). Revision 3 adds the
 owner's answers of 2 Dec: a dedicated **Calendar editor** permission (others only suggest), Hub-only
 editing (tentative yes), Google allowed for team calendars with Private events as "Busy", the Google
@@ -33,7 +34,7 @@ appear by themselves. Tag an event with a team (say Pastoral) and it is on that 
 editor** permission: admins have it, and anyone else only if an admin gives it to them. Staff and team
 leaders without it can **suggest** an event; it goes to the editors to approve.
 
-**Who sees what, set in bulk.** In Settings → Calendar you put whole teams into a viewing level
+**Who sees what, set in bulk.** In Calendar → Settings you put whole teams into a viewing level
 ("Everything", "My teams + church-wide", "Church-wide only") and fix the odd person by hand. Everyone
 else starts at "Church-wide only". Any single event can be **Private** (for example a counselling
 appointment): others see "Busy" (or nothing); only the editor who made it, the people named on it
@@ -55,27 +56,105 @@ deleted), and one tap sends a notice to its teams and the people signed up.
   only as "Busy"**. In plain words: Google the company stores a copy of what is synced, as it does for
   MBC today, but **no other person can see it unless the Hub shares it with them**.
 
-**Moving in.** The office enters 2027 into MBC as usual this month. When the Hub's import is ready, it
-brings MBC in once (expect a manual pass to sort series into calendars, probably an afternoon); that
+**First step, Phase 0 (new).** Before anyone changes how they work, the Hub shows the existing MBC
+Google calendar on its own Calendar page, read-only, refreshed every 15 minutes, for staff only at
+first. Google stays the place to edit until the switch-over. About 25 to 35 agent hours.
+
+**Moving in.** 2027 is probably already in MBC. When the Hub's import is ready, it brings MBC in once
+(straight from the Phase 0 copy, no file needed) (expect a manual pass to sort series into calendars, probably an afternoon); that
 day MBC is frozen and everyone gets a short "how to get the calendar on your phone" guide. For later
 years: repeating events, Duplicate, and "Copy to next year" that keeps 2nd Tuesdays on 2nd Tuesdays,
 Christmas on its date and Easter-week events with Easter.
 
 **Order of work and size.** V1 in five pull requests (calendars and events; settings and levels; phone
-links; import and copy-year; cancel-and-notify), about **100 to 130 agent hours**. V2 (Google live sync
+links; import and copy-year; cancel-and-notify), about **85 to 115 agent hours** after Phase 0. V2 (Google live sync
 for leadership) about **40 to 50**. Later: private whole calendars for appointments, room booking with
 clash warnings. **Nothing costs money**: V2 needs a free Google Cloud project, which whoever controls
 the church's Google login can create (not known yet; only needed for V2).
 
-**Already decided by you (2 Dec):** only Calendar editors add and edit; the Hub is the only place to
-edit (tentative yes); team calendars may go to Google, Private events only as "Busy". **Still to
-decide:** the 12 questions in section 16, each with my recommendation.
+**Already decided by you (2 Dec):** only admins and Calendar editors (the office admin to start) add
+and edit, and they also run calendar settings, which live inside the Calendar section; staff and team
+leaders suggest; the Hub becomes the only place to edit (tentative yes); 2027 is imported later; campus
+behaviour as recommended but changeable; families rule yes; notices on cancellations, not on new
+events; the 8 MBC viewers get levels from staff later; team calendars may go to Google, Private events
+only as "Busy"; the Google owner is deferred to V2; Phase 0 first. **Still to
+decide:** six smaller questions in section 16, each with my recommendation.
 
 ---
 
+## 0. Phase 0 (PR 0): show the existing Google calendar in the Hub, read-only
+
+**Why:** the owner asked (2 Dec) to see MBC inside the Hub before anyone switches to entering events
+in the Hub. Google stays the place to edit during Phase 0; the Hub only shows it.
+
+**What it does:** a background job fetches the MBC calendar on a schedule and shows it on the Hub's
+Calendar page as one calendar, **"From Google"** (the name is editable), read-only. No editing, no phone
+links, no member-app view, no search, no notices.
+
+**Source, two ways (open question 1):**
+- **(1) Recommended: the calendar's secret iCal address** (Google Calendar → the calendar's settings →
+  "Secret address in iCal format"). Needs no Google Cloud project and no Google admin, so it fits the
+  fact that the Google owner is not decided. It carries titles, times, places, descriptions and repeat
+  rules; **not** colour labels.
+- (2) Google Calendar API, read-only, through the V2 service account after MBC is shared with it. Gives
+  colours, but needs the Cloud project and its owner first. Deferred to V2.
+
+**The secret address is a secret.** Anyone who has it can read the whole MBC calendar, team meetings
+included, with no sign-in. Where to keep it (open question 2):
+| Option | How | For | Against |
+|---|---|---|---|
+| **(a) Render env var now** (`MB_CALENDAR_SOURCE_URL`) | The owner pastes it into Render; the Hub reads it at start | Follows the "secrets only in Render" rule as it is; no exception needed; never in the database or backups | One source per deployment; changing it needs Render; not per-church friendly for Steeple onboarding |
+| (b) Admin-only setting, write-only | An admin with no campus limit pastes it in Calendar → Settings → Google source; **never shown again** (the screen shows only "Saved" and the host); stored in `settings` under its own key, not in `SETTINGS`, returned by no API, like `site_file_key` | Each church sets its own: per-church friendly | Needs an **owner exception** to the secrets rule, and a stronger one than `site_file_key` (that key only guards website photos; this one reads a third-party calendar). It would sit in the database, the encrypted backups and any laptop copy |
+
+*Recommendation:* (a) now for Meadowbrook; move to (b) only when Steeple onboarding needs it, with the
+owner's explicit exception at that time.
+
+**Controls either way:** the address must be `https://calendar.google.com/…` (host allow-list; no
+redirects to other hosts; `MB_OFFLINE` blocks it as it blocks everything); fetch timeout 30 seconds, at
+most 5 MB; **the address is never logged, shown, audited or put in an error message** (errors store a
+code such as `http_404`, `too_big`, `parse_failed`); Settings → Checks shows only "set / not set" and the
+last good fetch time. If the address leaks or at cutover, the office uses Google's "Reset" for the
+secret address, which kills the old one (and Phase 0 stops until the new one is saved).
+
+**Fetching:** every 15 minutes (plus "Refresh now" for editors), with `If-None-Match` /
+`If-Modified-Since`. A good fetch replaces the stored copy **in one transaction**; a failed or empty
+fetch keeps the last good copy and shows "Last updated 2 hours ago: Google didn't answer" on the
+calendar. An answer with zero events when the last copy had many is treated as suspicious and kept for
+an editor to confirm, so a Google hiccup never empties the calendar. The job takes `db` and uses the
+`running ||= …` guard. So "updates on refresh" means within about 15 minutes of a change in Google,
+or at once with Refresh now.
+
+**What is stored:** `calendar_sources` (`id`, `name`, `kind` = `ics_url`, `visible_to`, `last_fetch_at`,
+`last_ok_at`, `etag`, `error_code`, `event_count`; the address itself is not here under option (a)) and
+`calendar_source_events` (`source_id` CASCADE, `uid`, `recurrence_id`, `title`, `starts_at`, `ends_at`,
+`all_day`, `location`, `description` (plain text, 2,000 characters at most), `rrule`, `exdates`,
+`status`, `private`). The parser drops ATTENDEE, ORGANIZER, ATTACH and all `X-` properties (F8);
+`CLASS:PRIVATE`/`CONFIDENTIAL` events are stored as "Busy" only. Repeats are expanded on read with
+`recur.js`; rules outside our subset show their first date with "Repeats: see Google". One migration,
+next free number at build time.
+
+**Who sees it (same permission idea as later):** the whole MBC calendar includes team meetings, so the
+"From Google" calendar is **staff and up only by default** (`visible_to`: `staff` default, or `admins`,
+or `leaders`; set by admins and Calendar editors with no campus limit). Campus limits can't apply
+(Google events carry no campus), so a campus-limited staff member sees all of it; the screen says so.
+Guests, volunteers, waiting accounts and the member app see nothing from it. All of it goes through the
+same `calendarAccess` function PR 1 builds out, started small here.
+
+**Hand-over to Hub-entered events (cutover):** Phase 0's stored events are exactly what the import
+needs. At cutover (after PR 4) the office presses **"Bring these into the Hub"**: the import preview
+(section 11) opens on the stored Google copy (no file to download), the office does the mapping pass,
+commits, and each new Hub event keeps the Google UID as `import_uid`. Then the Google source is switched
+off and its stored copy deleted (only `calendar_source_events`), MBC is frozen and its secret address
+reset. Until cutover, **nobody enters the same events in the Hub** (they would show twice); Phase 0
+shows a note on the Calendar page saying Google is still the place to edit.
+
+**Size:** about **25 to 35 agent hours**. About 15 of those are work pulled forward from PR 1 and PR 4
+(`recur.js`, the ICS reader, the Calendar page's agenda and month views, the access function's first
+version), so V1 after Phase 0 drops to about **85 to 115**.
+
 ## 1. Goal and scope
 
-**In scope (V1, V2):** church-defined calendars; events on one home calendar plus others, tagged
+**In scope (Phase 0, V1, V2):** a read-only "From Google" calendar first (Phase 0); church-defined calendars; events on one home calendar plus others, tagged
 teams; the existing Events folded in (every events route moves to one access check); services and
 serving read live; repeating events; private events; the Calendar editor permission and suggestions;
 sensitive calendars; cancelled state and change notices; viewing levels for teams, per-person overrides, a "families of team X" rule; personal ICS
@@ -84,7 +163,7 @@ kinds; Google live sync for leadership (V2).
 
 **Out of scope:** meeting invitations and attendee RSVPs; two-way sync; personal calendars for
 everyone; birthdays and public holidays (phones have them); room booking (phase 4); volunteer slots on
-events (decision 11); a separate "call time" for serving (the Hub has none; decision 11); the public
+events (section 16, open question 5); a separate "call time" for serving (the Hub has none; same question); the public
 website calendar block (website plan); multi-step approval chains (only "suggest an event", approved by one editor);
 Outlook/Microsoft 365 push.
 
@@ -99,7 +178,7 @@ Outlook/Microsoft 365 push.
 | Teams and leaders; households | `teams`, `team_members.is_leader`; `people.household_id` | Team calendars, team rules, the families rule |
 | Waiting accounts | `limitUnlinked` (`server/auth.js:170`, mounted `server/index.js:114`) | Already limits unconfirmed and unlinked accounts to public things; the calendar relies on it and adds no new route to its visitor list except as below |
 | Campus scoping | `canCampus`, `campusFilter` | All writes, and the campus step of the see order |
-| Switch granted only by full admins | `app_editor`, `site_editor` (`routes/setup.js:350, 405`, `WIDER_MSG`) | The `calendar_editor` and `calendar_admin` switches copy this exactly (F9) |
+| Switch granted only by full admins | `app_editor`, `site_editor` (`routes/setup.js:350, 405`, `WIDER_MSG`) | The `calendar_editor` switch copies this exactly (F9) |
 | Area settings behind their own endpoint | `checkin_safety` pattern | Calendar settings |
 | Notifications, push, email | `server/notify.js`, `push.js`, `mail.js` | Change notices; calendar-email verification |
 | Announcements flag | `users.announce` | Needed to notify a whole calendar's audience |
@@ -121,7 +200,7 @@ The owner's main concern. The rules this plan follows, so every Steeple church c
    ("Small church", "Multi-campus", "Blank": neutral names such as Church-wide, Members, Staff, Youth,
    one calendar per campus, and the three levels). A new church picks one in its setup steps; applying it
    only inserts rows it then owns and can change. Templates never overwrite existing calendars.
-3. **Simple by default.** Settings → Calendar opens on Levels, Teams and People. Calendars and their
+3. **Simple by default.** Calendar → Settings opens on Levels, Teams and People. Calendars and their
    rules, the sensitive flag, suggestion roles and Google sit under **Advanced**. A one-campus church
    never sees campus controls.
 4. **Google is optional and per church.** With nothing set up, a church uses the phone links only and
@@ -191,10 +270,12 @@ All additive. New tables hang off existing roots so a future `church_id` has a h
 - **`team_calendar_levels`**: `team_id`, `level_id` (both CASCADE). The bulk setting.
 - **`calendar_person_rules`**: `person_id` (CASCADE), `calendar_id` or `level_id`, `effect` (`allow` |
   `deny`), `note` (≤ 120), `set_by`, `set_at`. Keyed on the person. Merge list.
-- **`users.calendar_admin`** INTEGER 0 (the Calendar settings switch; decision 4).
 - **Settings keys** (per church, behind `PUT /calendar/settings`, not in `SETTINGS`):
   `calendar_default_level` (seeded to the template's "Church-wide only" level; **default level is
-  church-wide only**, F5), `calendar_label`, `calendar_week_start`.
+  church-wide only**, F5), `calendar_label`, `calendar_week_start`, `calendar_suggest_roles` (default
+  leaders and staff), `calendar_campus_mode` (`all` = members see every campus's calendars, the
+  default; `own` = members see church-wide plus their own campus's; the owner wants to be able to
+  change this later, so it is a setting, not code).
 
 ### V1 PR 3: feeds
 - **`calendar_feeds`**: `id`, `user_id` (CASCADE), `token_hash` (sha256, UNIQUE), `hint` (last 4
@@ -204,7 +285,7 @@ All additive. New tables hang off existing roots so a future `church_id` has a h
 ### V1 PR 4 (import) and V1 PR 5 (notices)
 - **`calendar_imports`**: `id`, `user_id` (CASCADE), `created_at`, `expires_at` (24 h), `kind`,
   `preview` JSON (capped), `committed_at`. Previews belong to the uploader only.
-- **`event_notices`**: `event_id`, `sent_by`, `sent_at`, `what` (`cancelled` | `changed` | `added`),
+- **`event_notices`**: `event_id`, `sent_by`, `sent_at`, `what` (`cancelled` | `changed`),
   `to` JSON (`teams`, `signups`, `audience`), `count`. For "who was told".
 
 ### V2: Google
@@ -225,7 +306,7 @@ All additive. New tables hang off existing roots so a future `church_id` has a h
 ### Who may **see** a calendar, in this order (first answer wins)
 1. **Signed out, or a waiting account** (already treated as signed out by `limitUnlinked`): only
    `audience = public` calendars, and only `live` non-private events on them.
-2. **Admin, `calendar_admin` or `calendar_editor` with no campus limit:** every calendar (private
+2. **Admin or `calendar_editor` with no campus limit:** every calendar (private
    events still show only "Busy" unless they are allowed its details, below).
 3. **Person "deny"** for this calendar: hidden. Beats everything below. Their own serving and their own
    sign-ups are never hidden.
@@ -272,19 +353,25 @@ absent from lists.
 - **Sign-ups, questions and price** are part of editing, so they need the editor switch too. Seeing an
   event's sign-up list stays staff-only (as today) plus editors, and behind `eventVisible`.
 - **What changes for today's users:** today any staff member edits Events. After PR 1 only admins and
-  editors can. Before PR 1 is deployed the owner names who gets the switch (decision 1); the deploy plan
+  editors can. Before PR 1 is deployed the owner names who gets the switch (answered: the office admin, A1); the deploy plan
   lists them so nobody is surprised.
 
-### Who may change calendar settings (F9)
-Admins with no campus limit, and holders of **`calendar_admin`**. The switch is granted only by admins
-with no campus limit (same `WIDER_MSG` rule as `app_editor`). A campus-limited holder manages only
-calendars at their campuses and never church-wide calendars, levels or the default level. "Preview as
-person" and revoking someone's feeds need that person to be **in reach** (`canCampus` on their campus).
-Everything audited: `calendar.create/update/archive`, `calendar.rule`, `calendar.level`,
-`calendar.team_level`, `calendar.person_rule`, `calendar.preview_as`, `calendar.settings`,
-`calendar_admin` grant/remove (in `user.update`).
+### Who may change calendar settings (F9; owner decision 2 Dec)
+**Admins and Calendar editors** (one switch, `calendar_editor`, for both editing and settings; there
+is no separate settings switch). The switch is granted only by admins with no campus limit (same
+`WIDER_MSG` rule as `app_editor`); every admin has it automatically. A campus-limited editor manages
+only calendars at their campuses and never church-wide calendars, levels, the default level, the campus
+setting or the Google source. "Preview as person" and revoking someone's feeds need that person to be
+**in reach** (`canCampus` on their campus). Everything audited: `calendar.create/update/archive`,
+`calendar.rule`, `calendar.level`, `calendar.team_level`, `calendar.person_rule`,
+`calendar.preview_as`, `calendar.settings`, `calendar.source`, `calendar_editor` grant/remove (in
+`user.update`).
 
-**This is a permission change** and needs the owner's approval.
+**Where:** a **Settings area inside the Calendar section** (`#/calendar/settings`) is the one home for
+everything calendar-related: Levels, Teams, People, Calendars, Editors, Google source (Phase 0) and,
+later, Import and Google sync. Main Settings keeps a single "Calendar settings" link to it.
+
+**This is a permission change** and needs the owner's approval (given 2 Dec for the editor model).
 
 ## 5. Routes (one new router, `server/routes/calendar.js`; `events.js` keeps public event and sign-up routes)
 
@@ -294,7 +381,7 @@ Everything audited: `calendar.create/update/archive`, `calendar.rule`, `calendar
 | `GET /calendar/calendars` visible calendars with `can_edit`, `can_suggest`, grouped (My teams, Church, Campus) | same |
 | `POST/PATCH/DELETE /calendar/events/:id` (scope `this`/`following`/`all`), `POST …/duplicate` (never copies `import_uid`, sign-ups or payments; F15), `POST …/cancel`, `POST …/notify` | `requireCalendarEditor` + `canCampus`; private events only for those allowed their details; notifying the whole audience also needs `announce` |
 | `POST /calendar/suggestions` (same body as an event; saved as `suggested`), `GET /calendar/suggestions` (editors: all in reach; others: their own), `POST /calendar/suggestions/:id/approve|decline` | suggest: roles in `calendar_suggest_roles`, rate-limited; approve/decline: `requireCalendarEditor` |
-| `/calendar/admin/*` calendars, rules, levels, team-levels, person rules, `PUT /calendar/settings`, `POST /calendar/admin/template`, `GET /calendar/admin/preview?person_id` | calendar admin rule (F9) |
+| `/calendar/admin/*` calendars, rules, levels, team-levels, person rules, `PUT /calendar/settings`, `POST /calendar/admin/template`, `GET /calendar/admin/preview?person_id` | admins and Calendar editors (F9) (F9) |
 | `GET/POST /calendar/feeds`, `DELETE /calendar/feeds/:id`, `DELETE /calendar/admin/people/:id/feeds` | own account (waiting accounts refused, F11); admins for people in reach |
 | `GET /cal/:token.ics` (outside `/api`; no session, no `x-mb`) | token only (section 9) |
 | `POST /calendar/import/ics|csv` (own body limit, F8), `GET /calendar/import/:id`, `POST /calendar/import/:id/commit`, `POST /calendar/copy-year` (preview, then commit) | Calendar editors with no campus limit; rights re-checked on commit |
@@ -321,11 +408,12 @@ All non-GET need `x-mb`.
 - **Cancel or change and notify** (editors): one button on the sheet: Cancel this event (or occurrence) / I
   changed it, then "Tell: its teams · people signed up · everyone who can see it (needs Announcements)"
   with a short message. Uses `notify()` (inbox, push, email per each person's settings); sign-ups by
-  email from the existing sign-up email path. Optional per team: "Tell the team when an event is added".
-- **Settings → Calendar** (calendar admins): opens on **Levels**, **Teams** (every team with a level
-  dropdown: the bulk step), **People** (search, effective calendars with "why", allow/deny, preview as,
-  feeds), **Editors** (who has the Calendar editor switch; changed only by full admins); **Advanced**: Calendars and their see/add rules,
-  sensitive flag, templates, Import, V2 Google.
+  email from the existing sign-up email path. No notice when an event is added (held off by the owner).
+- **Calendar → Settings** (`#/calendar/settings`; admins and Calendar editors; main Settings links
+  here): opens on **Levels**, **Teams** (every team with a level dropdown: the bulk step), **People**
+  (search, effective calendars with "why", allow/deny, preview as, feeds), **Calendars**, **Editors**
+  (who has the switch; changed only by full admins); **Advanced**: see-rules, sensitive flag, campus
+  setting, who may suggest, templates, Import, **Google source** (Phase 0) and V2 Google sync.
 - **More → My calendar on my phone**: buttons "iPhone / iPad" (`webcal://`), "Google Calendar /
   Android", "Copy link", refresh honesty line, links with "last used" and Turn off; a sensitive-calendars
   switch with a warning ("anyone who gets this link sees these too"). V2: "Live updates through Google"
@@ -354,7 +442,7 @@ All non-GET need `x-mb`.
 - **Serving** appears only in the person's own view and feed: "Serving: Sound, 9:00 service, Howard"
   with "Check the Hub app for changes" in the description. **Pending requests** show as `TENTATIVE`
   ("Asked to serve: reply in the app"); declined ones drop off. The Hub has no separate call time, so the
-  service's start time is used (decision 11).
+  service's start time is used (section 16, open question 5).
 - **Events the person signed up for** (confirmed sign-ups linked to their account) are included even if
   the calendar is otherwise outside their level.
 - A parent's feed never contains their children's serving or check-ins, and no feed contains child
@@ -414,11 +502,11 @@ slowly, a likely cause of today's mismatch; the cutover resets that address.
 - **In plain words for the church:** Google (the company) stores a copy of whatever is synced, as it
   already does for MBC. **No other person can see those calendars unless the Hub shares them with
   that person**, and the Hub removes a share as soon as someone should no longer see it. Each calendar
-  in Settings → Calendar → Google shows "Shared with N people" and the list.
+  in Calendar → Settings → Google shows "Shared with N people" and the list.
 - **Who gets shares:** people whose levels or person rules give the calendar, on a team whose level is
   marked "Live through Google" (or a person override), with a verified calendar email, who opted in.
 - **Calendar email (F3):** separate from the profile email, set **only by the person** or by an
-  **unrestricted calendar admin** (who may sit with someone to set it up; the link still goes to that
+  **unrestricted Calendar editor or admin** (who may sit with someone to set it up; the link still goes to that
   address and the person clicks it). Changing it clears verification and **unshares the old address** on
   the next run. Verification tokens: single use, 24 hours, bound to person and email, stored hashed,
   confirmed by a **POST** from the page the link opens (so mail scanners can't confirm). Rate-limited
@@ -426,7 +514,7 @@ slowly, a likely cause of today's mismatch; the cutover resets that address.
   notified of every change.
 - **Events** pushed as single occurrences, 60 days back to 18 months ahead; never notes; no serving.
 
-### Options (decision 12)
+### Options (open question 6, V2)
 | Option | Workspace admin must | Pros | Cons |
 |---|---|---|---|
 | **A. Service account owns the calendars (recommended)** | Nothing in the Admin console. Whoever controls the church's Google login (not known yet; only needed for V2), plus a backup person, creates a free Cloud project, enables the Calendar API, creates the service account and a key | Can touch only its own calendars; no consent screen, verification or expiring tokens; not tied to a staff login | Calendars aren't in the church's Workspace (can be shared to the church account as reader) |
@@ -458,7 +546,7 @@ secret store. Recorded for `plans/mobile-and-multichurch`.
 - **Rate limits:** ≤ 300 writes a run, about 5 a second; backoff 1, 2, 4 … 60 minutes per calendar on
   `rateLimitExceeded`, 429 or 5xx; 404/410 on an event re-creates it. An address with no Google account
   is marked on the person and not retried until it changes.
-- **Failure:** the Hub keeps working. Settings → Calendar → Google shows last sync and error codes;
+- **Failure:** the Hub keeps working. Calendar → Settings → Google shows last sync and error codes;
   Settings → Checks has a line. **A failed unshare alerts admins at once** (notification and Checks
   red); other failures alert after 60 minutes.
 - **"Turn off and remove all shares":** one confirmed action that stops sync and removes every share
@@ -493,13 +581,13 @@ secret store. Recorded for `plans/mobile-and-multichurch`.
 
 - **The office's yearly entry** is the make-or-break workflow; copy-year rules (section 7) and the
   import preview exist for it.
-- **Timing for 2027 (decision 3):** the office enters 2027 in MBC as usual now. When PR 4 lands, the Hub
-  imports MBC once. Alternative: build CSV import first (right after PR 1) so the Hub can take over
-  sooner; it costs a reorder, not extra work.
+- **Timing for 2027 (owner, 2 Dec):** 2027 is probably already in MBC; it is imported later, when PR 4
+  lands, from the Phase 0 copy. Until then staff see MBC inside the Hub through Phase 0.
 - **Cutover day:** import, then **freeze MBC** the same day (rename "MBC (old: use the Hub)", reset its
   secret iCal address, remove the 8 shares), and send the phone guide that day (`training-writer`).
-  **Each of the 8 current viewers gets their level decided before cutover**, and Gmail users are told
-  how V2 will reach them; the Yahoo user is offered the two options.
+  **The 8 current MBC viewers get no level automatically** (owner, 2 Dec): staff assign levels later in
+  Calendar → Settings → People or Teams. Until then they see what the default level gives. Gmail users
+  are told how V2 will reach them; the Yahoo user is offered the two options.
 - **Team meetings:** each series tagged with its team; team members see their own; staff with
   "Everything" see all; no invites, as today.
 - **Only Calendar editors add and edit** (owner decision). Team leaders and staff **suggest** events;
@@ -511,9 +599,10 @@ secret store. Recorded for `plans/mobile-and-multichurch`.
 - **Closures and away days:** all-day Closure events (office closed, building closed) on church-wide
   calendars; staff Away days shown as Busy.
 - **Rentals:** a Rental kind keeps renter details private. Clash warnings are phase 4 unless the owner
-  says double-booking happens now (decision 9).
-- **Campuses:** members see both campuses; the filter starts on their home campus; one-campus churches
-  never see campus controls.
+  says double-booking happens now (answered: A10).
+- **Campuses:** members see both campuses (the `calendar_campus_mode` setting, so the church can switch
+  to "own campus only" later); the filter starts on their home campus; one-campus churches never see
+  campus controls.
 - **Families:** the "families of team X" rule lets Youth or Kids parents see those calendars without
   being on the team; no child details anywhere in feeds.
 - **Volunteers** get their serving on their phone (with "check the app" and tentative requests): likely
@@ -527,48 +616,55 @@ secret store. Recorded for `plans/mobile-and-multichurch`.
 | # | Sev | Control |
 |---|---|---|
 | F1 | High | Every event route, sign-ups and their CSV, search, Home widgets, feed and sync go through `calendarAccess`; a test per route. `published` set only for events on public or members calendars (rollback safety) |
-| F2 | High | Campus filter applied after steps 4 to 7; step 2 is only admins or calendar admins with no campus limit |
-| F3 | High | Calendar email set only by the person or an unrestricted calendar admin; change clears verification and unshares; single-use, 24 h, person-and-email-bound tokens confirmed by POST; rate-limited, audited, person notified |
+| F2 | High | Campus filter applied after steps 4 to 7; step 2 is only admins or Calendar editors with no campus limit |
+| F3 | High | Calendar email set only by the person or an unrestricted Calendar editor or admin; change clears verification and unshares; single-use, 24 h, person-and-email-bound tokens confirmed by POST; rate-limited, audited, person notified |
 | F4 | High | **Changed by owner decision (2 Dec):** Private events go to Google only as "Busy"; ordinary team calendars (Pastoral team meetings included) may sync with titles, shared only with the people the Hub chooses; counselling-type items are Private events. Kept from F4: sensitive calendars off by default in feeds with a warning to turn on; excluded from "Everything" unless named. The `security-specialist` notes this as an accepted, owner-approved choice |
 | F5 | Medium | Audiences defined (`public` = signed out too; `members` = signed in and not waiting); no "everyone" rule subject; default level "Church-wide only". Waiting accounts are already limited by `limitUnlinked` on milestone-1 |
 | F6 | Medium | ICS writer allow-list, CR/CRLF converted, control and bidi characters stripped, folding; golden-file tests with hostile input |
 | F7 | High | Unshares first each pass; ACL reconciled every run; failed unshare alerts at once; "Turn off and remove all shares" plus runbook; full trigger list (section 10) |
 | F8 | Medium | Import drops ATTENDEE, ORGANIZER, ATTACH, X-ALT-DESC; flags private and meeting-link events; updates by UID only with edit rights; parser and body limits; uploader-only expiring previews; rights re-checked on commit; CSV out through `toCsv` |
-| F9 | Medium | `calendar_admin` and `calendar_editor` granted only by unrestricted admins (like `app_editor`); preview-as and feed revoke need the target in reach; all audited |
+| F9 | Medium | `calendar_editor` (editing and settings) granted only by unrestricted admins (like `app_editor`); preview-as and feed revoke need the target in reach; all audited |
 | F10 | Medium | Key parsed safely and never echoed; only error codes stored; test overrides ignored on a live server; narrowest scope that works |
 | F11 | Medium | Waiting accounts can't create feeds |
 | F12 | Medium | Feeds revoked on link, unlink, re-link, merge, deactivation, deletion (account-deletion branch must call it) |
 | F13 | Low | Feed rate limit per token; event detail lists only calendars the viewer can see |
 | F14 | Low | Notes only to editors |
 | F15 | Low | Duplicate doesn't copy `import_uid`, sign-ups or payments |
+| P0 | High | Phase 0's secret iCal address is a credential to the whole MBC calendar: Render env var (option a) or write-only setting with an owner exception (option b); `https://calendar.google.com` only, no cross-host redirects; never logged, shown, audited or in errors; size and time limits; staff-only by default; reset at cutover |
 | F16 | Low | Token-in-logs risk documented; multi-church service-account issue recorded; audit entries for feeds (`calendar.feed.create/revoke/revoke_all`), preview-as, email, Google actions |
 
 ## 14. Phases
 
 | Phase | Contents | Size (agent hours) |
 |---|---|---|
-| **V1 PR 1** | Migration (calendars, rules, event columns, event_calendars, event_people, exceptions, `users.calendar_editor`, starter rows); Calendar editor switch and suggestions; `calendar-access.js` and **every existing event route and search moved onto it**; `recur.js`; calendar router (read, edit, duplicate, cancel, requests); services, serving and sign-ups read live; Private and Cancelled; kinds; Calendar page and editor; Events page folded in | 45 to 55 |
-| **V1 PR 2** | Levels, team levels, person rules, families rule, `calendar_admin` switch, Settings → Calendar (Levels/Teams/People/Editors/Advanced), preview-as, starter templates ("Small church", "Multi-campus", "Blank"; generic names) | 20 to 25 |
+| **Phase 0 (PR 0)** | Read-only "From Google" calendar from MBC's secret address, polled every 15 minutes; Calendar page (agenda, month); `recur.js`; ICS reader; first `calendarAccess`; Calendar → Settings shell with Google source and who sees it (staff by default); Checks line | 25 to 35 |
+| **V1 PR 1** (minus what Phase 0 built) | Migration (calendars, rules, event columns, event_calendars, event_people, exceptions, `users.calendar_editor`, starter rows); Calendar editor switch and suggestions; `calendar-access.js` and **every existing event route and search moved onto it**; `recur.js`; calendar router (read, edit, duplicate, cancel, requests); services, serving and sign-ups read live; Private and Cancelled; kinds; Calendar page and editor; Events page folded in | 35 to 45 |
+| **V1 PR 2** | Levels, team levels, person rules, families rule, campus setting, Calendar → Settings (Levels/Teams/People/Editors/Advanced), preview-as, starter templates ("Small church", "Multi-campus", "Blank"; generic names) | 20 to 25 |
 | **V1 PR 3** | Feeds, `ics.js` writer, `/cal/:token.ics`, My calendar on my phone, revoke-on-link-change | 12 to 15 |
-| **V1 PR 4** | ICS and CSV import, copy-year with rules, cutover guide | 18 to 25 |
-| **V1 PR 5** | Cancel or change and notify, optional "tell the team when added", `event_notices` | 6 to 10 |
-| **V2** | Calendar email and verification, `gcal.js`, shares, ACL reconcile, drift check, turn-off, Checks line, runbook | 45 to 55 |
+| **V1 PR 4** | ICS and CSV import (the reader exists from Phase 0), "Bring these into the Hub" from the Phase 0 copy, copy-year with rules, cutover guide | 14 to 20 |
+| **V1 PR 5** | Cancel (or change) and notify, `event_notices`. Notifying when an event is added is held off (owner, 2 Dec) | 6 to 10 |
+| **V2** | Calendar email and verification, `gcal.js`, shares, ACL reconcile, drift check, turn-off, Checks line, runbook | 40 to 50 |
 | Phase 3 | Private whole calendars for appointments | about 10 |
 | Phase 4 | Facilities and clash warnings | 15 to 20 |
 
 PR 5 is small and can go before PR 4 if the owner wants notices sooner; it should land **before V2**
-either way, because a notice reaches people faster than any calendar. Google setup (decision 12)
+either way, because a notice reaches people faster than any calendar. Google setup (open question 6)
 can happen in parallel with V1.
 
 ## 15. Steps (who does what)
 
 | # | Step | Agent | Read-only? | Depends on |
 |---|---|---|---|---|
-| 1 | Check revision 2 still matches the request; phase order | `product-manager` | Yes | this plan |
-| 2 | **Owner approval** of the plan and the decisions in section 16 (including who gets the Calendar editor switch) | owner | | 1 |
-| 3 | Screens: agenda/month, editor, cancel-and-notify, Settings → Calendar, phone links | `ui-ux-specialist` | Design only | 2 |
+| 1 | Check revision 4 still matches the request; phase order with Phase 0 first | `product-manager` | Yes | this plan |
+| 2 | **Owner approval** of the plan and the open questions in section 16 (Phase 0 source, where the secret address lives, who sees it) | owner | | 1 |
+| 2a | Phase 0 screens: Calendar agenda and month (read-only), Calendar → Settings shell with Google source | `ui-ux-specialist` | Design only | 2 |
+| 2b | Phase 0 migration number; owner steps to copy MBC's secret address into Render (names only, never the value in chat or docs) | `database-engineer`, `devops-engineer` | Yes / ops docs (parallel) | 2 |
+| 2c | Build Phase 0 | `senior-developer` | No | 2a, 2b |
+| 2d | Security review of Phase 0 (secret handling, host allow-list, nothing logged, staff-only) → QA with a stand-in ICS server and a made-up calendar | `security-specialist` → `qa-engineer` | Review read-only | 2c |
+| 2e | Final review, deploy plan; the owner adds the env var and deploys | `chief-architect`, `devops-engineer`, owner | | 2d |
+| 3 | Screens: editor, cancel-and-notify, Calendar → Settings, phone links | `ui-ux-specialist` | Design only | 2 |
 | 4 | Migration numbering across held branches; schema review for PRs 1 and 2 | `database-engineer` | Yes (parallel with 3) | 2 |
-| 5 | Build PR 1 | `senior-developer` | No | 3, 4 |
+| 5 | Build PR 1 | `senior-developer` | No | 2e, 3, 4 |
 | 6 | Security review of PR 1's diff (F1, F2, F5) | `security-specialist` | Yes | 5 |
 | 7 | Test PR 1 (route-by-route access tests, recurrence, rollback flags, phone checks) | `qa-engineer` | Tests only | 6 |
 | 8 | PR 2 → security review (F9) → QA | `senior-developer` → `security-specialist` → `qa-engineer` | | 7 |
@@ -578,53 +674,48 @@ can happen in parallel with V1.
 | 12 | Final review of each PR | `chief-architect` | Yes | each QA |
 | 13 | Deploy plan per PR (rehearsal, backup, rollback) | `devops-engineer` | Ops docs | 12 |
 | 14 | Guides: office yearly entry and import, phone links, cutover message, leaders' Google step | `training-writer` | Guides only | 10 |
-| 15 | V2: Cloud setup steps for the person who controls the church's Google login and a backup; env vars; turn-off runbook | `devops-engineer` | Ops docs | decision 12 |
+| 15 | V2: Cloud setup steps for the person who controls the church's Google login and a backup; env vars; turn-off runbook | `devops-engineer` | Ops docs | open question 6 |
 | 16 | V2 build → security review (F3, F4, F7, F10) → QA against a stand-in, then a real test calendar | `senior-developer` → `security-specialist` → `qa-engineer` | | 15 |
 
 Never two editing agents at once.
 
 ## 16. Decisions for the owner (plain words)
 
-**Already answered (2 Dec):**
-- Adding and editing events is only for admins and people given the **Calendar editor** switch;
-  staff and team leaders without it can suggest events for the editors to approve.
-- **All edits happen in the Hub**; MBC becomes a read-only archive (tentative yes; confirm at cutover).
-- **Google is fine** for team calendars (Pastoral team meetings included) as long as only the people
-  the Hub shares with can see them; **Private events go only as "Busy"**; counselling-type items are
-  Private events.
-- The person who will set up Google is **not known yet**; only needed for V2.
-- **Calendar settings** (who sees what) stay with admins plus a Calendar settings switch.
+### Answered by the owner on 2 Dec
 
-**Still to decide:**
-1. **Who gets the Calendar editor switch** at the start? *Recommend:* the office admin, plus any pastor
-   who keeps counselling appointments as Private events. Needed before PR 1 is deployed, because staff
-   who edit Events today will lose that.
-2. **Who may suggest events?** *Recommend:* team leaders and staff (the church can change it).
-3. **2027 timing:** keep entering 2027 in MBC and import it when the import is built, or build the
-   import earlier? *Recommend:* enter in MBC as usual; import when PR 4 lands.
-4. **Who gets the Calendar settings switch?** *Recommend:* the office admin. Given only by full admins.
-5. **Sensitive calendars:** which ones stay out of "Everything" and off phone links unless someone
-   turns them on? *Recommend:* none at first; mark one only if the office asks.
-6. **Campuses:** members see both campuses, with the filter starting on their own; campus-limited
-   editors add only at their campus? *Recommend:* yes.
-7. **Families rule:** may parents see a calendar (Youth, Kids) because their child is on that team?
-   *Recommend:* yes.
-8. **Notices:** one-tap notices to an event's teams and sign-ups when it is cancelled or changed (whole
-   church only with the Announcements switch); "tell the team when an event is added" off unless a team
-   turns it on; built before Google sync? *Recommend:* yes to all.
-9. **Rooms and rentals:** Rental events now (details private), clash warnings later? Or is
-   double-booking a problem today? *Recommend:* rentals now, clash warnings later.
-10. **The 8 people on MBC today:** agree each person's level before cutover; the Yahoo user makes a free
-    Google account on that address or uses the phone link. *Recommend:* decide in one sitting with the
-    office.
-11. **Leave out for now:** volunteer slots on events and a separate call time for serving?
-    *Recommend:* leave out.
-12. **Google, for V2:** approve the free Google Calendar link using a service account that owns its own
-    calendars (option A), share to a separate "calendar email" each person confirms, and name the person
-    who controls the church's Google login plus a backup. *Recommend:* yes; name them before V2 starts.
+| # | Question | Answer | What the plan does |
+|---|---|---|---|
+| A1 | Who adds and edits events? | Only admins (automatically) and people given **Calendar editor**: the office admin to start | `users.calendar_editor`; section 4 |
+| A2 | Who may suggest events? | Staff and team leaders | `calendar_suggest_roles` default leaders and staff |
+| A3 | Is the Hub the only place to edit? | "I guess so": tentative yes; MBC becomes a read-only archive at cutover | Confirm on cutover day |
+| A4 | 2027 timing | Probably already in Google; import it later | Phase 0 shows it meanwhile; PR 4 imports it |
+| A5 | Who runs calendar settings? | Admins plus anyone with Calendar editor (no separate switch) | One switch for editing and settings; section 4 |
+| A6 | Where do calendar settings live? | A **Settings area inside the Calendar section** for everything calendar-related; a link from main Settings | `#/calendar/settings` |
+| A7 | Campus behaviour | As recommended (members see both campuses; campus-limited editors add only at their campus), and **changeable later** | `calendar_campus_mode` setting |
+| A8 | Families rule | Yes | `team_families` see-rule |
+| A9 | Notices | Notify on cancellations (and changes); **hold off** on notifying when an event is added | PR 5 without "added" notices |
+| A10 | Rentals | As recommended: Rental events now with private details, clash warnings later | Phase 4 for rooms |
+| A11 | The 8 current MBC viewers | **No levels automatically**; staff assign them later | Section 12 |
+| A12 | Google: team calendars and privacy | Fine as long as only the people the Hub shares with can see them; Private events as "Busy"; counselling-type items as Private events | Section 10 |
+| A13 | Who owns Google setup | **Not decided; deferred to V2** | Phase 0 uses the secret address, which needs no Google setup |
+| A14 | Phase 0 | Wanted: show MBC in the Hub read-only first | Section 0 |
+
+### Still to decide
+1. **Phase 0 source:** use MBC's secret iCal address (recommended; no Google setup) rather than the
+   Google API, which needs the V2 Cloud project first?
+2. **Where the secret address is kept** (section 0): (a) a Render env var now (recommended), or (b) a
+   write-only admin setting, which needs your explicit exception to the "secrets only in Render" rule?
+3. **Who sees "From Google"** in Phase 0: staff and up (recommended), admins only, or leaders and up?
+4. **Sensitive calendars:** which ones, if any, stay out of "Everything" and off phone links by default?
+   *Recommend:* none at first.
+5. **Leave out for now:** volunteer slots on events and a separate call time for serving?
+   *Recommend:* leave out.
+6. **For V2 only, later:** approve the free Google Calendar link (a service account that owns its own
+   calendars), sharing to a "calendar email" each person confirms, and name who controls the church's
+   Google login plus a backup. No answer needed until V1 is done.
 
 Answered by the plan, not needing a decision: import maps by title (colours aren't in Google's export
-file); which calendars sync to Google is ticked in Settings at V2 time; the default level is
+file); which calendars sync to Google is ticked in Calendar → Settings at V2 time; the default level is
 "Church-wide only".
 
 ## 17. Tests
@@ -638,14 +729,18 @@ file); which calendars sync to Google is ticked in Settings at V2 time; the defa
 - **API:** a test per event route listed in F1 that a hidden event is 404 and absent; lower roles 403;
   campus-limited accounts; staff and leaders without the editor switch get 403 on every write and can only suggest; suggestions visible only to the suggester and editors; approve/decline notifies; campus-limited editors; `calendar_editor` grant refused for campus-limited admins; private event as Busy;
   notes hidden from non-editors; detail lists only visible calendars; `published` legacy flag rule;
-  `calendar_admin` grant refused for campus-limited admins; feed: revoked, unknown, deactivated,
+  `calendar_editor` grant refused for campus-limited admins; feed: revoked, unknown, deactivated,
   re-linked, waiting (can't create), sensitive off, per-token 429, ETag; import: preview saves nothing,
   other user's preview 404, UID update without rights skipped; merge moves the new person-keyed rows;
   notices reach the right people only.
 - **V2 (Google stand-in):** unshares before writes, ACL reconcile removes a hand-added share, each
   unshare trigger, failed unshare alerts, turn-off, private events pushed only as Busy (and hidden ones not at all), unverified email
   never shared, overrides ignored when `RENDER` is set, key never in output.
-- **UI:** `npm run test:ui` adds Calendar and Settings → Calendar at phone width; real iPhone and
+- **Phase 0:** stand-in ICS server (test override ignored on a live server): fetch, 304, timeout, too big,
+  wrong host and cross-host redirect refused, parse failure keeps the last good copy, a sudden empty
+  answer is held, the address never appears in any response, log line or audit row, volunteers and
+  leaders get nothing (staff-only default), guests and the member app nothing, repeats expanded.
+- **UI:** `npm run test:ui` adds Calendar and Calendar → Settings at phone width; real iPhone and
   Android subscription (QA reports refresh times seen).
 - Release checklist applies to PR 1, PR 3 and V2.
 
@@ -673,16 +768,15 @@ Calendar section with the see order), `security.md` (feeds, token-in-logs, Googl
 ---
 
 ```
-Summary: Revision 3 of the Church calendar plan. Rev 2 folded in the real security review (F1-F16)
-  and church-operations review. Rev 3 adds the owner's 2 Dec answers: a dedicated Calendar editor
-  switch (admins + people given it; staff and leaders only suggest, editors approve); Hub-only editing
-  (tentative yes); team calendars may sync to Google with titles, Private events only as Busy (F4
-  changed by owner decision); Google admin not yet known (V2 only); a church-neutral Steeple section
-  (per-church data, templates in onboarding, simple settings, Google optional per church, service
-  account per church later). V1 ~100-130 h in 5 PRs, V2 ~40-50 h.
+Summary: Revision 4 of the Church calendar plan. Records the owner's 2 Dec answers (section 16, A1-A14):
+  Calendar editor = admins + office admin, and it also runs calendar settings (no separate switch);
+  settings live in Calendar → Settings with a link from main Settings; staff and leaders suggest; 2027
+  imported later; campus mode a setting; families yes; cancel/change notices only; no automatic levels
+  for the 8 MBC viewers; Google owner deferred. Adds Phase 0: a read-only "From Google" calendar from
+  MBC's secret iCal address, polled every 15 min, staff-only by default, handing over to Hub events by
+  import at cutover. Phase 0 25-35 h; V1 then ~85-115 h; V2 ~40-50 h.
 Files: docs/plans/calendar/plan.md
-Decisions needed: (owner) the 12 in section 16, first who gets the Calendar editor switch
-Next: product-manager checks scope; security-specialist notes the owner's F4 change; owner approves;
-  ui-ux-specialist + database-engineer; senior-developer PR 1
+Decisions needed: (owner) six open questions in section 16; first three are for Phase 0
+Next: product-manager check; owner answers Phase 0 questions; ui-ux + database/devops; senior-developer Phase 0
 Evidence: plan only; no code or tests run
 ```
