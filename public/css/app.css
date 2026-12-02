@@ -762,7 +762,8 @@ table.sched { border-collapse: separate; border-spacing: 0; width: 100%; }
 .b-hint[hidden] { display: none; }
 input.bad, select.bad { border-color: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
 .b-ll { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); margin-bottom: 4px; }
-.b-ll .row input { flex: 1; min-width: 0; }
+.b-ll .row input, .b-ll .row select { flex: 1; min-width: 0; }
+.b-ll .b-icon { justify-self: start; }
 .b-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
 .b-tools .grow { flex: 1; }
 .b-as { display: flex; width: 100%; max-width: 340px; margin: 0 auto 10px; }
@@ -2352,6 +2353,7 @@ dialog.md-panel.im-drawer { overflow: clip; }
 .b-tag { flex: none; padding: 2px 8px; border-radius: 99px; font-size: 0.6875rem; font-weight: 700; letter-spacing: .02em; background: var(--panel-2); color: var(--text-2); white-space: nowrap; }
 .b-tag-leaders { background: var(--warn-soft); color: var(--warn); }
 .b-tag-visitors { background: var(--accent-soft); color: var(--accent-text); }
+.b-tag-staff { background: var(--accent-soft); color: var(--accent-text); border: 1px solid var(--accent); }
 .b-tag-members { background: var(--good-soft, var(--panel-2)); color: var(--good, var(--text-2)); }
 .b-highlight { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .b-addsheet h3 { margin: 14px 0 6px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }

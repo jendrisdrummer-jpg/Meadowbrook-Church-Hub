@@ -2,7 +2,7 @@
 // ctx: { app, mine (my schedule), tasks (my open tasks), edit (App Builder preview), signInHref, videoEmbed }
 import { html, raw, icon, fmtDate, fmtTime, DAYS } from '../lib.js';
 import { taskRow } from '../tasks.js';
-import { WIDGETS, SIZES, isHex, linkableTab, announcementLive } from '../app-widgets.js';
+import { WIDGETS, SIZES, isHex, linkableTab, announcementLive, QUICK_DESTS, quickTilesOf } from '../app-widgets.js';
 import { whenText, badge } from './events.js';
 import { livePicture } from './watch.js';
 import { thisWeekInner } from './thisweek.js';
@@ -186,15 +186,27 @@ export function widget(w, ctx) {
         : html`<a class="btn primary" href="${watchUrl}" target="_blank" rel="noopener">${icon('play')} Watch</a>`}`, { link: '' });
     }
     case 'quicklinks': {
-      // Four ways in. A tile is left out when that part of the app isn't set up (the builder preview keeps them all).
+      // The church's tiles (the standard four until it edits them). A tile is left out when that part of the app isn't set up for
+      // this person (the builder preview keeps them all).
       const givable = app.giving || app.config.give_url;
-      const tiles = [
-        givable || ctx.edit ? { label: 'Give', ic: 'heart', to: '#/give' } : null,
-        { label: 'Events', ic: 'calendar', to: `#/${tabFor('events')}` },
-        { label: 'Watch live', ic: 'play', to: `#/${tabFor('watch')}` },
-        { label: 'Connect', ic: 'hand', to: `#/${tabFor('connect')}` },
-      ].filter(Boolean);
-      return box(w, html`<span class="w-sec">${w.title || 'Quick links'}</span><div class="w-quick">${tiles.map((t) => html`<a href="${t.to}">${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });
+      const where = {
+        give: '#/give', events: `#/${tabFor('events')}`, watch: `#/${tabFor('watch')}`, connect: `#/${tabFor('connect')}`,
+        serve: `#/${tabFor('serve')}`, groups: '#/groups', chat: `#/${tabFor('chat')}`, tasks: `#/${tabFor('tasks')}`, giving: '#/giving', myinfo: '#/my-info',
+      };
+      const tiles = quickTilesOf(w).map((t) => {
+        if (t.dest) {
+          const d = QUICK_DESTS[t.dest];
+          if (!d) return null;
+          if (d.member && !app.user && !ctx.edit) return null;
+          if (t.dest === 'give' && !givable && !ctx.edit) return null;
+          if (t.dest === 'giving' && !app.giving && !ctx.edit) return null;
+          return { label: d.label, ic: d.icon, to: where[t.dest] };
+        }
+        // A website tile only ever opens https, whatever was saved.
+        return /^https:\/\//i.test(t.url || '') && t.label ? { label: t.label, ic: t.icon || 'link', to: t.url, web: true } : null;
+      }).filter(Boolean);
+      if (!tiles.length) return ctx.edit ? placeholder(w, 'None of the tiles can open for this person yet') : null;
+      return box(w, html`<span class="w-sec">${w.title || 'Quick links'}</span><div class="w-quick">${tiles.map((t) => html`<a href="${t.to}" ${t.web ? raw('target="_blank" rel="noopener"') : ''}>${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });
     }
     case 'attention': {
       // Read only: the counts the hub's dashboard already works out for this account, nothing more.
@@ -228,6 +240,35 @@ export function widget(w, ctx) {
       ].filter(Boolean);
       if (!acts.length) return ctx.edit ? placeholder(w, 'Shows leaders their shortcuts') : null;
       return box(w, html`<span class="w-sec">${w.title || 'Quick actions'}</span><div class="w-quick">${acts.map((t) => html`<a class="${t.hot ? 'hot' : ''}" href="${t.to}">${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });
+    }
+    case 'lastsunday': {
+      // Staff and admins. ctx.staff.attendance comes from /attendance/summary (leader and up, campus-scoped); null means it
+      // couldn't be read, which hides the card, while no counts yet is a kind note.
+      const a = ctx.staff?.attendance;
+      if (!a) return ctx.edit ? placeholder(w, 'Shows staff last Sunday’s attendance') : null;
+      return box(w, html`<div class="card-head"><h2>${w.title || 'Last Sunday'}</h2>${a.week ? html`<span class="pill">${fmtDate(a.week, { month: 'short', day: 'numeric' })}</span>` : ''}</div>
+        ${a.week ? html`<div class="w-stat"><b class="w-big">${a.total.toLocaleString()}</b><span>${a.campuses.length > 1 ? 'in total' : 'came'}</span></div>
+          ${a.campuses.length > 1 ? html`<div class="w-rows">${a.campuses.map((c) => html`<div class="row"><span class="grow">${c.name}</span><b>${c.n.toLocaleString()}</b></div>`)}</div>` : ''}`
+          : html`<p class="w-sub tw-none">No attendance has been counted yet. Once someone records a Sunday, it shows up here.</p>`}
+        <a class="small w-foot" href="${hubHref(app, '#/attendance')}">Open Attendance ${icon('forward', 'ic small-ic')}</a>`, { link: '' });
+    }
+    case 'biblestudies': {
+      // From the same summary the hub's Home uses (/dashboard/glance); it only includes Bible studies for accounts that can open that page.
+      const st = ctx.staff?.glance?.grow?.studies?.sessions?.last_week;
+      if (!st) return ctx.edit ? placeholder(w, 'Shows staff last week’s Bible study sessions') : null;
+      return box(w, html`<div class="card-head"><h2>${w.title || 'Bible studies'}</h2><span class="pill">Last week</span></div>
+        ${st.count ? html`<div class="w-attn"><div><b class="w-big">${st.count}</b><span>${st.count === 1 ? 'session' : 'sessions'}</span></div><div><b class="w-big">${st.people}</b><span>${st.people === 1 ? 'person came' : 'people came'}</span></div></div>`
+          : html`<p class="w-sub tw-none">No Bible study sessions were logged last week. When teachers log them, they show up here.</p>`}
+        <a class="small w-foot" href="${hubHref(app, '#/studies')}">Open Bible studies ${icon('forward', 'ic small-ic')}</a>`, { link: '' });
+    }
+    case 'lifegroups': {
+      const g = ctx.staff?.glance?.groups;
+      if (!g) return ctx.edit ? placeholder(w, 'Shows staff how many groups there are') : null;
+      const word = g.label || 'Groups';
+      return box(w, html`<div class="card-head"><h2>${w.title || word}</h2></div>
+        ${g.groups ? html`<div class="w-attn"><div><b class="w-big">${g.groups}</b><span>${g.groups === 1 ? 'group' : 'groups'}</span></div><div><b class="w-big">${g.people}</b><span>${g.people === 1 ? 'person in a group' : 'people in a group'}</span></div></div>`
+          : html`<p class="w-sub tw-none">There aren’t any groups yet. When one is started, the numbers show up here.</p>`}
+        <a class="small w-foot" href="${hubHref(app, '#/groups')}">Open ${word} ${icon('forward', 'ic small-ic')}</a>`, { link: '' });
     }
     default:
       return null;

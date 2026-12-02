@@ -402,6 +402,13 @@ fieldset.q legend { padding: 0; margin-bottom: 6px; }
 .w-meter { display: block; height: 6px; margin-top: 8px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
 .w-meter i { display: block; height: 100%; border-radius: 99px; background: var(--good, #1f8a4c); }
 .tw-none { margin: 4px 0; }
+/* Last Sunday: one big number, then each campus (staff and admins) */
+.w-stat { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 6px; }
+.w-stat .w-big { margin-top: 0; }
+.w-stat span { color: var(--text-2); font-size: 0.9375rem; }
+.w-rows { display: grid; margin-bottom: 2px; }
+.w-rows .row { flex-wrap: nowrap; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.w-rows .row b { font-variant-numeric: tabular-nums; }
 .w-thisweek .tw-row + .tw-row, .w-thisweek .tw-none + .tw-row { border-top: 1px solid var(--line); }
 .m-cust-btn { display: flex; margin: 18px auto 4px; }
 /* Customise Home sheet */

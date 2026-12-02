@@ -22,6 +22,7 @@ import { myClassesList, classPage, stepPage } from './classes.js';
 import { setCourseLabels, coursesLc } from '../labels.js';
 import { loadThisWeek } from './thisweek.js';
 import { homeFor, customiseHome, syncLayout } from './customise.js';
+import { lastSunday } from './staff-cards.js';
 import { greetingForHour, greetingName } from '../greeting.js';
 import { deleteAccountPage } from '../delete-account.js';
 
@@ -50,7 +51,7 @@ const atLeast = (role) => app.user && ROLES.indexOf(app.user.role) >= ROLES.inde
 // the sections about people, schedules, chat and tasks are hidden, and a kind note says why.
 const LOCKED_TABS = ['serve', 'chat', 'tasks'];
 const LOCKED_WIDGETS = ['serving', 'tasks', 'thisweek'];
-const LOCKED_PAGES = ['plan', 'classes', 'my-info', 'inbox', 'giving', 'tasks', 'chat', 'form'];
+const LOCKED_PAGES = ['plan', 'classes', 'my-info', 'inbox', 'giving', 'tasks', 'chat', 'form', 'groups'];
 // The bottom bar. Signed-in people get the church's tabs. Visitors and accounts still waiting to be connected have no use for
 // Serve, Chat or Tasks, so those drop off and Events and Give come on (room allowing): Home, Events, Watch, Give, More.
 function tabs() {
@@ -200,6 +201,7 @@ async function route() {
       if (parts[2]) return await stepPage(el, parts[1], parts[2], { setTitle });
       return await (parts[1] ? classPage(el, parts[1], { setTitle }) : myClassesList(el, { setTitle }));
     }
+    if (parts[0] === 'groups') { backTo = '#/more'; drawTabs('more'); return await groupsPage(el); }
     if (parts[0] === 'my-info') { backTo = '#/more'; drawTabs('more'); return await myInfoPage(el, { app, setTitle, signInHref }); }
     if (parts[0] === 'inbox') { backTo = '#/more'; drawTabs('more'); return await inbox(el); }
     if (parts[0] === 'giving') {
@@ -292,8 +294,15 @@ async function home(el, tab) {
   const watching = has('sermon') ? await get('/watch').catch(() => null) : null;
   // Leaders' cards read the same dashboard the hub's Home does; it decides what this account gets back.
   const dash = leader && (has('attention') || has('weekservices')) ? await get('/dashboard').catch(() => null) : null;
+  // Staff and admin cards read what the hub's own pages do: attendance by campus (Attendance, leaders and up) and the Home summary
+  // (Bible studies and groups). Each is checked on the server for this account and its campuses; whatever can't be read hides its card.
+  const staffCards = atLeast('staff') && !previewMember;
+  const staff = staffCards ? {
+    attendance: has('lastsunday') ? await get('/attendance/summary?weeks=4').then(lastSunday).catch(() => null) : null,
+    glance: has('biblestudies') || has('lifegroups') ? await get('/dashboard/glance').then((r) => Object.fromEntries((r.cards || []).map((c) => [c.key, c]))).catch(() => null) : null,
+  } : null;
   const draw = () => {
-    const ctx = { app, mine, week, tasks: myTasks, events, dash, sermon: watching?.items[0], live: watching?.live, edit: editing, signInHref, videoEmbed };
+    const ctx = { app, mine, week, tasks: myTasks, events, dash, staff, sermon: watching?.items[0], live: watching?.live, edit: editing, signInHref, videoEmbed };
     const waiting = !editing && !preview ? (mine?.assignments || []).filter((a) => a.status === 'pending').sort((a, b) => a.starts_at.localeCompare(b.starts_at)) : [];
     const custom = app.user && !app.account && !preview && !editing;
     mount(el, html`${app.account ? waitingNote() : ''}${installBanner()}${replyCard(waiting)}${homeGrid(cards, ctx)}${editing && !cards.length ? html`<p class="muted" style="text-align:center">Add a card from the list on the left.</p>` : ''}
@@ -659,15 +668,33 @@ async function helpPage(el) {
 }
 
 // My small groups, each opening its chat. Quietly absent when you're in none.
+// The groups this person is in that have a chat (staff and the groups team are sent every group; the app lists only these).
+async function groupRows() {
+  const { groups } = await get('/groups');
+  const { one } = groupLabels(app);
+  return groups.filter((g) => g.is_member && g.chat_id).map((g) => html`<a href="#/chat/${g.chat_id}">${icon('people')}<span class="grow">${g.name}${g.group_type ? html` <span class="pill">${g.group_type}</span>` : ''}<br><span class="muted small">${g.members} ${g.members === 1 ? 'person' : 'people'} · ${one} chat</span></span></a>`);
+}
+
 async function myGroups(box) {
   try {
-    const { groups } = await get('/groups');
-    // Staff and the groups team are sent every group; the app lists only the ones you're in (those have a chat).
-    const mine = groups.filter((g) => g.is_member && g.chat_id);
-    if (!mine.length || !box.isConnected) return;
-    const { one, many } = groupLabels(app);
-    mount(box, html`<div class="m-list-head muted small" style="padding:10px 4px 2px">My ${lowerLabel(many)}</div>${mine.map((g) => html`<a href="#/chat/${g.chat_id}">${icon('people')}<span class="grow">${g.name}${g.group_type ? html` <span class="pill">${g.group_type}</span>` : ''}<br><span class="muted small">${g.members} ${g.members === 1 ? 'person' : 'people'} · ${one} chat</span></span></a>`)}`);
+    const rows = await groupRows();
+    if (!rows.length || !box.isConnected) return;
+    mount(box, html`<div class="m-list-head muted small" style="padding:10px 4px 2px">My ${lowerLabel(groupLabels(app).many)}</div>${rows}`);
   } catch { /* the rest of More still works */ }
+}
+
+// "Groups" as a Quick links tile: the same list More shows, on its own screen.
+async function groupsPage(el) {
+  const many = groupLabels(app).many;
+  setTitle(`My ${lowerLabel(many)}`);
+  if (!app.user) {
+    mount(el, html`<div class="card m-big-action">${icon('people')}<h2 style="margin:0">Your ${lowerLabel(many)}</h2>
+      <p class="muted" style="margin:0">Sign in to see the ${lowerLabel(many)} you’re in.</p><a class="btn primary" href="${signInHref('/groups')}">Sign in</a></div>`);
+    return;
+  }
+  const rows = await groupRows().catch(() => null);
+  mount(el, rows?.length ? html`<div class="card m-list">${rows}</div>`
+    : html`<div class="card"><p class="muted" style="margin:0">${rows ? `You’re not in a ${lowerLabel(groupLabels(app).one)} yet. When someone adds you to one, it shows up here with its chat.` : 'We couldn’t load your groups just now. Please try again in a moment.'}</p></div>`);
 }
 
 // ---------------------------------------------------------------- tasks

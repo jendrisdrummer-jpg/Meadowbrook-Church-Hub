@@ -200,7 +200,7 @@ test('widths: every card has full width, half width where it makes sense, and ol
     assert.ok(SIZES[d.full] && SIZES[d.full].w === 4, `${type} full is a full-width size`);
     if (d.half) assert.ok(SIZES[d.half].w === 2, `${type} half is half the width`);
     assert.ok(d.sizes.includes(d.size), `${type} starts at a size it has`);
-    assert.ok(['everyone', 'visitors', 'members', 'leaders'].includes(d.audience));
+    assert.ok(['everyone', 'visitors', 'members', 'leaders', 'staff'].includes(d.audience));
   }
   assert.equal(normaliseSize('button', 'S'), 'M');
   assert.equal(normaliseSize('button', 'T'), 'M');
