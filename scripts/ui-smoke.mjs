@@ -1846,14 +1846,17 @@ async function main() {
         await page.waitForSelector('[data-deletion-requests]', { timeout: 6000 }).catch(() => problems.push('Settings → Sign-in & accounts does not list the requests'));
         const rows = () => page.locator('[data-deletion-requests] [data-deletion-approve]').count();
         const n = await rows();
-        if (n !== 3) problems.push(`the list shows ${n} requests (want 3)`);
+        // The desktop pass decides two of the three (below), so the phone pass, which runs next, finds the one left.
+        const want = size === 'desktop' ? 3 : 1;
+        if (n !== want) problems.push(`the list shows ${n} requests (want ${want})`);
         const card = await page.locator('[data-deletion-requests]').textContent().catch(() => '');
         if (!/record in People stays/i.test(card)) problems.push('the list does not say the People record stays');
         if (size === 'phone' && (await page.evaluate(() => document.documentElement.scrollWidth - 390)) > 1) problems.push('sideways scroll on the requests card');
         await page.locator('[data-deletion-requests]').scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-requests-light.png`), fullPage: true });
         await dark(true); await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-requests-dark.png`), fullPage: true }); await dark(false);
-        // Cancel one (keeps the account), then delete one (the account only).
+        // Cancel one (keeps the account), then delete one (the account only): once, on desktop.
+        if (size === 'desktop') {
         await page.click('[data-deletion-cancel]');
         await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Cancel request did not ask first'));
         await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-cancel-dialog.png`) });
@@ -1863,6 +1866,14 @@ async function main() {
         await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Delete account did not ask first'));
         await page.click('dialog[open] button[type=submit]');
         await page.waitForFunction((want) => document.querySelectorAll('[data-deletion-requests] [data-deletion-approve]').length === want, 1, { timeout: 5000 }).catch(() => problems.push('Delete account did not remove the row'));
+        } else {
+          // On a phone, the dialog opens and fits; leave the request alone.
+          await page.click('[data-deletion-cancel]');
+          await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Cancel request did not ask first'));
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-deletion-cancel-dialog.png`) });
+          await page.click('dialog[open] button[data-close]:not(.icon-btn)');
+          await page.waitForTimeout(300);
+        }
         // Checks shows a row while one is waiting.
         await page.goto(`${base}/#/settings/checks`);
         await page.waitForTimeout(900);
