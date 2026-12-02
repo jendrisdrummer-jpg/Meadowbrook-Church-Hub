@@ -275,7 +275,7 @@ test('migration 54 on a saved Home: no duplicate ids, existing cards untouched, 
     let d = openDb(file);
     d.prepare('DELETE FROM settings WHERE key = ?').run('app_config');
     d.prepare("INSERT INTO settings (key, value) VALUES ('app_config', ?)").run(value);
-    d.exec('ALTER TABLE users DROP COLUMN app_layout; PRAGMA user_version = 53');
+    d.exec('DROP TABLE calendar_source_events; DROP TABLE calendar_sources; ALTER TABLE users DROP COLUMN app_layout; PRAGMA user_version = 53');
     d.close();
     d = openDb(file); // runs 54
     return d;
