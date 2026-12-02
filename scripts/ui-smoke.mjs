@@ -1460,22 +1460,22 @@ async function main() {
             if (!(await fr.locator('.site-hd[inert]').count())) problems.push('the canvas header is not inert');
             await page.waitForTimeout(500);
             await shot('r8-editor-theme-colours');
-            // A shape choice: the canvas is drawn again with it; Undo puts it back.
+            // A shape choice (Signal starts Square, so Round is a real change): the canvas is drawn again with it; Undo puts it back.
             const was = await radius();
             await page.click('[data-rail=theme-shape]');
             await page.waitForSelector('[data-thd="theme-shape"] [data-th=shape]');
-            await page.locator('[data-thd="theme-shape"] input[name=th-shape][value=square]').check();
-            await page.waitForFunction(async () => (await (await fetch('/api/site/theme')).json()).active.shape === 'square', null, { timeout: 5000 });
+            await page.locator('[data-thd="theme-shape"] input[name=th-shape][value=round]').check();
+            await page.waitForFunction(async () => (await (await fetch('/api/site/theme')).json()).active.shape === 'round', null, { timeout: 5000 });
             await fr.locator('[data-sid]').first().waitFor();
             await page.waitForFunction(() => document.querySelector('[data-frame]').contentWindow !== null);
             await page.waitForTimeout(700);
             const now = await radius();
-            if (now !== '0') problems.push(`Square corners did not reach the canvas (radius ${now}, was ${was})`);
-            if ((await state()).mine.find((m) => m.name === 'Smoke look')?.look.shape !== 'square') problems.push('a change did not reach the saved theme being edited');
+            if (now !== '28px') problems.push(`Round corners did not reach the canvas (radius ${now}, was ${was})`);
+            if ((await state()).mine.find((m) => m.name === 'Smoke look')?.look.shape !== 'round') problems.push('a change did not reach the saved theme being edited');
             await page.screenshot({ path: path.join(out, 'r8-editor-theme-shape-desktop-light.png') });
             if (await page.locator('[data-act=undo]').isDisabled()) problems.push('Undo is off after a theme change');
             await page.click('[data-act=undo]');
-            await page.waitForFunction(async (w) => (await (await fetch('/api/site/theme')).json()).active.shape !== 'square', was, { timeout: 5000 });
+            await page.waitForFunction(async (w) => (await (await fetch('/api/site/theme')).json()).active.shape !== 'round', was, { timeout: 5000 });
             // A colour that is too light for buttons and links is moved, and the drawer says so in plain words.
             await page.click('[data-rail=theme-colours]');
             await page.waitForSelector('[data-thd="theme-colours"] [data-th-hex=brand]');
