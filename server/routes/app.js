@@ -15,7 +15,7 @@ import { stripeConfigured } from '../stripe.js';
 import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 import { courseLabels } from '../classes.js';
 import { outsideNote } from '../serving-rules.js';
-import { WIDGETS, STYLES, ICONS, MAX_LINKS, DEFAULT_APP, NARROWABLE, isHex, isAppImage, isDay, linkableTab, upgradeHome, normaliseSize, canSeeCard, whoIs, isLocked } from '../../public/js/app-widgets.js';
+import { WIDGETS, STYLES, ICONS, MAX_LINKS, QUICK_MIN, QUICK_MAX, QUICK_LABEL_MAX, QUICK_DESTS, DEFAULT_APP, NARROWABLE, isHex, isAppImage, isDay, linkableTab, upgradeHome, normaliseSize, canSeeCard, whoIs, isLocked } from '../../public/js/app-widgets.js';
 
 // Ready-made tab types. "more" (account, notifications, settings) is always last.
 export const TAB_TYPES = ['home', 'serve', 'events', 'watch', 'give', 'connect', 'chat', 'tasks', 'page', 'link', 'more'];
@@ -43,6 +43,33 @@ const cleanTarget = (k, tabs) => {
   if (k.tab) { const t = id(k.tab, 0); if (linkableTab(tabs, t)) return { tab: t }; }
   return {};
 };
+
+// Quick links tiles: each is a place in the app ({ dest }) or a website ({ url, label, icon }). Refused rather than quietly
+// fixed, so what the church sees in the builder is what gets saved: 2 to 6 tiles, a known place (each once), an https
+// address, a short label and an icon from the app's own set.
+function cleanTiles(v) {
+  if (!Array.isArray(v)) throw bad('Quick links needs a list of tiles.');
+  if (v.length < QUICK_MIN || v.length > QUICK_MAX) throw bad(`Quick links needs ${QUICK_MIN} to ${QUICK_MAX} tiles.`);
+  const used = new Set();
+  return v.map((t) => {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) throw bad('One of the Quick links tiles isn’t right. Please try again.');
+    if (t.dest !== undefined) {
+      if (typeof t.dest !== 'string' || !Object.hasOwn(QUICK_DESTS, t.dest)) throw bad('One of the Quick links tiles opens somewhere the app doesn’t have.');
+      if (used.has(t.dest)) throw bad(`“${QUICK_DESTS[t.dest].label}” is in Quick links twice. Each place can be a tile once.`);
+      used.add(t.dest);
+      return { dest: t.dest };
+    }
+    const label = typeof t.label === 'string' ? t.label.trim() : '';
+    if (!label) throw bad('Give each website tile in Quick links some text.');
+    if (label.length > QUICK_LABEL_MAX) throw bad(`Quick links text is limited to ${QUICK_LABEL_MAX} characters so it fits on a tile (check “${label.slice(0, 30)}”).`);
+    const link = typeof t.url === 'string' ? t.url.trim() : '';
+    if (!link) throw bad(`Add a website for the “${label}” tile.`);
+    if (link.length > 500) throw bad(`The website for “${label}” is too long.`);
+    if (!/^https:\/\/[^\s/]/i.test(link)) throw bad(`Links need to start with https:// (check ${link.slice(0, 60)})`);
+    if (!ICONS.includes(t.icon)) throw bad(`Choose an icon for the “${label}” tile from the list.`);
+    return { label, url: link, icon: t.icon };
+  });
+}
 
 // Validates an App Builder save; unknown fields are dropped.
 function cleanConfig(b) {
@@ -80,6 +107,8 @@ function cleanConfig(b) {
       w.text = str(k.text, 300);
       if (k.ends) { if (!isDay(k.ends)) throw bad('The last day to show an announcement should look like 2026-12-31.'); w.ends = k.ends; }
     }
+    // Quick links starts as the standard four (no tiles saved); null or a missing list keeps it so.
+    if (def.fields.includes('tiles') && k.tiles != null) w.tiles = cleanTiles(k.tiles);
     if (def.fields.includes('links')) {
       w.links = (Array.isArray(k.links) ? k.links : []).slice(0, MAX_LINKS)
         .map((x) => ({ label: str(x?.label, 40), ...cleanTarget(x || {}, tabs) })).filter((x) => x.label && (x.url || x.tab));

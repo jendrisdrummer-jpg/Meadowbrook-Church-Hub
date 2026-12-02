@@ -17,7 +17,7 @@ export const STYLES = { card: 'White', soft: 'Tinted', accent: 'Brand color', co
 
 // Who a card is for. "everyone" cards can be narrowed in the App Builder (Visitors or Signed in);
 // the rest are fixed by what the card is.
-export const AUDIENCES = { everyone: 'Everyone', visitors: 'Visitors', members: 'Signed in', leaders: 'Leaders' };
+export const AUDIENCES = { everyone: 'Everyone', visitors: 'Visitors', members: 'Signed in', leaders: 'Leaders', staff: 'Staff' };
 export const NARROWABLE = ['visitors', 'members'];
 
 // Cards are grouped by purpose in the App Builder's "Add a card" sheet.
@@ -26,6 +26,7 @@ export const GROUPS = [
   ['church', 'From the church'],
   ['links', 'Links and buttons'],
   ['leaders', 'For leaders'],
+  ['staff', 'For staff'],
   ['words', 'Your own words and pictures'],
 ];
 
@@ -48,10 +49,13 @@ export const WIDGETS = {
   text: { label: 'Text', blurb: 'A heading and a few lines.', group: 'words', audience: 'everyone', hint: 'A heading and a few lines.', half: 'T', full: 'F', size: 'F', style: 'card', fields: ['title', 'text'] },
   announcement: { label: 'Announcement', blurb: 'News people shouldn’t miss. Can’t be hidden in Customise Home.', group: 'church', audience: 'everyone', hint: 'A short banner for news people shouldn’t miss. It can open a tab or website, and hides itself after the date you choose. People can’t hide it in Customise Home.', full: 'F', size: 'F', style: 'soft', fields: ['title', 'text', 'link', 'ends'] },
   linklist: { label: 'Link list', blurb: 'A tidy list of up to 8 links.', group: 'links', audience: 'everyone', hint: 'A tidy list of links (up to 8), each opening a tab or a website.', half: 'T', full: 'F', size: 'F', style: 'card', fields: ['title', 'links'] },
-  quicklinks: { label: 'Quick links', blurb: 'Give, Events, Watch live and Connect as four tiles.', group: 'links', audience: 'everyone', hint: 'Four tiles: Give, Events, Watch live and Connect. A tile is left out when that part of the app isn’t set up.', full: 'F', size: 'F', style: 'card', fields: [] },
+  quicklinks: { label: 'Quick links', blurb: 'Two to six tiles. Starts as Give, Events, Watch live and Connect.', group: 'links', audience: 'everyone', hint: 'Choose and order two to six tiles, each opening a part of the app or a website. It starts as Give, Events, Watch live and Connect. A tile is left out when that part of the app isn’t set up.', full: 'F', size: 'F', style: 'card', fields: ['tiles'] },
   attention: { label: 'Needs your attention', blurb: 'Open spots, replies and follow-ups for the week. Read only.', group: 'leaders', audience: 'leaders', hint: 'Counts of what needs a leader this week: open spots, people who haven’t replied, declined spots and follow-ups. It shows only what that person’s role already lets them see in the hub.', full: 'F', size: 'F', style: 'card', fields: [] },
   weekservices: { label: 'This week’s services', blurb: 'Each service this week with filled and open spots.', group: 'leaders', audience: 'leaders', hint: 'Each service this week and how full its teams are, for the leader’s own campuses and teams.', full: 'F', size: 'F', style: 'card', fields: [] },
   quickactions: { label: 'Quick actions', blurb: 'Take attendance, Schedule and People, opening the hub.', group: 'leaders', audience: 'leaders', hint: 'Shortcuts into the hub for leaders: Take attendance (for anyone with the Attendance switch), Schedule and People. Nobody gets a shortcut to something they can’t open.', full: 'F', size: 'F', style: 'card', fields: [] },
+  lastsunday: { label: 'Last Sunday', blurb: 'Attendance at each campus on the latest Sunday with a count.', group: 'staff', audience: 'staff', hint: 'Attendance for the latest Sunday that has a count, at each campus the account covers. The same numbers as Attendance in the hub. Staff and admins only.', full: 'F', size: 'F', style: 'card', fields: [] },
+  biblestudies: { label: 'Bible studies', blurb: 'Last week’s sessions and how many people came.', group: 'staff', audience: 'staff', hint: 'Last week’s Bible study sessions and how many people took part, the same numbers as the Bible studies page. Staff and admins only.', full: 'F', size: 'F', style: 'card', fields: [] },
+  lifegroups: { label: 'Life groups', blurb: 'How many groups there are and how many people are in one.', group: 'staff', audience: 'staff', hint: 'How many groups there are and how many people are in a group, the same numbers as the Groups page, in your church’s own word for groups. Staff and admins only.', full: 'F', size: 'F', style: 'card', fields: [] },
 };
 for (const d of Object.values(WIDGETS)) d.sizes = [d.half, d.full].filter(Boolean);
 
@@ -72,11 +76,11 @@ export function normaliseSize(type, size) {
 // is also locked on, but it isn't a layout card (it appears by itself, first, when someone is waiting on you).
 export const isLocked = (w) => w.type === 'announcement';
 
-// Who is looking: { signedIn, leader, attendance }. A visitor, or an account still waiting to be connected, is not signed in
+// Who is looking: { signedIn, leader, staff, attendance }. A visitor, or an account still waiting to be connected, is not signed in
 // as far as the app's cards go. Accepts the server's user (role, limited, attendance) or the app's (role, switches).
 const RANK = ['volunteer', 'leader', 'staff', 'admin'];
-export const whoIs = (u) => (!u || u.limited ? { signedIn: false, leader: false, attendance: false }
-  : { signedIn: true, leader: RANK.indexOf(u.role) >= 1, attendance: Boolean(u.attendance ?? u.switches?.attendance) });
+export const whoIs = (u) => (!u || u.limited ? { signedIn: false, leader: false, staff: false, attendance: false }
+  : { signedIn: true, leader: RANK.indexOf(u.role) >= 1, staff: RANK.indexOf(u.role) >= 2, attendance: Boolean(u.attendance ?? u.switches?.attendance) });
 
 // Which audience a card has: its kind's, or the one the church narrowed an "everyone" card to.
 export const audienceOf = (w) => {
@@ -93,11 +97,32 @@ export function canSeeCard(w, who) {
     case 'visitors': return !who.signedIn;
     case 'members': return who.signedIn;
     case 'leaders': return who.signedIn && who.leader;
+    case 'staff': return who.signedIn && who.staff; // staff and admins only: a leader with a switch (Bible studies, Small groups team) doesn't get these
     default: return true;
   }
 }
 
 export const MAX_LINKS = 8;
+
+// Quick links: two to six tiles, each a part of the app or a website. `member` places are for signed-in people (left out
+// for visitors and accounts still waiting to be connected). A saved Home with no `tiles` shows the first four.
+export const QUICK_MIN = 2;
+export const QUICK_MAX = 6;
+export const QUICK_LABEL_MAX = 20;
+export const QUICK_DESTS = {
+  give: { label: 'Give', icon: 'heart' },
+  events: { label: 'Events', icon: 'calendar' },
+  watch: { label: 'Watch live', icon: 'play' },
+  connect: { label: 'Connect', icon: 'hand' },
+  serve: { label: 'Serve', icon: 'calendar', member: true },
+  groups: { label: 'Groups', icon: 'people', member: true },
+  chat: { label: 'Chat', icon: 'chat', member: true },
+  tasks: { label: 'Tasks', icon: 'check', member: true },
+  giving: { label: 'My giving', icon: 'gift', member: true },
+  myinfo: { label: 'My info', icon: 'user', member: true },
+};
+export const DEFAULT_QUICK = ['give', 'events', 'watch', 'connect'].map((dest) => ({ dest }));
+export const quickTilesOf = (w) => (Array.isArray(w.tiles) ? w.tiles : DEFAULT_QUICK);
 
 // A YYYY-MM-DD date that exists on the calendar.
 export const isDay = (v) => { const d = new Date(`${v}T00:00:00Z`); return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v; };
@@ -159,14 +184,19 @@ export const DEFAULT_APP = {
     { id: 'tasks', type: 'tasks', label: 'Tasks', icon: 'check', on: false },
     { id: 'more', type: 'more', label: 'More', icon: 'menu', on: true },
   ],
-  // Leaders see the first two cards and This week’s services, visitors the Welcome card, everyone else
-  // Your week, Quick links, the latest message and what’s coming up. The audience of each is in WIDGETS.
+  // Leaders see Quick actions and This week’s services, staff and admins also Last Sunday, Bible studies and Life groups
+  // (owner, 2 Dec, in place of Needs your attention), visitors the Welcome card, everyone else Your week,
+  // Quick links, the latest message and what’s coming up. The audience of each is in WIDGETS. Needs your
+  // attention is not on the standard Home (owner, 2 Dec: teams are scheduled a month or two ahead); a church
+  // can still add it from Add a card.
   home: [
-    { id: 'attention', type: 'attention', size: 'F', style: 'card' },
     { id: 'quickactions', type: 'quickactions', size: 'F', style: 'card' },
     { id: 'welcome', type: 'welcome', size: 'F', style: 'card', title: 'Welcome' },
     { id: 'thisweek', type: 'thisweek', size: 'F', style: 'card' },
     { id: 'weekservices', type: 'weekservices', size: 'F', style: 'card' },
+    { id: 'lastsunday', type: 'lastsunday', size: 'F', style: 'card' },
+    { id: 'biblestudies', type: 'biblestudies', size: 'F', style: 'card' },
+    { id: 'lifegroups', type: 'lifegroups', size: 'F', style: 'card' },
     { id: 'quicklinks', type: 'quicklinks', size: 'F', style: 'card' },
     { id: 'sermon', type: 'sermon', size: 'L', style: 'card' },
     { id: 'events', type: 'events', size: 'F', style: 'card', title: 'Coming up' },
