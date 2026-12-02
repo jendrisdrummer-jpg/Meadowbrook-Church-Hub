@@ -2086,7 +2086,9 @@ async function main() {
         await page.waitForURL(`${base}/`);
       };
       for (const scheme of ['light', 'dark']) {
-        for (const [who, email] of [['volunteer', 'volunteer@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['visitor', null]]) {
+        // The staff cards (Last Sunday, Bible studies, Life groups) are for staff and admins only: a leader, and volunteers holding the
+        // Bible studies or Small groups team switch, must not get them.
+        for (const [who, email] of [['volunteer', 'volunteer@meadowbrook.church'], ['staff', 'south@meadowbrook.church'], ['leader', 'leader@meadowbrook.church'], ['coordinator', 'coordinator@meadowbrook.church'], ['groupsteam', 'groupsteam@meadowbrook.church'], ['visitor', null]]) {
           const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
           const page = await ctx.newPage();
           let problems = [];
@@ -2108,7 +2110,7 @@ async function main() {
               reply: q('.m-reply-card'), accept: q('.m-reply-card [data-accept]'), decline: q('.m-reply-card [data-decline]'),
               pending: (sched?.assignments || []).filter((a) => a.status === 'pending').length,
               dupes: [...document.querySelectorAll('.w-thisweek, .w-serving')].filter((e) => /Needs a reply|Tap to reply/.test(e.textContent)).length,
-              quick: q('.w-quicklinks .w-quick a'), attention: q('.w-attention'), services: q('.w-weekservices'), actions: q('.w-quickactions .w-quick a'),
+              quick: q('.w-quicklinks .w-quick a'), attention: q('.w-attention'), staffCards: ['lastsunday', 'biblestudies', 'lifegroups'].map((t) => q(`.w-${t}`)).join(','), staffText: [...document.querySelectorAll('.w-lastsunday, .w-biblestudies, .w-lifegroups')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()), services: q('.w-weekservices'), actions: q('.w-quickactions .w-quick a'),
               chatBtn: q('.m-chat-btn'), signIn: q('.m-signin'), customise: q('[data-customise]'), overflow: document.documentElement.scrollWidth - 390,
             };
           });
@@ -2120,6 +2122,7 @@ async function main() {
             if (!st.asNew) problems.push('the visitor Home has no “I’m new here”');
             if (!st.signIn) problems.push('the visitor header has no Sign in');
             if (st.reply || st.attention || st.actions) problems.push('a visitor sees member or leader cards');
+            if (st.staffCards !== '0,0,0') problems.push(`a visitor sees staff cards (${st.staffCards})`);
           } else {
             if (st.tabs !== 'Home|Serve|Give|Chat|More') problems.push(`signed-in tabs are ${st.tabs}`);
             if (st.welcome || st.asNew) problems.push('a signed-in Home shows the Welcome card or “I’m new here”');
@@ -2129,9 +2132,26 @@ async function main() {
             if (st.accept !== st.pending || st.decline !== st.pending) problems.push(`the Please reply card has ${st.accept} Accept buttons for ${st.pending} waiting requests`);
             if (st.reply > 1) problems.push('more than one Please reply card');
             if (st.dupes) problems.push('a waiting request is repeated outside the Please reply card');
-            if (who === 'staff' && (!st.attention || !st.services || st.actions < 2)) problems.push(`the leader Home is missing cards (attention ${st.attention}, services ${st.services}, actions ${st.actions})`);
-            if (who === 'volunteer' && (st.attention || st.services || st.actions)) problems.push('a volunteer sees leader cards');
+            if (['staff', 'leader'].includes(who) && (!st.services || st.actions < 2)) problems.push(`the leader Home is missing cards (services ${st.services}, actions ${st.actions})`);
+            if (st.attention) problems.push('Needs your attention is on the standard Home again');
+            if (['volunteer', 'coordinator', 'groupsteam'].includes(who) && (st.services || st.actions)) problems.push(`a ${who} sees leader cards`);
+            // Staff cards: staff and admins get all three (a kind note when there is nothing to count); nobody below does, whatever their switches.
+            if (who === 'staff' && st.staffCards !== '1,1,1') problems.push(`the staff Home should have Last Sunday, Bible studies and Life groups (got ${st.staffCards})`);
+            if (who !== 'staff' && st.staffCards !== '0,0,0') problems.push(`a ${who} sees staff cards (${st.staffCards})`);
+            if (who === 'staff' && st.staffText.some((t) => /undefined|NaN|\[object/.test(t))) problems.push(`a staff card shows broken text: ${st.staffText.join(' | ')}`);
             if (!st.customise) problems.push('no Customise Home button');
+          }
+          // Customise Home lists the staff cards for staff, and for nobody else.
+          if (['staff', 'leader'].includes(who)) {
+            await page.click('[data-customise]');
+            await page.waitForSelector('dialog[open] .cust-row', { timeout: 3000 }).catch(() => problems.push('Customise Home did not open'));
+            const rows = (await page.locator('dialog[open] .cust-row b').allTextContents()).join('|');
+            const listed = ['Last Sunday', 'Bible studies', 'Life groups'].filter((n) => rows.includes(n)).length;
+            if (who === 'staff' && listed !== 3) problems.push(`Customise Home lists ${listed} of the 3 staff cards (${rows})`);
+            if (who === 'leader' && listed) problems.push('Customise Home lists staff cards for a leader');
+            if (who === 'staff') await page.screenshot({ path: path.join(out, `app-staff-cards-customise-${scheme}.png`) });
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 3000 }).catch(() => {});
           }
           const shot = `app-redesign-${who}-${scheme}-home.png`;
           await page.screenshot({ path: path.join(out, shot), fullPage: true });
@@ -2144,6 +2164,7 @@ async function main() {
             await page.waitForSelector('dialog[open] .cust-row', { timeout: 3000 }).catch(() => problems.push('Customise Home did not open'));
             if (!(await page.locator('dialog[open] .cust-fixed:has-text("Please reply")').count())) problems.push('Customise Home does not list the locked Please reply card');
             await page.screenshot({ path: path.join(out, `app-redesign-customise-${scheme}.png`) });
+            if (await page.locator('dialog[open] .cust-row:has-text("Last Sunday"), dialog[open] .cust-row:has-text("Bible studies"), dialog[open] .cust-row:has-text("Life groups")').count()) problems.push('Customise Home lists staff cards for a volunteer');
             await page.locator('dialog[open] .cust-row:has-text("Quick links") input.switch').uncheck();
             await page.click('dialog[open] button[type=submit]');
             await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 4000 }).catch(() => problems.push('Customise Home did not close after Save'));
@@ -2181,7 +2202,9 @@ async function main() {
           await page.click('[data-add-card]');
           await page.waitForSelector('dialog[open] .b-addsheet [data-pick-card]', { timeout: 3000 }).catch(() => problems.push('Add a card did not open its sheet'));
           const tags = await page.locator('dialog[open] .b-addcard .b-tag').allTextContents();
-          if (!tags.includes('Leaders') || !tags.includes('Visitors')) problems.push(`the Add a card sheet is missing audience tags (${tags.join(', ')})`);
+          if (!tags.includes('Leaders') || !tags.includes('Visitors') || !tags.includes('Staff')) problems.push(`the Add a card sheet is missing audience tags (${tags.join(', ')})`);
+          const staffNames = await page.locator('dialog[open] .b-addcard:has(.b-tag-staff) b').allTextContents();
+          if (staffNames.join('|') !== 'Last Sunday|Bible studies|Life groups') problems.push(`Add a card offers these as Staff cards: ${staffNames.join(', ')}`);
           await page.screenshot({ path: path.join(out, `app-redesign-builder-add-${scheme}.png`) });
           await page.click('dialog[open] [data-pick-card="text"]');
           await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 3000 }).catch(() => {});
@@ -2195,6 +2218,39 @@ async function main() {
           await page.waitForFunction(() => document.querySelector('[data-state]').textContent.trim() === 'Everything is published', null, { timeout: 6000 }).catch(() => problems.push('Publish did not finish'));
           const published = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.home.map((w) => `${w.type}:${w.size}`));
           if (published[1] !== 'text:T') problems.push(`the new card was not published at index 1 as half width (${published.slice(0, 3).join(', ')})`);
+          // Quick links: choose and order the tiles. The standard four open as a list; one becomes a website, one is added, one removed.
+          {
+            await page.click('[data-pick="quicklinks"]');
+            const row = page.locator('.w-row.on');
+            await row.locator('[data-tile]').first().waitFor({ timeout: 3000 }).catch(() => problems.push('Quick links shows no tile editor'));
+            if ((await row.locator('[data-tile]').count()) !== 4) problems.push(`Quick links starts with ${await row.locator('[data-tile]').count()} tiles in the builder, expected the standard four`);
+            await row.locator('[data-tile] select').nth(3).selectOption('__url');
+            await row.locator('[data-tile] input[type=text]').fill('Our blog');
+            await row.locator('[data-tile] input[type=url]').fill('example.org/blog'); // no https:// yet
+            await page.click('.w-row.on [data-tile] details.b-icon summary');
+            await page.click('.w-row.on [data-tile-icon$=":book"]');
+            await page.click('.w-row.on [data-tile-add]');
+            await page.click('.w-row.on [data-tile-del]'); // the first tile (Give) comes off: 4 left, in the order Events, Watch live, Our blog, Connect (the place the new tile starts on is the first one not already used)
+            await page.waitForTimeout(200);
+            await page.locator('.w-row.on').screenshot({ path: path.join(out, `app-redesign-builder-quicklinks-${scheme}.png`) });
+            await page.click('[data-publish]');
+            if (!(await toastHas(page, 'https://'))) problems.push('a website tile without https:// was not stopped with a plain message');
+            if ((await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.home.find((w) => w.type === 'quicklinks').tiles)) !== undefined) problems.push('a website tile without https:// was saved');
+            await page.locator('.w-row.on [data-tile] input[type=url]').fill('https://example.org/blog');
+            await page.click('[data-publish]');
+            await page.waitForFunction(() => document.querySelector('[data-state]').textContent.trim() === 'Everything is published', null, { timeout: 6000 }).catch(() => problems.push('Publish did not finish for Quick links'));
+            const tiles = await page.evaluate(async () => JSON.stringify((await (await fetch('/api/app/config')).json()).config.home.find((w) => w.type === 'quicklinks').tiles));
+            if (tiles !== JSON.stringify([{ dest: 'events' }, { dest: 'watch' }, { label: 'Our blog', url: 'https://example.org/blog', icon: 'book' }, { dest: 'connect' }])) problems.push(`the saved Quick links are ${tiles}`);
+            // The member app draws them in that order; the website tile opens in a new tab.
+            await page.goto(`${base}/app/#/`);
+            await page.waitForSelector('.w-quicklinks .w-quick a', { timeout: 6000 }).catch(() => problems.push('Home drew no Quick links after publishing'));
+            const drawn = await page.evaluate(() => [...document.querySelectorAll('.w-quicklinks .w-quick a')].map((a) => `${a.textContent.trim()}>${a.getAttribute('href')}${a.target === '_blank' ? ' (new tab)' : ''}`).join(' | '));
+            if (drawn !== 'Events>#/events | Watch live>#/watch | Our blog>https://example.org/blog (new tab) | Connect>#/connect') problems.push(`Quick links on Home read: ${drawn}`);
+            if ((await page.evaluate(() => document.documentElement.scrollWidth - 390)) > 1) problems.push('Quick links makes Home scroll sideways');
+            await page.screenshot({ path: path.join(out, `app-redesign-quicklinks-home-${scheme}.png`), fullPage: true });
+            await page.goto(`${base}/#/app-builder`);
+            await page.waitForSelector('[data-add-card]', { timeout: 6000 }).catch(() => problems.push('the App Builder did not come back'));
+          }
           // The bar is full (Home, Serve, Give, Chat, More): Swap onto bar asks which tab moves to More.
           const swap = page.locator('[data-onto-bar]').first();
           if (!(await swap.count()) || !/Swap onto bar/.test(await swap.textContent())) problems.push('a full bar shows no Swap onto bar');

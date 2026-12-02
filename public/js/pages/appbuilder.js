@@ -1,7 +1,7 @@
 // App Builder: choose the member app's tabs and home screen, with a live phone preview.
 import { get, put, api, html, raw, mount, icon, options, toast, fail, chips, confirm, dialog, shrinkImage, scrollBehavior } from '../lib.js';
 import { setTitle } from '../app.js';
-import { WIDGETS, GROUPS, AUDIENCES, NARROWABLE, ICONS, MAX_LINKS, DEFAULT_APP, linkableTab, audienceOf, isLocked, widthOf, countChanges } from '../app-widgets.js';
+import { WIDGETS, GROUPS, AUDIENCES, NARROWABLE, ICONS, MAX_LINKS, QUICK_MIN, QUICK_MAX, QUICK_LABEL_MAX, QUICK_DESTS, quickTilesOf, DEFAULT_APP, linkableTab, audienceOf, isLocked, widthOf, countChanges } from '../app-widgets.js';
 
 // [short name, what it does]. The long text sits behind a small "?" so rows stay short on a phone.
 const TAB_INFO = {
@@ -17,7 +17,7 @@ const TAB_INFO = {
   link: ['Link', 'Opens any website: events, sermons, small groups sign-up…'],
   more: ['More', 'Account, notifications, appearance, campuses. Always last and always on.'],
 };
-const WIDGET_ICON = { countdown: 'clock', events: 'calendar', button: 'link', image: 'image', welcome: 'home', serving: 'calendar', thisweek: 'clock', tasks: 'tasks', times: 'clock', watch: 'play', sermon: 'video', text: 'edit', announcement: 'bell', linklist: 'menu', quicklinks: 'link', attention: 'alert', weekservices: 'calendar', quickactions: 'check' };
+const WIDGET_ICON = { countdown: 'clock', events: 'calendar', button: 'link', image: 'image', welcome: 'home', serving: 'calendar', thisweek: 'clock', tasks: 'tasks', times: 'clock', watch: 'play', sermon: 'video', text: 'edit', announcement: 'bell', linklist: 'menu', quicklinks: 'link', attention: 'alert', weekservices: 'calendar', quickactions: 'check', lastsunday: 'chart', biblestudies: 'book', lifegroups: 'people' };
 const MAX_TABS = 5;
 
 // What this widget is called in the list: the words on it, or its kind when it has none.
@@ -43,9 +43,9 @@ function targetField(path, o, { optional = '', label = 'Opens' } = {}) {
     ${needsTarget(o) ? html`<p class="b-hint">Choose where it opens</p>` : ''}`;
 }
 
-// "Everyone", "Visitors", "Signed in" or "Leaders": who a card is for, as a small tag.
+// "Everyone", "Visitors", "Signed in", "Leaders" or "Staff": who a card is for, as a small tag.
 const tag = (w) => html`<span class="b-tag b-tag-${audienceOf(w)}">${AUDIENCES[audienceOf(w)]}</span>`;
-const WHO_TEXT = { visitors: 'Visitors and people waiting to be connected. Members never see it.', members: 'Signed-in people.', leaders: 'Leaders and staff, only what their role already lets them see in the hub.' };
+const WHO_TEXT = { visitors: 'Visitors and people waiting to be connected. Members never see it.', members: 'Signed-in people.', leaders: 'Leaders and staff, only what their role already lets them see in the hub.', staff: 'Staff and admins only. Leaders, volunteers, visitors and people waiting to be connected never see it, even with a switch like Bible studies.' };
 
 // One home screen card in the list; the selected one opens to show its settings.
 function widgetRow(w, i) {
@@ -74,6 +74,7 @@ function widgetRow(w, i) {
       ${d.fields.includes('text') ? html`<label class="field">${w.type === 'welcome' ? 'A few words from your church (optional)' : 'Text'}<textarea data-k="${k('text')}" rows="3" maxlength="${w.type === 'announcement' ? 300 : 4000}">${w.text || ''}</textarea></label>` : ''}
       ${d.fields.includes('link') ? targetField(`home.${i}`, w, { optional: w.type === 'image' ? 'Nothing (just a picture)' : w.type === 'announcement' ? 'Nothing (just show it)' : '' }) : ''}
       ${d.fields.includes('ends') ? html`<label class="field">Hide after<input type="date" data-k="${k('ends')}" value="${w.ends || ''}"><span class="muted small">Optional. It stays up through this day and hides itself the day after.</span></label>` : ''}
+      ${d.fields.includes('tiles') ? tilesField(i, w) : ''}
       ${d.fields.includes('links') ? html`<div class="field"><span>Links (${(w.links || []).length} of ${MAX_LINKS})</span>
         ${(w.links || []).map((x, j) => html`<div class="b-ll"><div class="row" style="gap:6px"><input type="text" data-k="${k(`links.${j}.label`)}" value="${x.label || ''}" maxlength="40" placeholder="Link text" aria-label="Link text"><button type="button" class="icon-btn danger" data-del-link="${i}:${j}" aria-label="Remove this link">${icon('trash')}</button></div>
           ${targetField(k(`links.${j}`), x)}</div>`)}
@@ -82,6 +83,29 @@ function widgetRow(w, i) {
       <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn small ghost" data-up="home:${i}" ${i === 0 ? 'disabled' : ''}>↑ Earlier</button><button type="button" class="btn small ghost" data-down="home:${i}" ${i === SELECTED.count - 1 ? 'disabled' : ''}>↓ Later</button>
         <span class="grow"></span><button type="button" class="btn small ghost" data-dup="${i}">${icon('copy')} Duplicate</button><button type="button" class="btn small ghost danger" data-del="home:${i}">${icon('trash')} Remove</button></div>
     </div>` : ''}</div>`;
+}
+
+// Quick links: the tiles in order. Each opens a place in the app (every place once) or a website with its own text and icon.
+function tilesField(i, w) {
+  const tiles = quickTilesOf(w);
+  const taken = new Set(tiles.map((t) => t.dest).filter(Boolean));
+  const full = tiles.length >= QUICK_MAX;
+  return html`<div class="field"><span>Tiles (${tiles.length} of ${QUICK_MAX}, at least ${QUICK_MIN})</span>
+    ${tiles.map((t, j) => {
+      const web = t.dest === undefined;
+      const choices = [...Object.entries(QUICK_DESTS).filter(([id]) => id === t.dest || !taken.has(id)).map(([id, d]) => ({ value: id, label: d.label })), { value: '__url', label: 'A website…' }];
+      return html`<div class="b-ll" data-tile="${i}:${j}">
+        <div class="row" style="gap:6px"><select data-tile-dest="${i}:${j}" aria-label="Tile ${j + 1} opens">${options(choices, web ? '__url' : t.dest)}</select>
+          <button type="button" class="icon-btn" data-tile-up="${i}:${j}" ${j === 0 ? 'disabled' : ''} aria-label="Move tile ${j + 1} earlier">↑</button>
+          <button type="button" class="icon-btn" data-tile-down="${i}:${j}" ${j === tiles.length - 1 ? 'disabled' : ''} aria-label="Move tile ${j + 1} later">↓</button>
+          <button type="button" class="icon-btn danger" data-tile-del="${i}:${j}" ${tiles.length <= QUICK_MIN ? 'disabled' : ''} aria-label="Remove tile ${j + 1}">${icon('trash')}</button></div>
+        ${web ? html`<input type="text" data-k="home.${i}.tiles.${j}.label" value="${t.label || ''}" maxlength="${QUICK_LABEL_MAX}" placeholder="Text on the tile" aria-label="Text on the tile">
+          <input type="url" data-k="home.${i}.tiles.${j}.url" value="${t.url || ''}" placeholder="https://…" aria-label="Website" class="${t.url ? '' : 'bad'}"><p class="b-hint" data-hint ${t.url ? 'hidden' : ''}>Add a website (it starts with https://)</p>
+          <details class="b-icon"><summary title="Icon" aria-label="Icon: ${t.icon || 'link'}"><span class="b-icon-preview">${icon(t.icon || 'link')}</span>${icon('down', 'ic small-ic')}</summary>${iconPicker(`data-tile-icon="${i}:${j}:`, t.icon || 'link')}</details>` : ''}</div>`;
+    })}
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn small" data-tile-add="${i}" ${full ? 'disabled' : ''}>${icon('plus')} ${full ? `${QUICK_MAX} of ${QUICK_MAX} tiles` : 'Add a tile'}</button>
+      ${Array.isArray(w.tiles) ? html`<button type="button" class="btn small ghost" data-tile-reset="${i}">Back to the standard four</button>` : ''}</div>
+    <p class="muted small" style="margin:6px 0 0">Until you change them, the tiles are Give, Events, Watch live and Connect. People only see the tiles that are set up and open to them.</p></div>`;
 }
 
 // A grid of icons to choose from; `attr` is the start of a data attribute (the choice is appended).
@@ -225,6 +249,8 @@ export default async function appBuilder(el) {
     chips(box.querySelector('[data-interests]'), cfg.connect.interests, (list) => { cfg.connect.interests = [...list]; changed(); }, { placeholder: 'e.g. Baptism', addLabel: 'Add' });
   }
 
+  // The tiles of a Quick links card, ready to change: the standard four become a saved list the first time.
+  const editTiles = (wi) => (cfg.home[wi].tiles ||= structuredClone(quickTilesOf(cfg.home[wi])));
   const setPath = (path, value) => {
     const keys = path.split('.');
     const o = keys.slice(0, -1).reduce((x, k) => x[k], cfg);
@@ -263,6 +289,12 @@ export default async function appBuilder(el) {
     if (t.dataset.audience !== undefined) {
       const w = cfg.home[Number(t.dataset.audience)];
       if (NARROWABLE.includes(t.value)) w.audience = t.value; else delete w.audience;
+      return changed(true);
+    }
+    if (t.dataset.tileDest !== undefined) {
+      const [wi, j] = t.dataset.tileDest.split(':').map(Number);
+      const tiles = editTiles(wi);
+      tiles[j] = t.value === '__url' ? { label: '', url: '', icon: 'link' } : { dest: t.value };
       return changed(true);
     }
     if (t.dataset.campus !== undefined) {
@@ -342,6 +374,25 @@ export default async function appBuilder(el) {
       if (!on) toast('Added to the More tab. Turn another tab off to put it on the bottom bar.');
       return changed(true);
     }
+    // Quick links tiles (the first edit turns the standard four into a saved list)
+    const tileAt = (spec) => spec.split(':').map(Number);
+    if (b.dataset.tileAdd !== undefined) {
+      const tiles = editTiles(Number(b.dataset.tileAdd));
+      if (tiles.length >= QUICK_MAX) return;
+      const free = Object.keys(QUICK_DESTS).find((id) => !tiles.some((t) => t.dest === id));
+      tiles.push(free ? { dest: free } : { label: '', url: '', icon: 'link' });
+      return changed(true);
+    }
+    if (b.dataset.tileDel) { const [wi, j] = tileAt(b.dataset.tileDel); const tiles = editTiles(wi); if (tiles.length > QUICK_MIN) tiles.splice(j, 1); return changed(true); }
+    if (b.dataset.tileUp || b.dataset.tileDown) {
+      const [wi, j] = tileAt(b.dataset.tileUp || b.dataset.tileDown);
+      const k2 = j + (b.dataset.tileUp ? -1 : 1);
+      const tiles = editTiles(wi);
+      if (k2 >= 0 && k2 < tiles.length) [tiles[j], tiles[k2]] = [tiles[k2], tiles[j]];
+      return changed(true);
+    }
+    if (b.dataset.tileIcon) { const [wi, j, name] = b.dataset.tileIcon.split(':'); editTiles(Number(wi))[Number(j)].icon = name; return changed(true); }
+    if (b.dataset.tileReset !== undefined) { delete cfg.home[Number(b.dataset.tileReset)].tiles; return changed(true); }
     // Home screen widgets
     if (b.dataset.pick) { selected = selected === b.dataset.pick ? null : b.dataset.pick; sendPreview(); return draw(); }
     if (b.dataset.addLink) { (cfg.home[b.dataset.addLink].links ||= []).push({ label: '', tab: cfg.tabs[0].id }); return changed(true); }
@@ -408,6 +459,11 @@ export default async function appBuilder(el) {
       if (d.fields.includes('link')) {
         if (w.url !== undefined && !w.url.trim()) out.push({ id: w.id, msg: `Add a website for “${name}”.` });
         else if (w.type === 'button' && w.url === undefined && !w.tab) out.push({ id: w.id, msg: `Choose where “${name}” opens.` });
+      }
+      for (const t of w.tiles || []) {
+        if (t.dest !== undefined) continue;
+        if (!t.label?.trim()) out.push({ id: w.id, msg: `Give each website tile in “${name}” some text.` });
+        else if (!/^https:\/\/./i.test(t.url || '')) out.push({ id: w.id, msg: `Websites start with https:// (the “${t.label}” tile in “${name}”).` });
       }
       for (const x of w.links || []) {
         if (!x.label?.trim()) out.push({ id: w.id, msg: `Give each link in “${name}” some text.` });
