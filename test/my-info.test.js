@@ -171,11 +171,11 @@ test('/app/config gives a signed-in person their own campus only, and guests non
 });
 
 test('the default Home screen has Your week (after the leaders’ cards), and a saved layout is left alone', async () => {
-  const fresh = await api(null, 'GET', '/app/config');
+  const fresh = await api('admin', 'GET', '/app/config'); // the editor's copy is the whole Home; a visitor's is trimmed to their level
   assert.deepEqual(fresh.data.config.home.map((w) => w.type).slice(0, 3), ['quickactions', 'welcome', 'thisweek']);
   const saved = { tabs: fresh.data.config.tabs, home: [{ id: 'w', type: 'welcome', size: 'F', style: 'accent', title: 'Hi', text: '' }] };
   assert.equal((await write('admin', 'PUT', '/app/config', saved)).status, 200);
-  const after = await api(null, 'GET', '/app/config');
+  const after = await api('admin', 'GET', '/app/config');
   assert.deepEqual(after.data.config.home.map((w) => w.type), ['welcome']);
   // The widget can be added in the App Builder.
   assert.equal((await write('admin', 'PUT', '/app/config', { ...saved, home: [{ id: 't', type: 'thisweek', size: 'F', style: 'card', title: '' }, ...saved.home] })).status, 200);

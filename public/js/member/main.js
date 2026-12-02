@@ -43,6 +43,9 @@ const editing = preview && new URLSearchParams(location.search).has('edit');
 const previewGuest = new URLSearchParams(location.search).get('preview') === 'guest' && window.parent !== window;
 // "Preview as a member": the same idea, for leaders (an admin building the app sees leader cards otherwise).
 const previewMember = new URLSearchParams(location.search).get('preview') === 'member' && window.parent !== window;
+// "See it as" a level (visitor, waiting, volunteer, leader, staff, admin): like the two above it only ever hides things. The role
+// is never raised above the account's own, and nothing is sent to the server.
+const previewLevel = window.parent !== window ? new URLSearchParams(location.search).get('preview') : null;
 let selectedWidget = null;
 
 const ROLES = ['volunteer', 'leader', 'staff', 'admin'];
@@ -110,14 +113,16 @@ function setTitle(title, actions = '', { eyebrow = '', heading = null } = {}) {
 async function boot() {
   app = await get('/app/config');
   setCourseLabels(app); // the church's word for classes (Settings → Church)
-  if (previewGuest) app.user = null;
+  if (previewGuest || previewLevel === 'visitor') app.user = null;
   if (previewMember && app.user) app.user = { ...app.user, role: 'volunteer', switches: {} };
+  if (previewLevel === 'waiting' && app.user) app.user = { ...app.user, limited: true, switches: {} };
+  if (['volunteer', 'leader', 'staff', 'admin'].includes(previewLevel) && app.user) app.user = { ...app.user, role: ROLES[Math.min(ROLES.indexOf(app.user.role), ROLES.indexOf(previewLevel))], ...(previewLevel === 'volunteer' ? { switches: {} } : {}) };
   applyTheme();
   if (app.user?.limited) {
     app.account = app.user;
     app.user = null; // from here on the app draws the visitor view; the server already treats this account that way
     app.config = { ...app.config, home: app.config.home.filter((w) => !LOCKED_WIDGETS.includes(w.type)) };
-    post('/me/link-request', {}).catch(() => {}); // tells the office once a week; nothing links by itself
+    if (!preview) post('/me/link-request', {}).catch(() => {}); // tells the office once a week; nothing links by itself
   }
   if (!Number.isInteger(history.state?.idx)) history.replaceState({ ...history.state, idx }, '');
   window.addEventListener('hashchange', () => { trackHistory(); focusTitleNext = true; route(); });

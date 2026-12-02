@@ -3,7 +3,7 @@
 import { html, raw, icon, fmtDate, fmtTime, DAYS } from '../lib.js';
 import { withAppMarker } from '../from-app.js';
 import { taskRow } from '../tasks.js';
-import { WIDGETS, SIZES, isHex, linkableTab, announcementLive, QUICK_DESTS, quickTilesOf } from '../app-widgets.js';
+import { WIDGETS, SIZES, isHex, linkableTab, announcementLive, QUICK_DESTS, quickTilesOf, canSeeItem, whoIs } from '../app-widgets.js';
 import { whenText, badge } from './events.js';
 import { livePicture } from './watch.js';
 import { thisWeekInner } from './thisweek.js';
@@ -69,7 +69,7 @@ export function widget(w, ctx) {
       return box(w, html`<span class="w-ic">${icon('bell')}</span><span class="w-ann-text"><b class="w-label">${w.title}</b>${w.text ? html`<span class="w-ann-body">${w.text}</span>` : ''}</span>${go ? icon('forward', 'ic w-chev') : ''}`, { link: go, cls: 'w-ann' });
     }
     case 'linklist': {
-      const rows = (w.links || []).map((x) => ({ x, to: href(x) })).filter((r) => r.to);
+      const rows = (w.links || []).filter((x) => canSeeItem(x, w, whoIs(app.user || app.account))).map((x) => ({ x, to: href(x) })).filter((r) => r.to);
       if (!rows.length) return ctx.edit ? placeholder(w, 'Add links to show them here') : null;
       return box(w, html`${w.title ? html`<h2>${w.title}</h2>` : ''}<div class="w-ll">${rows.map(({ x, to }) => html`<a class="w-ll-row" href="${to}" ${isWeb(to) ? raw('target="_blank" rel="noopener"') : ''}><span class="grow">${x.label}</span>${icon('forward', 'ic w-chev')}</a>`)}</div>`, { link: '' });
     }
@@ -195,7 +195,8 @@ export function widget(w, ctx) {
         give: '#/give', events: `#/${tabFor('events')}`, watch: `#/${tabFor('watch')}`, connect: `#/${tabFor('connect')}`,
         serve: `#/${tabFor('serve')}`, groups: '#/groups', chat: `#/${tabFor('chat')}`, tasks: `#/${tabFor('tasks')}`, giving: '#/giving', myinfo: '#/my-info',
       };
-      const tiles = quickTilesOf(w).map((t) => {
+      // Each tile is also for the levels the church chose for it; the others are left out for this person.
+      const tiles = quickTilesOf(w).filter((t) => canSeeItem(t, w, whoIs(app.user || app.account))).map((t) => {
         if (t.dest) {
           const d = QUICK_DESTS[t.dest];
           if (!d) return null;

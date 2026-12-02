@@ -232,8 +232,10 @@ test('old layouts: the “I’m new here” button is for visitors now, other bu
   assert.equal(up.welcome.style, 'accent', 'the church’s look is kept');
   // A saved config in that shape is served and can be re-saved unchanged.
   setSetting(db, 'app_config', { ...DEFAULT_APP, home: old });
-  const served = (await cfgFor(null)).config;
+  // (The editor gets the whole Home; a visitor gets only the cards for visitors, see app-card-levels.test.js.)
+  const served = (await cfgFor('admin')).config;
   assert.equal(served.home.find((w) => w.id === 'new').audience, 'visitors');
+  assert.equal((await cfgFor(null)).config.home.find((w) => w.id === 'new').audience, 'visitors');
   const r = await api('admin', 'PUT', '/app/config', served);
   assert.equal(r.status, 200);
   assert.equal(r.data.home.length, old.length);
