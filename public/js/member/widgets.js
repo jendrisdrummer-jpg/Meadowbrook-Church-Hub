@@ -223,6 +223,31 @@ function nextTime(times) {
   return [...times].sort((a, b) => at(a) - at(b))[0];
 }
 
+// A button tile left alone in its row pair (say, "Give" after "I’m new here" and "Watch live" when
+// the rest is hidden for a visitor) would sit half-empty and tall. Work out where tiles land on the
+// four-column grid, and let such a lone button run the full width at one row tall instead.
+export function widenLoneButtons(items) {
+  const used = new Set();
+  const free = (r, c, w, h) => { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (c + x > 3 || used.has(`${r + y}:${c + x}`)) return false; return true; };
+  const placed = items.map((w) => {
+    const sz = SIZES[w.size] || SIZES.F;
+    const h = sz.h || 1;
+    for (let r = 0; ; r++) for (let c = 0; c + sz.w <= 4; c++) {
+      if (!free(r, c, sz.w, h)) continue;
+      for (let y = 0; y < h; y++) for (let x = 0; x < sz.w; x++) used.add(`${r + y}:${c + x}`);
+      return { w, r, c, sw: sz.w, h };
+    }
+  });
+  return placed.map(({ w, r, c, sw, h }) => {
+    if (w.type !== 'button' || sw !== 2 || h > 2) return w;
+    const oc = c === 0 ? 2 : 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < 2; x++) if (used.has(`${r + y}:${oc + x}`)) return w;
+    return { ...w, size: 'W' };
+  });
+}
+
 export function homeGrid(home, ctx) {
-  return html`<div class="w-wrap"><div class="w-grid ${ctx.edit ? 'editing' : ''}" data-grid>${home.map((w) => widget(w, ctx)).filter(Boolean)}</div></div>`;
+  let shown = home.filter((w) => widget(w, ctx));
+  if (!ctx.edit) shown = widenLoneButtons(shown);
+  return html`<div class="w-wrap"><div class="w-grid ${ctx.edit ? 'editing' : ''}" data-grid>${shown.map((w) => widget(w, ctx)).filter(Boolean)}</div></div>`;
 }

@@ -334,6 +334,12 @@ table.list tr.click:hover td { background: var(--hover); }
   table.stack-sm td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 0.8125rem; }
   table.stack-sm tr.click:hover td { background: none; }
 }
+/* Connect > App sign-ups on a phone: name and status on top, date, then the action on its own row. */
+@media (max-width: 640px) {
+  .card:has(table.signups) { overflow-x: visible; }
+  table.signups td.su-act { flex: 1 1 100%; text-align: left !important; }
+  table.signups td.su-act .btn { min-height: 44px; }
+}
 /* Repeating services on a phone: each row becomes a card. Title, then rhythm (inside the title cell),
    then campus · positions · next date. The edit/delete buttons sit top right, 44px tall. */
 @media (max-width: 640px) {
