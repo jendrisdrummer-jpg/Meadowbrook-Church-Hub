@@ -179,4 +179,6 @@ Migrations 53 (`users.deletion_requested_at`), 54 (`users.app_layout`, and leade
 
 Migration 56 (a one-time layout update, no schema change). The owner merged it after a fresh backup; Render showed Live and Settings → Checks was good. Rollback: none so far.
 
+**Deployed 2 December 2026, 4:33 PM CT:** PR #250 (`release/2026-12-02d`, `main` at `26759e4`). It held #249: Hub pages opened from the member app show "Back to the app", and the Hub's Home returns to the app (beta tester feedback); and docs only #248 (merge log). No migrations. The owner merged it; Render showed Live and Settings → Checks was good. Rollback: none so far.
+
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
