@@ -170,9 +170,9 @@ test('/app/config gives a signed-in person their own campus only, and guests non
   assert.equal((await api('lost', 'GET', '/app/config')).data.user.campus_id, null);
 });
 
-test('the default Home screen starts with This week, and a saved layout is left alone', async () => {
+test('the default Home screen has Your week (after the leaders’ cards), and a saved layout is left alone', async () => {
   const fresh = await api(null, 'GET', '/app/config');
-  assert.equal(fresh.data.config.home[0].type, 'thisweek');
+  assert.deepEqual(fresh.data.config.home.map((w) => w.type).slice(0, 4), ['attention', 'quickactions', 'welcome', 'thisweek']);
   const saved = { tabs: fresh.data.config.tabs, home: [{ id: 'w', type: 'welcome', size: 'F', style: 'accent', title: 'Hi', text: '' }] };
   assert.equal((await write('admin', 'PUT', '/app/config', saved)).status, 200);
   const after = await api(null, 'GET', '/app/config');
@@ -181,7 +181,7 @@ test('the default Home screen starts with This week, and a saved layout is left 
   assert.equal((await write('admin', 'PUT', '/app/config', { ...saved, home: [{ id: 't', type: 'thisweek', size: 'F', style: 'card', title: '' }, ...saved.home] })).status, 200);
 });
 
-test('This week lists only non-declined serving in the next seven days, requests waiting first', () => {
+test('Your week lists only accepted serving in the next seven days (requests waiting are on the Please reply card)', () => {
   const now = new Date(2026, 5, 10, 12, 0); // a fixed local time
   const a = (id, starts_at, status) => ({ id, starts_at, status });
   const list = servingThisWeek([
@@ -192,7 +192,7 @@ test('This week lists only non-declined serving in the next seven days, requests
     a(5, '2026-06-17T09:00', 'accepted'), // day 7: out
     a(6, '2026-06-16T18:00', 'accepted'), // last day: in
   ], now);
-  assert.deepEqual(list.map((x) => x.id), [3, 1, 2, 6]);
+  assert.deepEqual(list.map((x) => x.id), [1, 2, 6]);
 });
 
 test('a teen linked to a child record can change their phone but not their birthday (age decides check-in)', async () => {

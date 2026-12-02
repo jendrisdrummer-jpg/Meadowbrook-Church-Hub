@@ -1355,12 +1355,25 @@ const MIGRATIONS = [
   `
   ALTER TABLE users ADD COLUMN deletion_requested_at TEXT;
   `,
-  // 54: reserved for the member-app Home redesign (claude/app-redesign-a, phase 1: users.app_layout and the new Home cards). It is
-  // deliberately empty here so this release doesn't change anyone's Home layout early. When that branch merges, take its block for
-  // number 54 in place of this one (it is the only change needed; the calendar migration stays 55).
+  // 54: the member app's redesigned Home (phase 1). users.app_layout is one account's choice of which member-app Home cards to
+  // show and in what order, as JSON {order:[cardId], hidden:[cardId]}; NULL follows the church's layout. A church that already
+  // saved its Home layout gets the new cards once, if it has none of that kind and none already using the same id: the leaders' cards (Needs your attention, Quick
+  // actions, This week's services; nobody else can see them) and Quick links, so Events is one tap from Home.
   `
-  SELECT 1;
-  `,
+  ALTER TABLE users ADD COLUMN app_layout TEXT;
+  UPDATE settings SET value = json_set(value, '$.home', json((
+      SELECT json_group_array(json(v) ORDER BY k) FROM (
+        SELECT '{"id":"attention","type":"attention","size":"F","style":"card"}' v, -3.0 k
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'attention' OR json_extract(value, '$.id') = 'attention')
+        UNION ALL SELECT '{"id":"quickactions","type":"quickactions","size":"F","style":"card"}', -2.0
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quickactions' OR json_extract(value, '$.id') = 'quickactions')
+        UNION ALL SELECT '{"id":"weekservices","type":"weekservices","size":"F","style":"card"}', 0.2
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'weekservices' OR json_extract(value, '$.id') = 'weekservices')
+        UNION ALL SELECT '{"id":"quicklinks","type":"quicklinks","size":"F","style":"card"}', 0.3
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quicklinks' OR json_extract(value, '$.id') = 'quicklinks')
+        UNION ALL SELECT value, key FROM json_each(settings.value, '$.home')
+      ))))
+    WHERE key = 'app_config' AND CASE WHEN json_valid(value) THEN json_type(value, '$.home') = 'array' ELSE 0 END;
   // 55: the read-only copy of the church's Google calendar (calendar plan, Phase 0). calendar_sources holds ONE row (id 1) of
   // plain facts: its shown name, who sees it (admins, staff or leaders; staff by default), when it was last fetched and last fetched
   // well, a short error code (http_404, timeout, too_big, parse_failed ...), how many events the copy holds, the calendar's own time

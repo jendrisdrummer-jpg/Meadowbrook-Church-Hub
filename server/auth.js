@@ -99,6 +99,7 @@ export function toUser(row) {
     // Admins who cover every campus always can; a campus-limited admin needs the switch like anyone else (owner decision, 29 Nov 2026).
     siteEditor: Boolean(row.site_editor) || (row.role === 'admin' && !row.campus_ids),
     homeLayout: parseLayout(row.home_layout),
+    appLayout: parseLayout(row.app_layout), // the member app's own Home choice (a different set of cards from the hub's)
     // Waiting (audit M4, owner decision 1 Dec 2026): a plain volunteer account with no admin-given switch
     // that has no person in People, or whose person is an unconfirmed self sign-up (signed_up_at set and
     // status not regular/member; NOT IN so "inactive" doesn't open access). Until staff confirm them (set

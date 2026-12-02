@@ -176,8 +176,13 @@ test('the starting layout is a valid save', async () => {
   const cfg = await current();
   const r = await api('admin', 'PUT', '/app/config', { ...cfg, tabs: DEFAULT_APP.tabs, home: DEFAULT_APP.home });
   assert.equal(r.status, 200);
-  // "I’m new here" opens the Connect tab, which is built in and stays reachable while switched off.
-  assert.equal(r.data.home.find((w) => w.id === 'new').tab, 'connect');
+  // The Welcome card for visitors, and Service times narrowed to visitors, survive a save.
+  assert.equal(r.data.home.find((w) => w.id === 'times').audience, 'visitors');
+  assert.equal(r.data.home.length, DEFAULT_APP.home.length);
+  // A button that opens the Connect tab (built in, reachable while switched off) is kept.
+  const btn = { id: 'new', type: 'button', size: 'M', style: 'accent', label: 'I’m new here', icon: 'hand', tab: 'connect', audience: 'visitors' };
+  const r2 = await api('admin', 'PUT', '/app/config', { ...cfg, home: [btn] });
+  assert.deepEqual(r2.data.home[0], btn);
 });
 
 test('picture uploads must really be pictures, are capped per hour, and are audited', async () => {
