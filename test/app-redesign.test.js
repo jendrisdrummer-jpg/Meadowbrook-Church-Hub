@@ -268,3 +268,38 @@ test('campus times: one campus shows that campus with all its times; none, or bo
   assert.deepEqual(campusServices(app({ campus_id: 3 }), { all: true }).map((c) => c.short), ['North', 'South'], 'a campus with no services falls back to all');
   assert.equal(compactTimes([{ start_time: '09:00' }, { start_time: '17:30' }]), '9:00 AM & 5:30 PM');
 });
+
+test('migration 54 on a saved Home: no duplicate ids, existing cards untouched, a damaged setting is left alone, and the result saves', async () => {
+  const file = path.join(dir, 'm54.db');
+  const rerun54 = (value) => {
+    let d = openDb(file);
+    d.prepare('DELETE FROM settings WHERE key = ?').run('app_config');
+    d.prepare("INSERT INTO settings (key, value) VALUES ('app_config', ?)").run(value);
+    d.exec('ALTER TABLE users DROP COLUMN app_layout; PRAGMA user_version = 53');
+    d.close();
+    d = openDb(file); // runs 54
+    return d;
+  };
+  // A saved card already uses the id "quicklinks" for another kind of card.
+  const saved = { ...DEFAULT_APP, home: [{ id: 'quicklinks', type: 'linklist', size: 'F', style: 'card', title: 'Our links', links: [{ label: 'Give', tab: 'give' }] }, { id: 'times', type: 'times', size: 'F', style: 'card' }] };
+  let d = rerun54(JSON.stringify(saved));
+  const home = JSON.parse(d.prepare("SELECT value FROM settings WHERE key = 'app_config'").get().value).home;
+  assert.equal(new Set(home.map((w) => w.id)).size, home.length, 'ids stay unique');
+  assert.deepEqual(home.map((w) => `${w.id}:${w.type}`), ['attention:attention', 'quickactions:quickactions', 'quicklinks:linklist', 'weekservices:weekservices', 'times:times'], 'the other three cards are added, the existing one is kept as it was');
+  // That layout can be saved from the App Builder.
+  const s2 = createApp({ db: d, uploadDir: dir }).listen(0);
+  await new Promise((r) => s2.once('listening', r));
+  const id = Number(d.prepare("INSERT INTO users (email, role) VALUES ('m54@mb.org', 'admin')").run().lastInsertRowid);
+  let cookie;
+  startSession(d, { secure: false }, { setHeader: (_k, v) => { cookie = v.split(';')[0]; } }, id);
+  const call = (method, body) => fetch(`http://127.0.0.1:${s2.address().port}/api/app/config`, { method, headers: { 'content-type': 'application/json', 'x-mb': '1', cookie }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, data: await r.json() }));
+  const cfg = (await call('GET')).data.config;
+  assert.equal((await call('PUT', cfg)).status, 200);
+  s2.close();
+  d.close();
+  // A setting that isn't valid JSON is skipped rather than failing the whole migration.
+  d = rerun54('not json {');
+  assert.equal(d.prepare("SELECT value FROM settings WHERE key = 'app_config'").get().value, 'not json {');
+  assert.equal(d.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
+  d.close();
+});

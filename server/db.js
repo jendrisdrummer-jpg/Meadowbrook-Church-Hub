@@ -1357,23 +1357,23 @@ const MIGRATIONS = [
   `,
   // 54: the member app's redesigned Home (phase 1). users.app_layout is one account's choice of which member-app Home cards to
   // show and in what order, as JSON {order:[cardId], hidden:[cardId]}; NULL follows the church's layout. A church that already
-  // saved its Home layout gets the new cards once, if it has none of that kind: the leaders' cards (Needs your attention, Quick
+  // saved its Home layout gets the new cards once, if it has none of that kind and none already using the same id: the leaders' cards (Needs your attention, Quick
   // actions, This week's services; nobody else can see them) and Quick links, so Events is one tap from Home.
   `
   ALTER TABLE users ADD COLUMN app_layout TEXT;
   UPDATE settings SET value = json_set(value, '$.home', json((
       SELECT json_group_array(json(v) ORDER BY k) FROM (
         SELECT '{"id":"attention","type":"attention","size":"F","style":"card"}' v, -3.0 k
-          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'attention')
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'attention' OR json_extract(value, '$.id') = 'attention')
         UNION ALL SELECT '{"id":"quickactions","type":"quickactions","size":"F","style":"card"}', -2.0
-          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quickactions')
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quickactions' OR json_extract(value, '$.id') = 'quickactions')
         UNION ALL SELECT '{"id":"weekservices","type":"weekservices","size":"F","style":"card"}', 0.2
-          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'weekservices')
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'weekservices' OR json_extract(value, '$.id') = 'weekservices')
         UNION ALL SELECT '{"id":"quicklinks","type":"quicklinks","size":"F","style":"card"}', 0.3
-          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quicklinks')
+          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value, '$.home') WHERE json_extract(value, '$.type') = 'quicklinks' OR json_extract(value, '$.id') = 'quicklinks')
         UNION ALL SELECT value, key FROM json_each(settings.value, '$.home')
       ))))
-    WHERE key = 'app_config' AND json_type(value, '$.home') = 'array';
+    WHERE key = 'app_config' AND CASE WHEN json_valid(value) THEN json_type(value, '$.home') = 'array' ELSE 0 END;
   `,
 ];
 
