@@ -410,3 +410,4 @@ fieldset.q legend { padding: 0; margin-bottom: 6px; }
 .cust-lock { display: grid; place-items: center; width: 40px; flex: none; color: var(--muted); }
 .cust-on { padding: 0 8px; white-space: nowrap; }
 .cust-row .cust-main .switch { flex: none; }
+.w-svc .row .grow { flex: 1; min-width: 0; }
