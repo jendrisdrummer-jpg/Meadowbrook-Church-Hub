@@ -1801,6 +1801,10 @@ async function main() {
         await page.click('#dev button');
         await page.waitForURL(`${base}/**`);
         await page.goto(`${base}/app/#/more`);
+        // Signing in can still be landing on the app's Home; make sure More is what shows.
+        await page.waitForLoadState('load');
+        await page.waitForTimeout(600);
+        await page.evaluate(() => { if (location.hash !== '#/more') location.hash = '#/more'; });
         await page.waitForSelector('[data-delete-account]', { timeout: 6000 }).catch(() => problems.push('More has no “Delete my account” link under Account'));
         const accountCard = await page.locator('[data-account-card]').textContent().catch(() => '');
         if (!/Account/.test(accountCard)) problems.push('the Account heading is missing on More');
