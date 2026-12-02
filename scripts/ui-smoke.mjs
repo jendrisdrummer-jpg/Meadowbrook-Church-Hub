@@ -17,6 +17,7 @@ import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seedLongContent } from './ui-smoke-seed.mjs';
@@ -44,7 +45,7 @@ const freePort = () => new Promise((resolve) => {
 });
 
 const HUB = ['/', '/my', '/chat', '/tasks', '/help', '/people', '/teams', '/groups', '/groups/1', '/studies', '/attendance', '/services', '/schedule', '/songs',
-  '/events', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/connect?tab=signups', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
+  '/events', '/calendar', '/templates', '/giving', '/media', '/media/stats', '/media/setup', '/connect', '/connect?tab=signups', '/forms', '/forms/new', '/forms/1', '/forms/1/responses', '/announcements', '/app-builder', '/website', '/website/pages', '/website/theme', '/website/images', '/website/settings/general', '/website/settings/seo', '/stations', '/settings', '/settings/accounts', '/settings/checks',
   '/classes', '/classes/1', '/classes/1/steps', '/classes/1/people', '/classes/1/managers', '/classes/1/details', '/classes/1/attendance/1', '/classes/2', '/classes/2/people'];
 const APP = ['/', '/serve', '/events', '/watch', '/give', '/more', '/delete-account', '/help', '/tasks', '/chat', '/form/volunteer-interest', '/classes', '/classes/1', '/classes/1/1', '/classes/1/5', '/classes/1/6'];
 // leader and finance are added to the throwaway database below; the others come from the demo seed.
@@ -60,7 +61,7 @@ const AREAS = [
   ['people', 'People', ['People', 'Teams', GROUPS, 'Connect cards']],
   ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids check-in', 'Check-in iPads']],
   ['grow', 'Grow', ['Courses', 'Bible studies']],
-  ['outreach', 'Outreach', ['Events', 'Announcements', 'Forms']],
+  ['outreach', 'Outreach', ['Calendar', 'Events', 'Announcements', 'Forms']],
   ['online', 'Online', ['Media', 'App', 'Website']],
   ['giving', 'Giving', ['Giving']],
 ];
@@ -76,8 +77,8 @@ const NAV_PAGES = {
   // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
   siteeditor: [GROUPS, 'Services', 'Website'],
   leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards'], // no Kids check-in: a leader needs an admin's tick for it
-  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids check-in', 'Check-in iPads'],
-  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids check-in', 'Check-in iPads'],
+  staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Calendar', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids check-in', 'Check-in iPads'],
+  admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Calendar', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids check-in', 'Check-in iPads'],
 };
 // What the top level should list for a role, and what each area with two or more pages should open to.
 function navWant(who) {
@@ -96,6 +97,43 @@ let smokeLongService = 0; // a service whose roll includes long unbroken names
 let smokeStudyPerson = 0; // a teacher with studies, to open their page
 const SIZES = [['desktop', { width: 1360, height: 900 }], ['phone', { width: 390, height: 844, isMobile: true, hasTouch: true }]];
 
+// A stand-in for Google's secret iCal address (nothing leaves this machine). It builds a calendar around the real clock's
+// month so the Calendar page has something to show: a repeating second-Tuesday meeting, a three-day all-day event, a busy
+// day, a private event, markup in a title, long words, a cancelled event. It records every request so the run can check
+// the Hub only ever sends GET.
+const SMOKE_SECRET = 'smokesecret-7731';
+function smokeCalendar() {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth() + 1;
+  const pad = (n) => String(n).padStart(2, '0');
+  const ym = `${y}${pad(m)}`;
+  const firstTue = 1 + ((2 - new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 7) % 7);
+  const tz = 'TZID=America/Chicago';
+  const ev = (uid, lines) => ['BEGIN:VEVENT', `UID:${uid}@smoke`, 'DTSTAMP:20260101T000000Z', ...lines, 'END:VEVENT'];
+  const busyDay = [1, 2, 3, 4, 5].flatMap((n) => ev(`busy${n}`, [`DTSTART;${tz}:${ym}12T${pad(7 + n)}0000`, `DTEND;${tz}:${ym}12T${pad(8 + n)}0000`, `SUMMARY:Busy day thing ${n}`]));
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Smoke//EN', 'X-WR-CALNAME:Smoke', 'X-WR-TIMEZONE:America/Chicago',
+    ...ev('team', [`DTSTART;${tz}:${ym}${pad(firstTue + 7)}T190000`, `DTEND;${tz}:${ym}${pad(firstTue + 7)}T203000`, 'RRULE:FREQ=MONTHLY;BYDAY=2TU', 'SUMMARY:Team meeting', 'LOCATION:Fellowship hall\\, room 2',
+      'DESCRIPTION:Monthly team meeting.\\nBring your notes.', 'ATTENDEE;CN=Pat:mailto:pat@example.org']),
+    ...ev('retreat', [`DTSTART;VALUE=DATE:${ym}07`, `DTEND;VALUE=DATE:${ym}10`, 'SUMMARY:Men’s retreat']),
+    ...ev('worship', [`DTSTART;${tz}:${ym}01T090000`, `DTEND;${tz}:${ym}01T103000`, 'RRULE:FREQ=WEEKLY;BYDAY=SU', 'SUMMARY:Sunday worship']),
+    ...ev('counsel', [`DTSTART;${tz}:${ym}15T100000`, `DTEND;${tz}:${ym}15T110000`, 'CLASS:PRIVATE', 'SUMMARY:Counseling: A. Person', 'LOCATION:Study', 'DESCRIPTION:Never shown']),
+    ...ev('markup', [`DTSTART;${tz}:${ym}20T180000`, `DTEND;${tz}:${ym}20T200000`, 'SUMMARY:<img src=x onerror=alert(1)> Youth & friends "night"', 'DESCRIPTION:<script>alert(2)</script> Supercalifragilisticexpialidocious' + 'x'.repeat(80)]),
+    ...ev('long', [`DTSTART;${tz}:${ym}22T120000`, `DTEND;${tz}:${ym}22T130000`, 'SUMMARY:An exceptionally long event title that goes on and on to see how it wraps on a small phone screen without pushing the page sideways']),
+    ...ev('gone', [`DTSTART;${tz}:${ym}25T120000`, 'STATUS:CANCELLED', 'SUMMARY:Cancelled thing']),
+    ...busyDay,
+    'END:VCALENDAR',
+  ];
+  return lines.join('\r\n') + '\r\n';
+}
+async function startFakeCalendar() {
+  const seen = [];
+  const srv = http.createServer((req, res) => { seen.push({ method: req.method, url: req.url }); res.writeHead(200, { 'content-type': 'text/calendar' }).end(smokeCalendar()); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  return { seen, base: `http://127.0.0.1:${srv.address().port}`, close: () => srv.close() };
+}
+
 async function main() {
   const { chromium } = loadPlaywright();
   // Inside data/ (git-ignored): the demo seed refuses to write anywhere else.
@@ -103,7 +141,7 @@ async function main() {
   const tmp = fs.mkdtempSync(path.join(root, 'data', 'ui-smoke-work', 'run-'));
   const env = { ...process.env, MB_DB: path.join(tmp, 'demo.db'), MB_UPLOADS: path.join(tmp, 'uploads'), MB_DEV_LOGIN: '1' };
   // Never reach real outside services from a test run.
-  for (const k of ['STRIPE_SECRET_KEY', 'MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'MB_DAILY_API_KEY', 'YOUTUBE_API_KEY', 'MB_SMTP_HOST', 'GOOGLE_CLIENT_ID']) delete env[k];
+  for (const k of ['RENDER', 'MB_CALENDAR_SOURCE_URL', 'MB_CALENDAR_TEST_BASE', 'STRIPE_SECRET_KEY', 'MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'MB_DAILY_API_KEY', 'YOUTUBE_API_KEY', 'MB_SMTP_HOST', 'GOOGLE_CLIENT_ID']) delete env[k];
   execSync('node --disable-warning=ExperimentalWarning scripts/seed-demo.js', { cwd: root, env, stdio: 'ignore' });
   {
     const { DatabaseSync } = await import('node:sqlite');
@@ -160,6 +198,10 @@ async function main() {
     db.close();
   }
   const port = await freePort();
+  // The Calendar page reads a stand-in iCal server; the saved address is a made-up Google one, swapped for the stand-in in tests only.
+  const fakeCal = await startFakeCalendar();
+  env.MB_CALENDAR_SOURCE_URL = `https://calendar.google.com/calendar/ical/smoke%40example.org/private-${SMOKE_SECRET}/basic.ics`;
+  env.MB_CALENDAR_TEST_BASE = fakeCal.base;
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: root, env: { ...env, PORT: String(port) }, stdio: 'ignore' });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 50; i++) {
@@ -411,6 +453,87 @@ async function main() {
           await page.waitForFunction(() => document.querySelectorAll('.ms-col').length === 30);
           await page.screenshot({ path: path.join(out, `hub-admin-${size}-media-stats.png`), fullPage: true });
           results.push({ area: 'hub', page: '/media/stats (Online card and stats page)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-media-stats.png` });
+        }
+        // Calendar (Phase 0): the read-only Google copy. Admins load it (Refresh now) and open Settings; staff only read it;
+        // leaders and volunteers are refused; the secret address never reaches a page; private events are just "Busy".
+        if (['admin', 'staff', 'leader', 'volunteer'].includes(who) && only !== 'app') {
+          problems = [];
+          const secret = SMOKE_SECRET;
+          await page.goto(`${base}/#/calendar`);
+          await page.waitForTimeout(700);
+          if (['leader', 'volunteer'].includes(who)) {
+            if (!(await page.locator('.no-access').count())) problems.push('a leader or volunteer should see the kind "no access" screen on Calendar');
+            const code = await page.evaluate(() => fetch('/api/calendar/google').then((r) => r.status));
+            if (code !== 403) problems.push(`the calendar route answered ${code} to a ${'leader/volunteer'} (want 403)`);
+          } else {
+            if (who === 'admin') {
+              await page.waitForSelector('[data-refresh]');
+              await page.click('[data-refresh]');
+            }
+            await page.waitForSelector('.cal-day.pick', { timeout: 8000 }).catch(() => problems.push('the Calendar month did not draw'));
+            await page.waitForFunction(() => document.querySelectorAll('.cal-ev, .cal-dots').length > 0, null, { timeout: 8000 }).catch(() => problems.push('no events showed in the month'));
+            const view = await page.evaluate((sec) => ({
+              html: document.documentElement.innerHTML.includes(sec), body: document.body.innerText,
+              imgs: document.querySelectorAll('[data-content] img').length, scripts: document.querySelectorAll('[data-content] script').length,
+              refresh: document.querySelectorAll('[data-refresh]').length, settings: document.querySelectorAll('[data-settings]').length,
+              overflow: document.documentElement.scrollWidth - innerWidth, cells: document.querySelectorAll('.cal-day.pick').length,
+            }), secret);
+            if (view.html) problems.push('the secret address appears in the page');
+            if (view.imgs || view.scripts) problems.push('markup in an event title became a real element (it must be shown as text)');
+            if (!/Google is still the place to add or change events/.test(view.body)) problems.push('the page doesn’t say Google is still the place to edit');
+            if (!/don’t belong to a campus/.test(view.body)) problems.push('the page doesn’t say campus limits can’t apply');
+            if (/Counseling|Never shown/.test(view.body)) problems.push('a private event’s details reached the page');
+            if (who === 'admin' ? !(view.refresh && view.settings) : (view.refresh || view.settings)) problems.push(`Refresh now / Settings buttons: refresh ${view.refresh}, settings ${view.settings} (admins only)`);
+            if (size === 'phone' && view.overflow > 2) problems.push(`Calendar scrolls sideways by ${view.overflow}px on a phone`);
+            if (view.cells < 28) problems.push(`the month grid has ${view.cells} day cells`);
+            // Pick a busy day: the list under the grid shows its events as text, and "Busy" stands in for the private one.
+            await page.click(`.cal-day.pick[data-day$="-12"]:not(.out)`);
+            const dayText = await page.locator('[data-content] .card >> nth=2').innerText();
+            if (!/Busy day thing 1/.test(dayText) || !/Busy day thing 5/.test(dayText)) problems.push('picking a day did not list its events');
+            await page.click(`.cal-day.pick[data-day$="-15"]:not(.out)`);
+            if (!/\bBusy\b/.test(await page.locator('[data-content] .card >> nth=2').innerText())) problems.push('the private event isn’t shown as "Busy"');
+            await page.click(`.cal-day.pick[data-day$="-20"]:not(.out)`);
+            const markup = await page.locator('[data-content] .card >> nth=2').innerText();
+            if (!markup.includes('<img src=x onerror=alert(1)>')) problems.push('the markup title is not shown as plain text');
+            await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-month.png`), fullPage: true });
+            // List view, with a details row opened.
+            await page.click('[data-view="list"]');
+            await page.waitForSelector('.gday', { timeout: 5000 }).catch(() => problems.push('the list view did not draw'));
+            await page.locator('details.gev > summary').first().click().catch(() => {});
+            const listOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            if (size === 'phone' && listOverflow > 2) problems.push(`Calendar list scrolls sideways by ${listOverflow}px on a phone`);
+            await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-list.png`), fullPage: true });
+            // Dark: the same two views.
+            if (who === 'admin') {
+              await page.emulateMedia({ colorScheme: 'dark' });
+              await page.waitForTimeout(250);
+              await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-list-dark.png`), fullPage: true });
+              await page.click('[data-view="month"]');
+              await page.waitForSelector('.cal-day.pick');
+              await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-month-dark.png`), fullPage: true });
+              await page.emulateMedia({ colorScheme: 'light' });
+              // Settings: who can see it. Narrow to admins and back; the saved value is what the dialog shows next time.
+              await page.click('[data-settings]');
+              await page.waitForSelector('dialog[open] select[name=visible_to]');
+              if ((await page.inputValue('dialog select[name=visible_to]')) !== 'staff') problems.push('Settings should start on staff and admins');
+              await page.selectOption('dialog select[name=visible_to]', 'admins');
+              await page.click('dialog button[type=submit]');
+              await page.waitForTimeout(600);
+              await page.click('[data-settings]');
+              await page.waitForSelector('dialog[open] select[name=visible_to]');
+              if ((await page.inputValue('dialog select[name=visible_to]')) !== 'admins') problems.push('the saved "admins only" choice did not stick');
+              await page.selectOption('dialog select[name=visible_to]', 'staff');
+              await page.click('dialog button[type=submit]');
+              await page.waitForTimeout(600);
+              // Settings → Checks shows a Google calendar row, and no address anywhere in it.
+              const checks = await page.evaluate(() => fetch('/api/admin/production-checks').then((r) => r.text()));
+              if (checks.includes(secret) || checks.includes('smoke%40example.org')) problems.push('the Checks response holds the secret address');
+              if (!/"id":"calendar_source"/.test(checks) || !/Last good fetch/.test(checks)) problems.push('Settings → Checks has no Google calendar row with a last good fetch');
+              const me = await page.evaluate(() => fetch('/api/settings').then((r) => r.text()));
+              if (me.includes(secret)) problems.push('the settings response holds the secret address');
+            }
+          }
+          results.push({ area: 'hub', page: '/calendar (Google copy: month, list, settings, access)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-calendar-month.png` });
         }
         if (who === 'admin' && only !== 'app') {
           problems = [];
@@ -2224,8 +2347,15 @@ async function main() {
     }
   } finally {
     await browser.close();
+    fakeCal.close();
     server.kill();
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  if (!only || only === 'hub') {
+    // The Hub only ever read from the stand-in: GET requests, for the saved address's own path, and at least one of them.
+    const bad = fakeCal.seen.filter((r) => r.method !== 'GET' || !r.url.includes(SMOKE_SECRET));
+    results.push({ area: 'hub', page: '(Google calendar stand-in saw only GET requests)', who: 'server', size: 'desktop', ok: fakeCal.seen.length > 0 && !bad.length,
+      problems: fakeCal.seen.length ? bad.map((r) => `${r.method} ${r.url.slice(0, 30)}`) : ['the Hub never fetched the calendar'], screenshot: '' });
   }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(results, null, 2));
   const failed = results.filter((r) => !r.ok);

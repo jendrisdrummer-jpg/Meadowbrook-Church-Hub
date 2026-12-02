@@ -1,7 +1,7 @@
 # Database
 
 SQLite through `node:sqlite`, one file per church (`MB_DB`). The schema is defined only by the
-`MIGRATIONS` array in `server/db.js` (53 migrations). This page is a map; when it and
+`MIGRATIONS` array in `server/db.js` (55 migrations). This page is a map; when it and
 `db.js` disagree, `db.js` is right, and this page should be fixed in the same pull request.
 
 ## Rules for changing the schema
@@ -132,6 +132,14 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 | `recurring_gifts`, `giving_customers` | Stripe subscriptions and customers. |
 | `gift_batches` | Offering counts. |
 | `statement_sends` | Year-end statements sent. |
+
+### Calendar (migration 55)
+| Table | Purpose |
+|---|---|
+| `calendar_sources` | One row (id 1): the read-only Google copy's shown `name` ("From Google"), `visible_to` (`admins`, `staff` default, `leaders`), `last_fetch_at`, `last_ok_at` (ISO UTC), `error_code` (a short code, `''` when fine), `event_count`, `tz` (the calendar's own zone name), `held_at` (an empty answer held for an admin to confirm) and `row_errors` (JSON counts of events the last good copy couldn't read). **The secret iCal address is not here or anywhere in the database**: it is only the `MB_CALENDAR_SOURCE_URL` environment variable. The settings table is not used (it holds non-secret state only). |
+| `calendar_source_events` → calendar_sources | The copy, replaced whole in one transaction on each good fetch (and kept as it was on a failed or held one). One row per event; a repeating event is one row with its `rrule` and `exdates`, expanded when read. `starts_at`/`ends_at` are `YYYY-MM-DD` (all day, the end is the day after) or the wall-clock `YYYY-MM-DDTHH:MM:SS` in `tzid`; `recurrence_id` marks a changed copy of one date of a series (with the same `uid`); `private` events are stored as "Busy" with no place or description. Kept whole so the later "Bring these into the Hub" import can read it. |
+
+Numbering note: 53 (account deletion) and 54 (member-app Home redesign) were already taken when this was built, so the calendar tables are number 55.
 
 ### Events
 | Table | Purpose |

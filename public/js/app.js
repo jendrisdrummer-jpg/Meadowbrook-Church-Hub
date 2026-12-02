@@ -44,6 +44,8 @@ const NAV = [
     { path: '/studies', label: 'Bible studies', icon: 'book', min: 'volunteer', studies: true },
   ] },
   { group: 'Outreach', key: 'outreach', icon: 'megaphone', items: [
+    // The read-only Google calendar copy. Shown to whoever the server says may see it (staff and up unless an admin changed it); /me carries canCalendar.
+    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'leader', calendar: true },
     { path: '/events', label: 'Events', icon: 'event', min: 'staff' },
     { path: '/announcements', label: 'Announcements', icon: 'bell', min: 'volunteer', announce: true },
     { path: '/forms', label: 'Forms', icon: 'file', min: 'staff', badge: 'forms' },
@@ -98,6 +100,7 @@ const ROUTES = [
   [/^\/schedule$/, 'schedule'],
   [/^\/away$/, 'away'],
   [/^\/songs$/, 'songs'],
+  [/^\/calendar$/, 'calendar'],
   [/^\/events$/, 'events'],
   [/^\/events\/(new|\d+)(?:\/(signups))?$/, 'event'],
   [/^\/templates$/, 'templates'],
@@ -284,7 +287,7 @@ document.addEventListener('click', (e) => {
 // whatever their role; Announcements and Edit the app (App Builder) likewise.
 const searchPages = () => [...visibleNav().flatMap((g) => g.items), ...(state.me.siteEditor ? siteSearchItems() : []), ...HELP_LINKS.filter((n) => can(n.min))];
 const courseNav = (n) => (n.classes ? { ...n, label: courses() } : n);
-const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.checkin || state.me.canCheckin) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff') || state.teachesStudies) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n.path === '/studies' && !state.me.studies && !can('staff') ? { ...n, label: 'My Bible studies' } : n)) })).filter((g) => g.items.length);
+const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.map(courseNav).filter((n) => can(n.min) && (!n.finance || state.me.finance) && (!n.announce || state.me.announce) && (!n.appEditor || state.me.appEditor) && (!n.siteEditor || state.me.siteEditor) && (!n.calendar || state.me.canCalendar) && (!n.checkin || state.me.canCheckin) && (!n.attendanceOnly || (state.me.attendance && !can('leader'))) && (!n.studies || state.me.studies || can('staff') || state.teachesStudies) && (!n.classes || can('staff') || state.me.courses || state.managesClasses)).map((n) => (n.path === '/groups' ? { ...n, label: groupWords().many } : n.path === '/studies' && !state.me.studies && !can('staff') ? { ...n, label: 'My Bible studies' } : n)) })).filter((g) => g.items.length);
 
 // ---------------------------------------------------------------- sidebar: top level and area sub-menus
 const navLink = (n, label = n.label) => html`<a href="${n.external ? n.path : '#' + n.path}" data-path="${n.path}">${icon(n.icon)}<span>${label}</span>${n.badge ? html`<span class="nav-badge hidden" data-badge="${n.badge}"></span>` : ''}</a>`;
@@ -527,7 +530,7 @@ const PAGE_RULES = {
   // The same minimums the server's guards use for each page's own data (the server still decides; this just shows the kind refusal first).
   people: () => can('leader'), person: () => can('leader'), team: () => can('leader'), connect: () => can('leader'), schedule: () => can('leader'), attendance: () => can('leader'),
   templates: () => can('leader'), template: () => can('leader'), events: () => can('staff'), event: () => can('staff'), forms: () => can('staff'), stations: () => can('staff'),
-  away: () => can('leader'), studies: (me) => me.studies || can('staff') || state.teachesStudies, 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, website: (me) => me.siteEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
+  calendar: (me) => me.canCalendar, away: () => can('leader'), studies: (me) => me.studies || can('staff') || state.teachesStudies, 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, website: (me) => me.siteEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
 
 // The one "No access" screen, used for every page someone may not open (a typed address, an old link, or the server saying no).
 export function noAccessScreen(message = 'If you think you should, ask an admin.') {

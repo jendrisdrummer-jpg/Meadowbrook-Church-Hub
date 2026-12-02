@@ -186,6 +186,23 @@ The church's word for a class is settings `course_label` / `course_label_plural`
 `createApp({ db, uploadDir, now })`: `now` is the clock (default `() => new Date()`); classes work out the church's "today" with
 `localNow` from it (the class's campus time zone, or the first campus's). Tests pass a fixed clock.
 
+### Google calendar copy (`routes/calendar.js`, Phase 0 of the calendar plan)
+
+Read-only. The Hub only ever sends `GET` to Google; nothing here writes to it. No route returns, stores or logs the calendar's secret
+address (it lives only in the `MB_CALENDAR_SOURCE_URL` environment variable).
+
+| Route | Guard | Does |
+|---|---|---|
+| `GET /calendar/google?from=YYYY-MM-DD&to=YYYY-MM-DD` | staff and up by default; an admin can set admins only or leaders and up (`calendar_sources.visible_to`); volunteers, waiting accounts and guests get 403 or 401. No campus filtering (Google events have no campus) | The copy for that window (default: today and the next 60 days; at most 400 days), repeats expanded, times in the calendar's own zone (else the first campus's, else UTC). Returns `source` (configured, name, last fetch / last good fetch, `error_code` and its plain words, `held`, `event_count`, `skipped`; admins also get `visible_to`), `can` (`refresh`, `configure`), `zone`, `today`, `events`. Private events are `{title: "Busy"}` with no place or description |
+| `POST /calendar/google/refresh` | admin | "Refresh now": one fetch, audited `calendar.google.refresh` (`ok` or the error code). Pressing it again within 15 seconds answers from the first (`recent: true`) |
+| `POST /calendar/google/confirm-empty` | admin covering every campus | Accepts an empty answer that was held (audited `calendar.google.confirm_empty`); 400 when nothing is held |
+| `PATCH /calendar/google/settings` `{visible_to?, name?}` | admin covering every campus | Who sees the copy (`admins`, `staff`, `leaders`) and its shown name; audited `calendar.google.settings` (the name itself is not logged) |
+
+`GET /me` gains `canCalendar` (true when this account may open the Calendar page); the menu and the page rule follow it, the server decides.
+Background job: every 15 minutes (first run 45 seconds after start), `refreshSource(db)`, never throws; not started in offline mode.
+Failure codes (all that is ever stored, logged or shown): `not_configured`, `bad_address` (not an `https://calendar.google.com` address), `http_NNN`, `network`, `timeout` (30 s), `too_big` (5 MB), `redirect_refused` (any redirect off the host), `parse_failed`, `too_many_events` (5,000), `held_empty`, `offline`.
+Reader limits (`server/ics.js`): 6 MB of text, 5,000 events, 200 properties per event, 8 KB per unfolded line, 75 folded lines per property, title 200 / place 300 / notes 2,000 characters; one unreadable event (unknown time zone, impossible date, over a limit) is skipped and counted, the rest load. Repeat rules (`server/recur.js`): INTERVAL 1 to 366, COUNT up to 3,660, UNTIL clamped to 2100, a loop ceiling per series; anything outside the supported subset shows its first date and "Repeats: see Google".
+
 ### Delete my account (`routes/setup.js`)
 
 | Route | Guard | What it does |
@@ -215,6 +232,7 @@ without the owner's approval.**
 | Daily | Video calls in chats | `daily.js`, `routes/calls.js` | `MB_DAILY_API_KEY` | `MB_DAILY_API_URL` |
 | YouTube | Channel or messages-playlist sync (Data API `playlistItems`, or the public channel/playlist feed), live detection (Data API key optional) | `media.js` | channel and playlist in Media → Setup; `YOUTUBE_API_KEY` | `MB_YOUTUBE_SITE`, `MB_YOUTUBE_API` |
 | Mux (dormant: not used by the church, no staff screen) | Live stream key, recordings, uploads, trims, podcast audio (polled every minute, no webhook) | `mux.js`, `podcast.js` | `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET` | `MB_MUX_API` |
+| Google Calendar (read-only copy) | The "From Google" calendar on the Calendar page: GET of the calendar's secret iCal address, every 15 minutes; never writes | `calendar-source.js`, `ics.js`, `recur.js`, `routes/calendar.js` | `MB_CALENDAR_SOURCE_URL` (the secret address, `https://calendar.google.com/...`; Render only) | `MB_CALENDAR_TEST_BASE` (swaps the address's origin for a stand-in server; **ignored when `RENDER` or `NODE_ENV=production` is set**) |
 | Render | Hosting, disk, env vars | `Dockerfile` | `MB_TRUST_PROXY=2`, `PUBLIC_URL`, `MB_APP_URL` | |
 
 Public demo only (`MB_PUBLIC_DEMO=1`, see [public-demo.md](public-demo.md)): `POST /auth/demo` `{ who: pastor|staff|leader|volunteer }` signs into a fixed made-up account (404 when the flag is off); `/auth/options` gains `demo`; `/me` gains `demo: true`; upload and integration routes answer 403 "Not available in the demo." `MB_DEMO_DIR` moves the throwaway database folder.
