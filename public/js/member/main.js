@@ -8,7 +8,7 @@ import { isIOS, isMobile, isInstalled, inShell, canPromptInstall, promptInstall,
 import { openChat } from '../chat.js';
 import { taskList, taskPage } from '../tasks.js';
 import { giveForm, giveThanks, myGiving } from '../give.js';
-import { homeGrid, tickCountdowns } from './widgets.js';
+import { homeGrid, tickCountdowns, hubHref } from './widgets.js';
 import { editHome } from './home-edit.js';
 import { eventsPage, eventPage } from './events.js';
 import { fileChips, songTitle, wireSongSheets } from '../songfiles.js';
@@ -606,7 +606,7 @@ async function more(el, tab, q) {
       ${app.user ? html`<button data-theme-cycle>${icon('settings')}<span class="grow">Appearance<span class="muted small" style="display:block">On this device</span></span><span class="muted small">${{ light: 'Light', dark: 'Dark', device: 'Match my device' }[window.mbTheme?.get()] || 'Match my device'}</span></button>` : ''}
       ${app.user ? html`<a href="#/help">${icon('info')}<span class="grow">Help</span></a>` : ''}
       ${app.user ? html`<button data-feedback>${icon('chat')}<span class="grow">Send feedback</span></button>` : ''}
-      ${atLeast('leader') ? html`<a href="${app.hub_url ? `${app.hub_url}/` : '/'}">${icon('external')}<span class="grow">Staff dashboard</span></a>` : ''}
+      ${atLeast('leader') ? html`<a href="${hubHref(app, '')}">${icon('external')}<span class="grow">Staff dashboard</span></a>` : ''}
     </div>
     ${showInstall ? html`<div class="card"><h2>Get the app</h2>${isIOS
       ? html`<ol class="steps-inline small"><li>Open this page in <b>Safari</b>.</li><li>Tap the Share button ${share}.</li><li>Choose <b>Add to Home Screen</b>.</li></ol>`

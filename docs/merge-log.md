@@ -171,4 +171,12 @@ No migrations (schema stays at 52). The owner merged it after a fresh backup; Re
 
 Migrations 53 (`users.deletion_requested_at`), 54 (`users.app_layout`, and leader cards and Quick links added once to a saved Home layout) and 55 (`calendar_sources`, `calendar_source_events`), all additive. The owner merged it after a fresh backup; Render showed Live and Settings → Checks reported everything good. Rollback: none so far.
 
+**Deployed 2 December 2026, 4:01 PM CT:** PR #247 (`release/2026-12-02c`, `main` at `ca738da`). It held:
+- #246: the member app fits small phones and larger text (date, greeting, quick tiles, service rows, visitor Welcome card, Quick links grid), after beta tester and owner feedback.
+- #243: Media reads the whole messages playlist on each check (with the API key), so new videos at the end of a long playlist are found.
+- #245: migration 56, the staff cards added once to the church's saved member-app Home.
+- Docs only: #244 (merge log).
+
+Migration 56 (a one-time layout update, no schema change). The owner merged it after a fresh backup; Render showed Live and Settings → Checks was good. Rollback: none so far.
+
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).

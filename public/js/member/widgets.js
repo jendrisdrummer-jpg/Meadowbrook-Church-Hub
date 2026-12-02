@@ -1,6 +1,7 @@
 // Draws the home screen: widgets on a grid four columns wide, each at its own size and style.
 // ctx: { app, mine (my schedule), tasks (my open tasks), edit (App Builder preview), signInHref, videoEmbed }
 import { html, raw, icon, fmtDate, fmtTime, DAYS } from '../lib.js';
+import { withAppMarker } from '../from-app.js';
 import { taskRow } from '../tasks.js';
 import { WIDGETS, SIZES, isHex, linkableTab, announcementLive, QUICK_DESTS, quickTilesOf } from '../app-widgets.js';
 import { whenText, badge } from './events.js';
@@ -35,7 +36,8 @@ function box(w, inner, { link = href(w), cls = '' } = {}) {
 }
 
 // A link into the hub (the same page a leader would open there; the hub checks their access). Same address the More tab's Staff dashboard uses.
-const hubHref = (app, hash) => `${app.hub_url ? `${app.hub_url}/` : '/'}${hash}`;
+// The marker tells the Hub to offer a way back to the app (see from-app.js).
+export const hubHref = (app, hash) => `${app.hub_url ? `${app.hub_url}/` : '/'}${withAppMarker(hash)}`;
 const atLeastLeader = (u) => Boolean(u) && ['leader', 'staff', 'admin'].includes(u.role);
 // "today", "tomorrow" or "in 4 days" for the next service.
 function relativeDay(start, now = new Date()) {
