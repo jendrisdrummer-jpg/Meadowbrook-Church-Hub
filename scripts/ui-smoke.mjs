@@ -1506,10 +1506,9 @@ async function main() {
             await page.click('[data-rail=theme-colours]');
             await page.waitForSelector('[data-thd="theme-colours"] [data-th-hex=brand]');
             await page.waitForTimeout(800); // the drawer is drawn again once the undo is saved; type after that
-            await page.fill('[data-th-hex=brand]', '#f2c230');
+            await page.fill('[data-th-hex=brand]', '#0a3d91');
             await page.press('[data-th-hex=brand]', 'Tab');
-            await page.waitForSelector('[data-thd="theme-colours"] .th-note', { timeout: 5000 });
-            if (!/shade of your colour/.test(await page.locator('.th-note').textContent())) problems.push('a hard-to-read colour was changed without saying so');
+            await page.waitForFunction(() => document.querySelector('[data-thd="theme-colours"] .th-note')?.textContent.includes('#3d81f2'), null, { timeout: 8000 }).catch(() => problems.push('a colour that is too dark for links on this theme was changed without the drawer saying so'));
             await page.waitForTimeout(600);
             await page.screenshot({ path: path.join(out, 'r8-editor-theme-colours-note-desktop-light.png') });
             await page.click('[data-rail=theme-fonts]');
