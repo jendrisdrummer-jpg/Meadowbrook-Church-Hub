@@ -2185,6 +2185,48 @@ async function main() {
           }
           await ctx.close();
         }
+        // App to Hub and back (390px): a leader taps Take attendance on app Home, the Hub shows "Back to the app", its Home goes
+        // back to /app/; a Hub opened directly (a fresh page) keeps its own Home and shows no bar.
+        {
+          const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const page = await ctx.newPage();
+          const problems = [];
+          page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+          await login(page, 'leader@meadowbrook.church');
+          await page.goto(`${base}/app/#/`);
+          await page.waitForSelector('.w-quickactions .w-quick a', { timeout: 6000 }).catch(() => problems.push('no Quick actions on app Home'));
+          await page.click('.w-quickactions a:has-text("Take attendance")').catch(() => problems.push('Take attendance link missing'));
+          await page.waitForURL(/\/#\/take-attendance/, { timeout: 6000 }).catch(() => problems.push(`did not reach the Hub (${page.url()})`));
+          await page.waitForSelector('[data-appback]', { timeout: 6000 }).catch(() => problems.push('no Back to the app bar'));
+          const bar = await page.evaluate(() => { const b = document.querySelector('[data-appback]'); const r = b?.getBoundingClientRect(); return { h: r ? Math.round(r.height) : 0, text: b?.textContent.trim(), hash: location.hash, top: r ? Math.round(r.top) : -1 }; });
+          if (bar.h < 44) problems.push(`the back bar is ${bar.h}px tall`);
+          if (bar.text !== 'Back to the app') problems.push(`the back bar says “${bar.text}”`);
+          if (/from=app/.test(bar.hash)) problems.push('the marker stayed in the address');
+          await page.screenshot({ path: path.join(out, `app-hub-backbar-${scheme}.png`) });
+          await page.click('[data-bottomnav] a[data-path="/"]');
+          await page.waitForURL(`${base}/app/`, { timeout: 6000 }).catch(() => problems.push(`Hub Home did not return to the app (${page.url()})`));
+          // Back in the app: the flag is gone, so the same tab's Hub is normal again.
+          await page.goto(`${base}/#/`);
+          await page.waitForSelector('[data-bottomnav] a[data-path="/"]', { timeout: 6000 });
+          if (await page.locator('[data-appback]').count()) problems.push('the back bar stayed after returning to the app');
+          // The back bar itself also returns.
+          await page.goto(`${base}/app/#/`);
+          await page.click('.w-quickactions a:has-text("People")');
+          await page.waitForSelector('[data-appback]', { timeout: 6000 }).catch(() => problems.push('no back bar from People'));
+          await page.click('[data-appback]');
+          await page.waitForURL(`${base}/app/`, { timeout: 6000 }).catch(() => problems.push('the back bar did not return to the app'));
+          // A fresh page (a bookmark): the Hub's Home stays the dashboard, no bar.
+          const fresh = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme, storageState: await ctx.storageState() })).newPage();
+          await fresh.goto(`${base}/`);
+          await fresh.waitForSelector('[data-bottomnav] a[data-path="/"]', { timeout: 6000 });
+          if (await fresh.locator('[data-appback]').count()) problems.push('a Hub opened directly shows the back bar');
+          await fresh.click('[data-bottomnav] a[data-path="/"]');
+          await fresh.waitForTimeout(500);
+          if (new URL(fresh.url()).pathname !== '/') problems.push(`a directly opened Hub Home left the Hub (${fresh.url()})`);
+          results.push({ area: 'app', page: `/ (app to Hub and back, ${scheme})`, who: 'leader', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-hub-backbar-${scheme}.png` });
+          await fresh.context().close();
+          await ctx.close();
+        }
         // The App Builder as an admin, on a phone: Add a card, the count of changes, Publish, and swapping a tab onto the bar.
         {
           const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });

@@ -258,6 +258,8 @@ hidden) is drawn Wide instead (`widenLoneButtons` in `member/widgets.js`), so it
   `route()` in `member/main.js` sets `backTo`, `setTitle` draws it. Don't add a Back button of your own to a
   member page. Back uses `history.back()` when the app has history, else goes to the parent tab. In the chat
   thread (which hides the title bar) the chat header's own Back does the same.
+- Hub opened from the member app: a sticky **Back to the app** bar (`.app-back`, 44px, plain words) sits at the top of `.main`
+  and the Hub's Home leads to `/app/` (`js/from-app.js`). It never shows on a Hub opened directly.
 - Member app theme: no saved choice (guests, new visitors) means follow the device (`data-theme="device"`).
 
 ## Help guides
