@@ -6,6 +6,7 @@ import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed
 import { initSearch, searchButton, openSearch } from './search.js';
 import { setCourseLabels, courses } from './labels.js';
 import { openDeleteAccountDialog } from './delete-account.js';
+import { takeAppMarker, forgetApp } from './from-app.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
@@ -167,6 +168,29 @@ export function drawCampusTag() {
   tag.classList.toggle('hidden', !on);
 }
 
+// Opened from the member app (a leader's Quick action): a sticky "Back to the app" bar, and Home means the app.
+// Same web view, so it works inside the iPhone shell too. Cleared as soon as the person goes back.
+function drawAppBack() {
+  document.querySelector('[data-appback]')?.remove();
+  document.body.classList.remove('from-app');
+  if (!takeAppMarker()) return;
+  document.body.classList.add('from-app');
+  const bar = document.createElement('a');
+  bar.className = 'app-back';
+  bar.href = '/app/';
+  bar.dataset.appback = '';
+  mount(bar, html`${icon('back')}<span>Back to the app</span>`);
+  $('.main').prepend(bar);
+}
+// Home (sidebar, phone bar, area menu) and the bar all lead to /app/ while the Hub was opened from there.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[data-appback], a[data-path="/"]');
+  if (!a || !document.body.classList.contains('from-app') || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey) return;
+  e.preventDefault();
+  forgetApp();
+  location.assign('/app/');
+}, true);
+
 async function boot() {
   try {
     state.me = await get('/me');
@@ -188,6 +212,7 @@ async function boot() {
   drawBrandMark();
   applyTheme(state.settings.brand_color);
   drawChrome();
+  drawAppBack();
   watchPressed();
   // The skip link must not touch the address (pages are routed by it), so it moves focus by hand.
   document.querySelector('[data-skip]')?.addEventListener('click', (e) => { e.preventDefault(); const m = $('#main'); m.focus(); m.scrollIntoView({ block: 'start' }); });
