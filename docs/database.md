@@ -122,6 +122,8 @@ The feature was built as Classes and shown as **Courses**; tables and routes kee
 
 **Website settings (R7)** are not a table: they are one JSON document in `settings` under the key `site_settings` (`{ v: 1, rev, general, seo }`, see `public/js/site/site-settings.js` for the fields and limits). They are not in `SETTINGS`, so `GET/PATCH /settings` never touch them; `GET/PUT /site/settings` do. No migration.
 
+**Website theme (R8)** is also one JSON document in `settings`, under `site_theme` (`{ v: 1, rev, active, mine_id, mine: [{ id, name, look }] }`, see `public/js/site/theme.js` for the look’s fields; `server/site/theme.js` reads it back through `tidyLook`). `GET/PUT /site/theme` and the routes beside them change it; `GET/PATCH /settings` never touch it. The church’s own colour is read from `settings.brand_color`. No migration (the next free number is still 53).
+
 ### Giving (Finance permission only)
 | Table | Purpose |
 |---|---|

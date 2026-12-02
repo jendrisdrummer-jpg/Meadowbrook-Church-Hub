@@ -7,7 +7,7 @@ import { html, icon, mount } from '../lib.js';
 export const SITE_MENU = [
   { path: '/website', label: 'Overview', icon: 'home' },
   { path: '/website/pages', label: 'Pages', icon: 'file' },
-  { path: '/website/theme', label: 'Theme', icon: 'wand', soon: 'The themes arrive in a later step. Then you can change the colours, fonts and look of the whole site here.' },
+  { path: '/website/theme', label: 'Theme', icon: 'wand', note: 'The look of the whole site.' },
   { path: '/website/images', label: 'Images', icon: 'image', note: 'Photos for your site.' },
   { path: '/website/settings/general', label: 'Settings', icon: 'settings', group: '/website/settings', children: [
     { path: '/website/settings/general', label: 'General' },

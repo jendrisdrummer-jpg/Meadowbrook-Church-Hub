@@ -18,7 +18,8 @@ import { dropTarget, autoScroll, plusPoints, nearestPlus, movedWords, placeWords
 import { openGallery } from './gallery.js';
 import { openSettings } from './settings.js';
 import { rendererAssets } from './photos.js';
-import { SCREENS, layoutFor, closeTarget, forgetOrigin, barHtml, railHtml, screenPop, pagesDrawer, themeDrawer, blocksDrawer, blockTiles, sectionBar, blockBar, gutterBar, formatBar, linkBar, widthPop, pageRows, pageOutline, shortcutsBody, placePop } from './shell.js';
+import { createThemeTab, THEME_DRAWERS } from './theme-tab.js';
+import { SCREENS, layoutFor, closeTarget, forgetOrigin, barHtml, railHtml, screenPop, pagesDrawer, blocksDrawer, blockTiles, sectionBar, blockBar, gutterBar, formatBar, linkBar, widthPop, pageRows, pageOutline, shortcutsBody, placePop } from './shell.js';
 
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 const session = (() => { try { return window.sessionStorage; } catch { return null; } })();
@@ -58,7 +59,7 @@ export default async function editor(el, pageId) {
     panel: false, screenOpen: false, pop: null,
     photos: [], // the photo library as the server describes it (for the page's pictures and the panel); loaded after the page opens
     rect: null, view: null, barKind: null, // where the selected item is on the canvas (reported by the frame), and which toolbars are drawn
-    items: [], ptr: null, plus: null, plusHold: false, insertAt: null, // every item's place (for "+" and drop lines), the pointer, the "+" shown, where the Blocks drawer adds
+    top0: null, fresh: false, keepScroll: 0, steps: 0, items: [], ptr: null, plus: null, plusHold: false, insertAt: null, // every item's place (for "+" and drop lines), the pointer, the "+" shown, where the Blocks drawer adds
     plusTimer: 0, expectFmt: false, editing: null, typingIn: null, drag: null, // typing in place: { id, field, rich, fmt, mode, href }; the field the frame said it is typing in ({ id, field }, kept until it says it has stopped, so the last words after Done still count); a drag in progress
   };
   const hist = createHistory();
@@ -160,7 +161,18 @@ export default async function editor(el, pageId) {
   // A one-use token rides in the frame's address (never sent to the server); the canvas script reads it once, clears it
   // and puts it on every message, so only the frame this editor opened is listened to.
   const token = crypto.randomUUID();
-  frame.src = `${previewPath(page)}?edit=1#t=${token}`;
+  let loads = 0;
+  // `r` makes each address new, so setting it always loads the page again (a changed fragment alone would not).
+  function reloadFrame() {
+    const again = loads++ ? `&r=${loads}` : '';
+    // Where the page was scrolled to (from where its top item sits now) is put back once the new page reports itself, using the
+    // frame's existing "scroll" message, so a theme choice doesn't throw the reader back to the top.
+    S.keepScroll = S.top0 != null && S.items.length ? Math.max(0, S.top0 - Math.min(...S.items.map((i) => i.y))) : 0;
+    S.top0 = null; S.fresh = false; S.items = []; S.steps = 0;
+    S.frameReady = false;
+    frame.src = `${previewPath(page)}?edit=1${again}#t=${token}`;
+  }
+  reloadFrame();
 
   // The page is drawn at real size: as wide as the area beside the rail on Desktop, 820 px on Tablet, 390 px on Phone.
   // Drawers and panels float over it and never change its width, so the layout being judged doesn't move.
@@ -168,7 +180,11 @@ export default async function editor(el, pageId) {
     if (!alive()) return;
     const stage = $b('[data-stage]');
     const wrap = $b('[data-wrap]');
-    const L = layoutFor(S.want, { w: stage.clientWidth, h: stage.clientHeight });
+    // While a Theme drawer is open the page sits beside it instead of under it, so the whole page can be seen as it changes
+    // (a page edit's drawers still float over it, so the layout being judged never moves while editing).
+    const inset = S.drawer?.startsWith('theme-') && window.matchMedia('(min-width: 1100px)').matches ? $b('[data-drawer]').offsetWidth : 0;
+    const L = layoutFor(S.want, { w: stage.clientWidth - inset, h: stage.clientHeight });
+    wrap.style.marginLeft = inset ? `${inset + (L.framed ? Math.max(0, (stage.clientWidth - inset - L.width) / 2) : 0)}px` : '';
     const changed = L.device !== S.device || L.canDesktop !== S.canDesktop;
     S.device = L.device;
     S.canDesktop = L.canDesktop;
@@ -189,6 +205,9 @@ export default async function editor(el, pageId) {
     live.textContent = '';
     requestAnimationFrame(() => { live.textContent = msg; });
   };
+  // The Theme tab (R8): it changes the stylesheet the canvas page links to, so after each saved change the canvas page is
+  // loaded again (the frame protocol is unchanged; the page's words are drawn into it again when it says it is ready).
+  const themeTab = createThemeTab({ root: el, announce, onApplied: (t) => { S.themeCss = t.css; reloadFrame(); } });
   function drawRail() {
     const had = document.activeElement?.closest?.('[data-rail]')?.dataset.rail;
     mount($b('[data-rail-host]'), railHtml(S.tab, S));
@@ -203,30 +222,36 @@ export default async function editor(el, pageId) {
     S.tab = tab;
     $$('[data-tab]', $b('.se-tabs')).forEach((b) => { const on = b.dataset.tab === tab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     closePop();
-    if (tab === 'theme') setDrawer('theme', { focus: false });
-    else if (S.drawer === 'theme') setDrawer(null);
+    if (S.selected) select(null, { say: false }); // nothing is selected while the whole site is being styled
+    if (tab === 'theme') {
+      setDrawer('theme-colours', { focus: false });
+      themeTab.load().then(() => { if (alive() && S.tab === 'theme' && S.drawer === 'theme-colours') setDrawer('theme-colours', { focus: false, again: true }); drawUndo(); }).catch((e) => { toast(e.message || 'Your theme couldn’t be loaded.', 'bad'); });
+    } else if (S.drawer?.startsWith('theme-')) setDrawer(null);
     drawRail();
+    drawUndo();
   }
 
   // The left drawer: Pages (and, from R4, Blocks) or the Theme stub. It slides over the page; it never resizes it.
-  function setDrawer(name, { focus = true, back = false } = {}) {
+  function setDrawer(name, { focus = true, back = false, again = false } = {}) {
     const d = $b('[data-drawer]');
     const was = S.drawer;
     S.drawer = name;
     if (name !== 'blocks') S.insertAt = null;
     if (name && S.panel) { S.panel = false; drawPanel(); } // one drawer at a time
-    if (name && name !== was) {
-      mount(d, name === 'pages' ? pagesDrawer(S.pagesTab) : name === 'blocks' ? blocksDrawer() : themeDrawer());
-      d.setAttribute('aria-label', name === 'pages' ? 'Pages and what is on this one' : name === 'blocks' ? 'Blocks you can add' : 'Theme');
+    if (!name || !name.startsWith('theme-')) themeTab.close();
+    if (name && (name !== was || again)) {
+      mount(d, name === 'pages' ? pagesDrawer(S.pagesTab) : name === 'blocks' ? blocksDrawer() : themeTab.drawer(name));
+      d.setAttribute('aria-label', name === 'pages' ? 'Pages and what is on this one' : name === 'blocks' ? 'Blocks you can add' : `Theme: ${THEME_DRAWERS[name] || 'Theme'}`);
       if (name === 'pages') { drawPageList(); drawOutline(); }
       if (name === 'blocks') { const q = $b('[data-block-search]'); if (q) q.value = S.blockQuery; drawBlocks(); }
     }
     d.classList.toggle('open', !!name);
     if (name) d.removeAttribute('inert'); else d.setAttribute('inert', '');
     drawRail();
+    layoutStage();
     placeBars();
     if (name && focus) $b('[data-drawer] [data-heading]')?.focus();
-    else if (!name && back && was) (railBtn(was === 'pages' ? 'pages' : was === 'blocks' ? 'blocks' : 'sections') || $b('.se-pagebtn'))?.focus();
+    else if (!name && back && was) (railBtn(was === 'pages' ? 'pages' : was === 'blocks' ? 'blocks' : was.startsWith('theme-') ? was : 'sections') || $b('.se-pagebtn'))?.focus();
   }
   function drawPageList() { const l = $b('[data-pagelist]'); if (l) mount(l, pageRows(pages, page.id, S.pageQuery)); }
   function drawOutline() {
@@ -784,8 +809,16 @@ export default async function editor(el, pageId) {
 
   // ---------------------------------------------------------------- drawing the rest
   function drawUndo() {
-    $b('[data-act="undo"]').disabled = !hist.canUndo;
-    $b('[data-act="redo"]').disabled = !hist.canRedo;
+    const theme = S.tab === 'theme'; // on the Theme tab, Undo and Redo step through the theme's changes
+    const undoB = $b('[data-act="undo"]');
+    const redoB = $b('[data-act="redo"]');
+    const offU = !(theme ? themeTab.canUndo : hist.canUndo);
+    const offR = !(theme ? themeTab.canRedo : hist.canRedo);
+    // A button that is about to switch itself off must not be holding the keyboard: focus moves to its partner, or to the heading.
+    const was = document.activeElement;
+    undoB.disabled = offU;
+    redoB.disabled = offR;
+    if ((was === undoB && offU) || (was === redoB && offR)) (was === undoB && !offR ? redoB : was === redoB && !offU ? undoB : $b('[data-drawer].open [data-heading]') || $b('.se-pagebtn'))?.focus();
   }
   const drawAll = () => { drawFrame(); drawOutline(); drawPanel(); drawUndo(); drawBars(); drawBlocks(); };
   drawRail();
@@ -827,6 +860,7 @@ export default async function editor(el, pageId) {
     return r;
   }
   function undo(redo = false) {
+    if (S.tab === 'theme') { themeTab.undo(redo); setTimeout(drawUndo, 0); return; }
     const prev = redo ? hist.redo(S.doc) : hist.undo(S.doc);
     if (!prev) return;
     S.undoToast?.remove(); // an undo has put back what the toast offered
@@ -896,6 +930,7 @@ export default async function editor(el, pageId) {
     let place = Number.isInteger(index) ? index : null;
     await openGallery({
       church: String(state.settings?.church_name || ''),
+      themeCss: S.themeCss || '',
       add: (id) => {
         const r = apply((d) => ops.addSection(d, place ?? afterSelected(), id), { then: (x) => x.id });
         place = null; // with "keep this open", the next one goes after this one
@@ -976,7 +1011,7 @@ export default async function editor(el, pageId) {
     const m = e.data;
     if (!m || typeof m !== 'object' || typeof m.type !== 'string') return;
     if (m.t !== token) return;
-    if (m.type === 'ready') { S.frameReady = true; drawFrame(); }
+    if (m.type === 'ready') { S.frameReady = true; S.fresh = true; drawFrame(); }
     else if (m.type === 'select') {
       // A click on the page puts the Pages drawer and any pop-up away; the Blocks drawer stays, so several blocks can be added.
       closePop();
@@ -986,6 +1021,14 @@ export default async function editor(el, pageId) {
     else if (m.type === 'rects') {
       // Numbers only, for ids that are on this page (rects.js); anything else is dropped.
       const r = cleanRects(m, (id) => Boolean(ops.locate(S.doc, id)), MAX_ALL);
+      if (r && r.items.length) {
+        const top = Math.min(...r.items.map((i) => i.y));
+        if (S.fresh && S.top0 == null) S.top0 = top; // a page that has just loaded is at its top
+        if (S.keepScroll > 0 && S.top0 != null && S.steps < 400) {
+          const dy = top - (S.top0 - S.keepScroll); // how far still to go (the frame moves at most 80 at a time)
+          if (Math.abs(dy) <= 1) S.keepScroll = 0; else { S.steps += 1; send({ type: 'scroll', dy: Math.max(-80, Math.min(80, dy)) }); }
+        }
+      }
       if (r) { S.view = r.view; S.items = r.items; S.rect = r.items.find((i) => i.id === S.selected && !Object.hasOwn(i, 'col')) || null; placeBars(); if (S.drag?.live) updateDrop(); }
     }
     // Typing in place (text-msg.js checks every one of these; nothing here is ever HTML).
@@ -1263,6 +1306,10 @@ export default async function editor(el, pageId) {
       actions[t.dataset.act](t);
     }
   });
+  // The Theme tab's drawers (R8): its controls are plain radios, switches, selects and colour inputs, handled in theme-tab.js.
+  el.addEventListener('change', (e) => { if (themeTab.onChange(e)) setTimeout(drawUndo, 0); });
+  el.addEventListener('click', (e) => { if (themeTab.onClick(e)) setTimeout(drawUndo, 0); });
+  el.addEventListener('input', (e) => { themeTab.onInput(e); });
   el.addEventListener('input', (e) => {
     if (e.target.matches('[data-page-search]')) { S.pageQuery = e.target.value; drawPageList(); }
     else if (e.target.matches('[data-pop-search]')) mount($b('[data-pop-list]'), pageRows(pages, page.id, e.target.value));
@@ -1294,6 +1341,9 @@ export default async function editor(el, pageId) {
     setTimeout(() => { if (alive() && S.pop && !S.pop.el.contains(document.activeElement) && document.activeElement !== S.pop.anchor && !S.pop.anchor.contains(document.activeElement) && document.activeElement !== document.body) closePop(); }, 0);
   });
   loadPhotos();
+  themeTab.load().then((t) => { S.themeCss = t.css; }).catch(() => { /* the Sections gallery just draws the default look */ });
+  // The Theme screen's "Change colours and fonts" opens the editor on the Theme tab.
+  try { if (session?.getItem('mb-site-open-tab') === 'theme') { session.removeItem('mb-site-open-tab'); setTab('theme'); } } catch { /* the Page tab is fine */ }
   drawUndo();
   drawSave('saved');
 }

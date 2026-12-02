@@ -188,7 +188,8 @@ async function boot() {
   watchPressed();
   // The skip link must not touch the address (pages are routed by it), so it moves focus by hand.
   document.querySelector('[data-skip]')?.addEventListener('click', (e) => { e.preventDefault(); const m = $('#main'); m.focus(); m.scrollIntoView({ block: 'start' }); });
-  window.addEventListener('hashchange', () => { if (bellOpen) { bellOpen = false; drawBell(); } focusTitleNext = true; route(); });
+  // An error message belongs to the screen it came from: moving to another screen takes it away.
+  window.addEventListener('hashchange', () => { document.querySelectorAll('.toast.bad').forEach((t) => t.remove()); if (bellOpen) { bellOpen = false; drawBell(); } focusTitleNext = true; route(); });
   route();
   initSearch(searchPages, go);
   drawBell();

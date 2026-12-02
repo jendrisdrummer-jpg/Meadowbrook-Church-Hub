@@ -37,6 +37,8 @@ function loadPlaywright() {
   process.exit(2);
 }
 
+const toastHas = async (page, text) => { try { await page.waitForFunction((t) => [...document.querySelectorAll('.toast')].some((x) => x.textContent.includes(t)), text, { timeout: 3000 }); return true; } catch { return false; } };
+
 const freePort = () => new Promise((resolve) => {
   const s = net.createServer().listen(0, () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
@@ -453,8 +455,8 @@ async function main() {
           } else {
             await page.click('[data-nav] a[href="#/website/theme"]');
           }
-          await page.waitForSelector('.site-soon');
-          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-soon.png`) });
+          await page.waitForSelector('.th-card');
+          await page.screenshot({ path: path.join(out, `hub-admin-${size}-website-theme-menu.png`) });
           if (size === 'desktop') {
             await page.click('[data-nav] a.nav-back');
             await page.waitForSelector('[data-nav] [data-area]');
@@ -882,7 +884,8 @@ async function main() {
               // 4. "+" between blocks opens the Blocks drawer aimed at that gap; "+" between sections opens the gallery there.
               await fr.locator('body').evaluate(() => window.scrollTo(0, 0));
               await page.waitForTimeout(300);
-              await page.mouse.click(viewport.width - 4, top + 4); // nothing selected, nothing in the way
+              const hdrH = Math.ceil((await fr.locator('.site-hd').boundingBox())?.height || 0); // the site's header is drawn inert above the page (R8)
+              await page.mouse.click(viewport.width - 4, top + hdrH + 6); // the first section's empty edge: deselects, nothing in the way
               const tx = await fr.locator('.b-text').first().boundingBox();
               const bt = await fr.locator('.b-button').first().boundingBox();
               await page.mouse.move(tx.x + 40, tx.y + 10);
@@ -894,7 +897,7 @@ async function main() {
               const where = (await page.textContent('[data-block-where]').catch(() => '')) || '';
               if (!/between Text and Button/.test(where)) problems.push(`R5: the Blocks drawer says “${where}” for a gap between a text and a button`);
               const sp = await fr.locator('.b-spacer').count();
-              await page.click('[data-act=add-block-tile][data-type=spacer]');
+              await page.click('[data-act=add-block-tile][data-type=spacer]', { timeout: 5000 }).catch(() => problems.push('R5: the Spacer tile was not there to click (the “+” did not open the drawer in time)'));
               await page.waitForTimeout(400);
               const heroKinds = await fr.locator('[data-sid]').first().locator('.b').evaluateAll((els) => els.map((e) => e.className.split(' ')[1]));
               if ((await fr.locator('.b-spacer').count()) !== sp + 1 || heroKinds[heroKinds.indexOf('b-text') + 1] !== 'b-spacer') problems.push(`R5: a block added from “+” did not land in its gap (${heroKinds.join(', ')})`);
@@ -1386,6 +1389,182 @@ async function main() {
           // Put the site back the way it was for the checks after this one.
           await page.evaluate(async () => { const s = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: s.rev, general: { announce: { on: false } }, seo: { noindex: false } }) }); });
           results.push({ area: 'hub', page: '/website/settings (General and SEO)', who, size, ok: !problems.length, problems, screenshot: `r7-general-filled-${size}-light.png` });
+        }
+        // Website → Theme (R8): the seven starter themes as cards (each a picture of the church's own Home in that theme), Try it, Use this
+        // theme, Make my own, and the editor's Theme tab (five drawers; the page on the canvas follows each choice and Undo goes back).
+        // Also each theme's real preview page at this width: no sideways scroll, the header and footer drawn, the fonts loaded.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+          const shot = async (name) => { await page.screenshot({ path: path.join(out, `${name}-light.png`), fullPage: true }); await dark(true); await page.screenshot({ path: path.join(out, `${name}-dark.png`), fullPage: true }); await dark(false); };
+          const state = () => page.evaluate(async () => (await (await fetch('/api/site/theme')).json()));
+          const call = (method, url, body) => page.evaluate(async ([m, u, b]) => (await fetch(`/api${u}`, { method: m, headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined })).status, [method, url, body]);
+          // The church needs pages to be drawn in a theme: the starter pages are made by earlier checks; make them if they are not there.
+          await call('POST', '/site/starter');
+          // The earlier checks leave test content on the Home page and in Settings (odd words, test pictures). The pictures of the themes
+          // must be judged on a Home page that reads like a church's, so it is written here and put back at the end.
+          const homeId = await page.evaluate(async () => (await (await fetch('/api/site/pages')).json()).find((p) => p.slug === '').id);
+          const origHome = await page.evaluate(async (id) => { const p = await (await fetch(`/api/site/pages/${id}`)).json(); return { doc: p.draft, rev: p.draft_rev }; }, homeId);
+          const origGeneral = await page.evaluate(async () => (await (await fetch('/api/site/settings')).json()).general);
+          const H = (id, text, size = 'l') => ({ id, type: 'heading', props: { text, eyebrow: '' }, style: { size } });
+          const T = (id, text, size) => ({ id, type: 'text', props: { body: [{ k: 'p', runs: [{ t: text }] }] }, style: size ? { size } : {} });
+          const Bt = (id, label, link, kind = 'main') => ({ id, type: 'button', props: { label, link }, style: { kind } });
+          const Sec = (id, variant, scheme, blocks) => ({ id, variant, scheme, space: 'm', width: 'normal', anchor: '', blocks });
+          const realHome = { v: 1, sections: [
+            Sec('sechero1', 'hero', 'brand', [H('bhero001', 'Welcome to Grace Fellowship', 'xl'), T('bhero002', 'Sunday gatherings, kids’ classes, and a coffee table that stays open after the service.', 'lead'), Bt('bhero003', 'Plan your visit', '/plan-your-visit'), Bt('bhero004', 'Times and places', '/times-and-locations', 'secondary')]),
+            Sec('sectime1', 'stack', 'light', [H('btime001', 'Sundays'), T('btime002', 'Sundays at 9:00 and 10:45 am at 120 Main Street. Kids’ classes run at both services, and there is parking behind the building.')]),
+            Sec('secabou1', 'stack', 'alt', [H('babou001', 'Who we are'), T('babou002', 'Grace Fellowship has met in this town for thirty years. We are a few hundred people, from toddlers to great-grandparents, who eat together, serve together and argue kindly about the sermon.')]),
+            Sec('secvisi1', 'centered', 'brand', [H('bvisi001', 'Visiting for the first time?'), T('bvisi002', 'Tell us you are coming and someone will meet you at the door, show you where to park, and help with kids.', 'lead'), Bt('bvisi003', 'Plan your visit', '/plan-your-visit')]),
+            Sec('seckids1', 'stack', 'light', [H('bkids001', 'Kids on Sunday'), T('bkids002', 'Classes for ages 0 to 12 run during both services. Check in at the hallway desk and we will text you if you are needed.'), Bt('bkids003', 'About kids', '/kids', 'secondary')]),
+            Sec('secnext1', 'centered', 'dark', [H('bnext001', 'This Sunday'), T('bnext002', 'Sunday at 10:45 am. We are reading Luke 15 together.', 'lead'), Bt('bnext003', 'Plan your visit', '/plan-your-visit')]),
+          ] };
+          await page.evaluate(async ([id, doc, rev]) => { await fetch(`/api/site/pages/${id}/draft`, { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ doc, rev }) }); }, [homeId, realHome, origHome.rev]);
+          await page.evaluate(async () => { const cur = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: cur.rev, general: { name: 'Grace Fellowship', logo: '', announce: { on: false, text: '', link: '', dismissible: true }, contact: { phone: '(555) 010-2030', email: 'office@gracefellowship.example', hours: 'Office: Tuesday to Friday, 9 to 4' }, social: { facebook: 'https://facebook.com/gracefellowship', instagram: 'https://instagram.com/gracefellowship' }, apps: { ios: '', android: '' } } }) }); });
+          await page.goto(`${base}/#/website/theme`);
+          await page.waitForSelector('.th-card');
+          const cards = await page.locator('section[aria-labelledby=th-start] .th-card').count();
+          if (cards !== 7) problems.push(`the Theme screen shows ${cards} starter themes, want 7`);
+          if (!(await page.locator('.th-card.on .pill', { hasText: 'In use' }).count())) problems.push('no theme is marked “In use”');
+          const frames = await page.evaluate(() => [...document.querySelectorAll('.th-card iframe')].map((f) => [f.getAttribute('sandbox'), f.hasAttribute('inert')]));
+          if (!frames.length || frames.some(([sb, inert]) => sb !== '' || !inert)) problems.push('the theme pictures are not inert, fully sandboxed frames');
+          // The pictures load as they scroll in: bring each card into view, one at a time, so every one is drawn before the screenshots.
+          for (let i = 0; i < await page.locator('.th-card').count(); i++) { await page.locator('.th-card').nth(i).scrollIntoViewIfNeeded(); await page.waitForTimeout(1000); }
+          await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
+          const over = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+          if (over > 1) problems.push(`the Theme screen scrolls sideways by ${over}px`);
+          await shot(`r8-theme-screen-${size}`);
+          // Try it: a bigger look, nothing changes until "Use this theme"; Back leaves it as it was.
+          const before = await state();
+          await page.click('[data-try=hearth]');
+          await page.waitForSelector('dialog[open] .site-shot.mobile .site-shot-frame');
+          if (!(await page.locator('dialog[open] button', { hasText: 'Use this theme' }).count())) problems.push('Try it has no “Use this theme” button');
+          await page.waitForTimeout(1200);
+          await page.screenshot({ path: path.join(out, `r8-theme-try-${size}.png`) });
+          await page.click('dialog[open] button[data-close]:not(.icon-btn)');
+          await page.waitForSelector('dialog[open]', { state: 'detached' });
+          if ((await state()).rev !== before.rev) problems.push('Try it changed the theme');
+          // Use a theme: the card says so, the preview page follows it, and the words are untouched.
+          await page.click('[data-use=signal]');
+          await page.waitForSelector('.th-card[data-theme=signal].on');
+          if (!(await toastHas(page, 'Now using Signal'))) problems.push('using a theme did not say so');
+          const signalPage = await page.request.get(`${base}/site-preview/`);
+          const signalHtml = await signalPage.text();
+          if (!/hd-classic/.test(signalHtml) || !/ft-minimal/.test(signalHtml)) problems.push('the preview did not follow the theme in use');
+          if (/&lt;b&gt;|Hello from my phone|\[One or two/.test(signalHtml)) problems.push('the preview still shows test words or bracketed placeholders');
+          // Every starter theme, drawn as a real page at this width.
+          for (const id of ['daybreak', 'hearth', 'chapel', 'signal', 'meadow', 'studio', 'signature']) {
+            const pv = await ctx.newPage();
+            await pv.goto(`${base}/site-preview/?theme=${id}`);
+            await pv.waitForSelector('.site-hd');
+            await pv.evaluate(() => document.fonts.ready);
+            await pv.waitForTimeout(250);
+            const m = await pv.evaluate(() => ({
+              over: document.documentElement.scrollWidth - innerWidth, hd: Boolean(document.querySelector('.site-hd .hd-brand')), ft: Boolean(document.querySelector('.site-ft')),
+              head: getComputedStyle(document.querySelector('h1')).fontFamily, bg: getComputedStyle(document.body).backgroundColor,
+              loaded: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')),
+            }));
+            if (m.over > 1) problems.push(`${id}: the page scrolls sideways by ${m.over}px at ${size}`);
+            if (!m.hd || !m.ft) problems.push(`${id}: no header or footer`);
+            if (!m.loaded.length) problems.push(`${id}: no font loaded (${m.head})`);
+            await pv.screenshot({ path: path.join(out, `r8-site-${id}-${size}.png`), fullPage: true });
+            await pv.close();
+          }
+          if (size === 'desktop') {
+            // Make my own, then the Theme tab in the editor.
+            await page.click('[data-make]');
+            await page.waitForSelector('dialog[open] [name=name]');
+            await page.fill('dialog[open] [name=name]', 'Smoke look');
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForFunction(() => location.hash.startsWith('#/website/edit/'), null, { timeout: 5000 });
+            await page.waitForSelector('.se-tabs [data-tab=theme][aria-pressed=true]', { timeout: 5000 });
+            await page.waitForSelector('[data-thd="theme-colours"] [data-th-hex=brand]', { timeout: 5000 });
+            const fr = page.frameLocator('[data-frame]');
+            await fr.locator('[data-sid]').first().waitFor();
+            const rail = await page.locator('.se-rail .se-rb span').allTextContents();
+            for (const w of ['Colours', 'Fonts', 'Shape and buttons', 'Header and footer', 'Motion', 'Screen']) if (!rail.includes(w)) problems.push(`the Theme tab’s rail has no “${w}”`);
+            if ((await page.getAttribute('[data-frame]', 'sandbox')) !== 'allow-scripts') problems.push('the canvas frame lost its sandbox on the Theme tab');
+            const radius = () => fr.locator('body').evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--radius').trim());
+            const fontOk = await fr.locator('body').evaluate(async () => { await document.fonts.ready; return [...document.fonts].some((f) => f.status === 'loaded'); });
+            if (!fontOk) problems.push('the canvas (a page with no origin) did not load the theme’s font');
+            if (!(await fr.locator('.site-hd[inert]').count())) problems.push('the canvas header is not inert');
+            await page.waitForTimeout(500);
+            await shot('r8-editor-theme-colours');
+            // A shape choice (Signal starts Square, so Round is a real change): the canvas is drawn again with it; Undo puts it back.
+            const was = await radius();
+            await page.click('[data-rail=theme-shape]');
+            await page.waitForSelector('[data-thd="theme-shape"] [data-th=shape]');
+            await page.locator('[data-thd="theme-shape"] input[name=th-shape][value=round]').check();
+            await page.waitForFunction(async () => (await (await fetch('/api/site/theme')).json()).active.shape === 'round', null, { timeout: 5000 });
+            await fr.locator('[data-sid]').first().waitFor();
+            await page.waitForFunction(() => document.querySelector('[data-frame]').contentWindow !== null);
+            await page.waitForTimeout(700);
+            await page.waitForTimeout(500);
+            if (!(await page.evaluate(() => document.activeElement?.matches('input[name="th-shape"][value="round"]')))) problems.push(`focus was lost after a Theme choice (it is on ${await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 80))})`);
+            if (!(await page.locator('[data-live]').textContent()).includes('Corners: Round. Saved.')) problems.push(`the saved choice was not said aloud (“${await page.locator('[data-live]').textContent()}”)`);
+            const now = await radius();
+            if (now !== '28px') problems.push(`Round corners did not reach the canvas (radius ${now}, was ${was})`);
+            if ((await state()).mine.find((m) => m.name === 'Smoke look')?.look.shape !== 'round') problems.push('a change did not reach the saved theme being edited');
+            await page.screenshot({ path: path.join(out, 'r8-editor-theme-shape-desktop-light.png') });
+            if (await page.locator('[data-act=undo]').isDisabled()) problems.push('Undo is off after a theme change');
+            await page.click('[data-act=undo]');
+            await page.waitForFunction(async (w) => (await (await fetch('/api/site/theme')).json()).active.shape !== 'round', was, { timeout: 5000 });
+            // A colour that is too light for buttons and links is moved, and the drawer says so in plain words.
+            await page.click('[data-rail=theme-colours]');
+            await page.waitForSelector('[data-thd="theme-colours"] [data-th-hex=brand]');
+            await page.waitForTimeout(800); // the drawer is drawn again once the undo is saved; type after that
+            await page.fill('[data-th-hex=brand]', '#0a3d91');
+            await page.press('[data-th-hex=brand]', 'Tab');
+            await page.waitForFunction(() => document.querySelector('[data-thd="theme-colours"] .th-note')?.textContent.includes('#3d81f2'), null, { timeout: 8000 }).catch(() => problems.push('a colour that is too dark for links on this theme was changed without the drawer saying so'));
+            await page.waitForTimeout(600);
+            await page.screenshot({ path: path.join(out, 'r8-editor-theme-colours-note-desktop-light.png') });
+            await page.click('[data-rail=theme-fonts]');
+            await page.waitForSelector('[data-thd="theme-fonts"] [data-th-pair]');
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: path.join(out, 'r8-editor-theme-fonts-desktop-light.png') });
+            await page.click('[data-rail=theme-chrome]');
+            await page.waitForSelector('[data-thd="theme-chrome"] [data-th=header]');
+            await page.click('[data-rail=theme-motion]');
+            await page.waitForSelector('[data-thd="theme-motion"] [data-th=motion]');
+            await page.screenshot({ path: path.join(out, 'r8-editor-theme-motion-desktop-light.png') });
+            // The Page tab again, then close back to the Theme screen.
+            await page.click('.se-tabs [data-tab=page]');
+            await page.waitForSelector('[data-rail=blocks]');
+            await page.click('[data-act=close]');
+            await page.waitForFunction(() => location.hash === '#/website/theme', null, { timeout: 5000 }).catch(() => problems.push(`Close went to ${page.url()}`));
+            await page.waitForSelector('.th-card');
+          }
+          // Tabbing backwards on a page at 195 px wide (a phone zoomed to 200%): focus stays on screen, nothing covers it, no sideways scroll.
+          {
+            const zc = await browser.newContext({ viewport: { width: 195, height: 700 }, extraHTTPHeaders: { cookie: (await ctx.cookies()).map((c) => `${c.name}=${c.value}`).join('; ') } });
+            const zp = await zc.newPage();
+            await zp.goto(`${base}/site-preview/?theme=daybreak`);
+            await zp.waitForSelector('.site-ft');
+            const sideways = await zp.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            if (sideways > 1) problems.push(`at 195 px wide the page scrolls sideways by ${sideways}px`);
+            await zp.evaluate(() => { const l = [...document.querySelectorAll('.site-ft a')].pop(); l.focus(); });
+            for (let i = 0; i < 8; i++) {
+              await zp.keyboard.press('Shift+Tab');
+              const seen = await zp.evaluate(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.x + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.y + r.height / 2))); return { on: r.bottom > 0 && r.top < innerHeight, covered: !(hit === e || e.contains(hit) || hit?.contains(e)), tag: e.tagName + ':' + (e.textContent || '').trim().slice(0, 20) }; });
+              if (!seen.on || seen.covered) problems.push(`tabbing backwards at 195 px: ${seen.tag} is ${seen.on ? 'covered' : 'off screen'}`);
+            }
+            // The Menu button opens its panel in the page and the same button closes it again.
+            await zp.evaluate(() => window.scrollTo(0, 0));
+            await zp.click('.hd-more > summary');
+            if (!(await zp.locator('.hd-more[open] .hd-nav').isVisible())) problems.push('the Menu button did not open the menu on a narrow screen');
+            await zp.screenshot({ path: path.join(out, `r8-site-menu-open-195.png`) });
+            await zp.click('.hd-more > summary');
+            if (await zp.locator('.hd-more[open]').count()) problems.push('the Menu button did not close the menu again');
+            await zc.close();
+          }
+          // Put the site back the way it was for the checks after this one.
+          await page.evaluate(async ([id, doc]) => { const cur = await (await fetch(`/api/site/pages/${id}`)).json(); await fetch(`/api/site/pages/${id}/draft`, { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ doc, rev: cur.draft_rev }) }); }, [homeId, origHome.doc]);
+          await page.evaluate(async (g) => { const cur = await (await fetch('/api/site/settings')).json(); await fetch('/api/site/settings', { method: 'PUT', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ rev: cur.rev, general: g }) }); }, origGeneral);
+          const st = await state();
+          await call('POST', '/site/theme/use', { rev: st.rev, preset: 'daybreak' });
+          const st2 = await state();
+          for (const m of st2.mine) await call('DELETE', `/site/theme/mine/${m.id}`, { rev: (await state()).rev });
+          await call('PUT', '/site/theme', { rev: (await state()).rev, look: { brand: '' } });
+          results.push({ area: 'hub', page: '/website/theme (screen, editor tab, every theme)', who, size, ok: !problems.length, problems, screenshot: `r8-theme-screen-${size}-light.png` });
         }
         // The small groups team: the page offers New group and a roster with phone and email, in the church's own word.
         if (who === 'groupsteam' && only !== 'app') {
