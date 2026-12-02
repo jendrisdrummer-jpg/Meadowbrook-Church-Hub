@@ -878,7 +878,8 @@ async function main() {
               // 4. "+" between blocks opens the Blocks drawer aimed at that gap; "+" between sections opens the gallery there.
               await fr.locator('body').evaluate(() => window.scrollTo(0, 0));
               await page.waitForTimeout(300);
-              await page.mouse.click(viewport.width - 4, top + 4); // nothing selected, nothing in the way
+              const hdrH = Math.ceil((await fr.locator('.site-hd').boundingBox())?.height || 0); // the site's header is drawn inert above the page (R8)
+              await page.mouse.click(viewport.width - 4, top + hdrH + 6); // the first section's empty edge: deselects, nothing in the way
               const tx = await fr.locator('.b-text').first().boundingBox();
               const bt = await fr.locator('.b-button').first().boundingBox();
               await page.mouse.move(tx.x + 40, tx.y + 10);
