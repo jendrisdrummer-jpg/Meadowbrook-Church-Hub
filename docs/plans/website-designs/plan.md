@@ -482,6 +482,23 @@ Total roughly 150-200 hours, against about 16-22 for the R9 it replaces plus 24-
 | WD12 | qa-engineer (regression and test:ui), accessibility-specialist, training-writer (guide), senior-developer (fixes) | mixed | WD5–WD11 |
 | Final review per PR | chief-architect | yes | each PR |
 
+## 13a. Owner answers (2 Dec, night)
+
+1. Approach: **yes**.
+2. Palette in Settings → Church: **yes, with a change**. A site may also use **custom colours**: the editor offers
+   "theme colours", "my church colours" or "custom", where each palette role can be picked for the website alone
+   (contrast-checked like the rest). Custom lands with the Theme tab v2 (WD4); WD1 stores the church palette only.
+3. Fold R8's seven into **Classic**: **yes**. So the gallery has **nine designs**: Classic (with seven styles) plus
+   Harbor, Paper, Marquee, Mosaic, Quiet, Split, Cinema and Atlas.
+4. One layout per section kind per theme plus "plain layout": explained to the owner (a layout is how one kind of
+   section is arranged, for example service times as a card over a photo in Harbor or a table in Atlas); recommended
+   yes, treated as yes unless the owner says otherwise.
+5. `site.js` and order: **yes**. Work may continue overnight.
+6. Hub and app use primary only: **yes**, and Settings must say plainly that **the primary colour also changes how
+   the Hub and the member app look**.
+7. R8 deploy: **hide the Theme screen** until WD4.
+8. Fonts for Cinema and Atlas: not asked separately; follow the recommendation (OFL, self-hosted, one family per theme).
+
 ## 13. Owner decisions needed
 
 1. **Approve the approach**: themes are render-time layouts per section kind with one header and footer each; pages are
