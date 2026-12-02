@@ -47,6 +47,7 @@ import studyRoutes from './routes/studies.js';
 import websiteRoutes from './routes/website.js';
 import siteImageRoutes, { siteFileRoutes } from './routes/site-images.js';
 import siteSettingsRoutes from './routes/site-settings.js';
+import siteThemeRoutes from './routes/site-theme.js';
 import { settingsPhotoUse } from './site/settings.js';
 import previewRoutes from './site/preview.js';
 import classRoutes from './routes/classes.js';
@@ -149,6 +150,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(websiteRoutes(db));
   api.use(siteImageRoutes(db, { uploadDir, settingsUse: () => settingsPhotoUse(db) }));
   api.use(siteSettingsRoutes(db));
+  api.use(siteThemeRoutes(db));
   api.use(classRoutes(db, { now }));
   api.use(calendarRoutes(db, { now, fetching: calendar }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
@@ -246,6 +248,10 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
     for (const [urls, file] of [[['/', '/app.html'], 'app.html'], [['/login', '/login.html'], 'login.html'], [['/app/', '/app/index.html'], 'app/index.html'],
       [['/checkin', '/checkin.html'], 'checkin.html'], [['/give', '/give.html'], 'give.html'], [['/privacy', '/privacy.html'], 'privacy.html']]) app.get(urls, withBanner(file));
   }
+  // The website's free fonts (R8). The preview and the editor's canvas are sandboxed pages with no origin of their own, and the browser
+  // fetches a font with CORS, so these open fonts (SIL Open Font License) say any page may use them.
+  app.use('/site/fonts', (_req, res, next) => { res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'); next(); },
+    express.static(path.join(pub, 'site', 'fonts'), { maxAge: '7d', fallthrough: false, index: false, dotfiles: 'ignore' }));
   // Pages, scripts and styles are always re-checked with the server (ETag; a quick 304 when unchanged), so a
   // browser never runs a mix of old and new files after an update. There is no build step to add version
   // numbers to file names, and a stale app.js beside a new theme.js once undid the per-device light/dark choice.

@@ -10,8 +10,10 @@ disk or its keys. Turned on by one setting, `MB_PUBLIC_DEMO=1`; with it unset no
 - The sign-in page offers **Explore as: Admin, Staff, Team leader, Volunteer**, and
   **Try the member app**. One click, no password.
 - A bar on every page: "Demo: all names and data are made up. Changes reset every night." Once signed in it also says
-  "You’re exploring as Staff" and has a **Switch role** button: a short list (Admin, Staff, Team leader, Volunteer, Member app)
-  that signs out and straight back in as the one chosen, so there's no trip back to the sign-in page.
+  "You’re exploring as Staff" and has a **Switch role** button: a short list (Admin, Staff, Team leader, Volunteer) that signs
+  out and straight back in as the one chosen, so there's no trip back to the sign-in page. In the Hub each role opens the Hub;
+  in the member app each role stays in the member app, and **Visitor (not signed in)** shows the app as a guest sees it.
+  "Open the member app as …" / "Open the Hub as …" moves between the two without changing role.
 - Two campuses (North and South), about 24 families (adults, plus children for check-in), teams,
   services from six weeks ago to six weeks ahead, life groups (Serve, Growth, Social), a course,
   Bible studies, songs, events, forms and a media library of placeholders. No pictures.
@@ -90,8 +92,9 @@ changes only the demo service.
   trailing slashes dropped first, because Express ignores both). Each of the five file-writing handlers
   also refuses on its own in demo mode, so a path trick can't reopen uploads. Imports are capped at 30 an hour.
 - **Switch role.** `public/js/demo-banner.js` (added to the pages only in demo mode) asks `/api/me` and `/auth/options`; if the
-  visitor is one of the four accounts it adds the **Switch role** button. A choice calls the existing `POST /auth/logout`, then
-  `POST /auth/demo` with the fixed key (the member app choice is Volunteer, landing on `/app/`). No new route.
+  visitor is one of the four accounts, or signed out, it adds the **Switch role** button. A role choice calls the existing
+  `POST /auth/logout`, then `POST /auth/demo` with the fixed key, landing where the visitor already was (`/` or `/app/`).
+  Visitor only signs out. Open the Hub / member app only moves page. No new route.
 - **Sign-in.** `POST /auth/demo` (exists only in demo mode) takes `{ who }` as one of four fixed keys,
   never an email, is rate limited, needs `x-mb: 1`, and puts the account's role, switches and campuses back
   as seeded before signing in. The four accounts can't be deleted or edited through the Hub in demo mode.

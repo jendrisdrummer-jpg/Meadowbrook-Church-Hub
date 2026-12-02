@@ -1,8 +1,8 @@
 // The full-screen editor's furniture (R3): the top bar, the left rail, the drawers, the Screen switch and the
 // small pop-ups. Pure drawing and a little arithmetic; editor.js owns the page and wires the clicks.
 // Later steps add to this on purpose: the Blocks and Sections drawers (R4) are two more entries in RAIL and
-// DRAWERS, the floating toolbars draw into the [data-overlay] layer, and the Theme tab's drawers (R8) replace
-// the stub in themeDrawer().
+// DRAWERS, the floating toolbars draw into the [data-overlay] layer, and the Theme tab's drawers (R8) are drawn
+// by theme-tab.js (the rail below only names them).
 import { html, icon, raw } from '../lib.js';
 import { locate, describe } from '../site/ops.js';
 import { blockTitle, sectionHeading, LINK_ERR } from './panel.js';
@@ -72,7 +72,7 @@ export const barHtml = (pageTitle) => html`<header class="se-bar" data-region="b
 </header>`;
 
 // ---------------------------------------------------------------- the left rail
-// Words always show under the icons (an icon-only rail fails "plain words"). The Theme tab swaps these for its own five in R8.
+// Words always show under the icons (an icon-only rail fails "plain words"). The Theme tab swaps these for its own five.
 export const RAIL = {
   page: [
     { key: 'blocks', label: 'Blocks', icon: 'blocks', drawer: 'blocks', hint: 'Add a block to the page' },
@@ -81,12 +81,17 @@ export const RAIL = {
     { key: 'edit', label: 'Edit', icon: 'edit', act: 'edit-panel', panel: true, hint: 'Change the selected section or block' },
     { key: 'settings', label: 'Settings', icon: 'settings', act: 'settings', hint: 'This page’s title, address and place in the menu' },
   ],
-  // The Theme tab's five, shown now so the shape is clear; they come alive with the themes (R8).
-  theme: ['Colours', 'Fonts', 'Shape and buttons', 'Header and footer', 'Motion'].map((label, i) => ({ key: `theme${i}`, label, icon: ['wand', 'book', 'grid', 'monitor', 'play'][i], soon: true })),
+  // The Theme tab's five (R8): each opens a drawer of choices that change the whole site.
+  theme: [
+    { key: 'theme-colours', label: 'Colours', icon: 'wand', drawer: 'theme-colours', hint: 'Your brand colour and a second colour' },
+    { key: 'theme-fonts', label: 'Fonts', icon: 'book', drawer: 'theme-fonts', hint: 'Fonts and text size' },
+    { key: 'theme-shape', label: 'Shape and buttons', icon: 'grid', drawer: 'theme-shape', hint: 'Corners, buttons and spacing' },
+    { key: 'theme-chrome', label: 'Header and footer', icon: 'monitor', drawer: 'theme-chrome', hint: 'The top and bottom of every page' },
+    { key: 'theme-motion', label: 'Motion', icon: 'play', drawer: 'theme-motion', hint: 'How much things move' },
+  ],
 };
 export const railHtml = (tab, S) => html`<nav class="se-rail" aria-label="Editor tools" data-region="rail"><div class="se-rail-in" role="toolbar" aria-label="Tools" aria-orientation="vertical">
   ${RAIL[tab].map((b) => {
-    if (b.soon) return html`<button type="button" class="se-rb soon" data-rail="${b.key}" aria-disabled="true" title="Arrives with themes">${icon(b.icon)}<span>${b.label}</span></button>`;
     const open = b.drawer ? S.drawer === b.drawer : b.panel ? S.panel : false;
     return html`<button type="button" class="se-rb ${open ? 'on' : ''}" data-rail="${b.key}" ${b.drawer ? html`data-drawer-btn="${b.drawer}"` : ''} data-act="${b.act || 'drawer'}" ${b.drawer || b.panel ? html`aria-expanded="${String(open)}"` : ''} title="${b.hint}">${icon(b.icon)}<span>${b.label}</span></button>`;
   })}
@@ -132,9 +137,6 @@ export const pagesDrawer = (tab) => html`<div class="se-dh"><h2 class="se-dt" da
   <div class="se-dbody" data-pane="pages" ${tab === 'pages' ? '' : 'hidden'}>${searchBox('Search pages', 'data-page-search')}<div data-pagelist></div></div>
   <div class="se-dbody" data-pane="outline" ${tab === 'outline' ? '' : 'hidden'}><div data-outline></div></div>
   <div class="se-dfoot"><a href="#/website/pages" class="small">Manage pages</a></div>`;
-
-export const themeDrawer = () => html`<div class="se-dh"><h2 class="se-dt" data-heading tabindex="-1">Theme</h2><button type="button" class="icon-btn" data-act="close-drawer" aria-label="Close the theme drawer">${icon('x')}</button></div>
-  <div class="se-dbody"><div class="se-soon">${icon('wand')}<p><b>Themes arrive in a later step.</b></p><p class="muted small">Then you can change the colours, fonts and look of the whole site from here, and watch the page change as you go.</p><button type="button" class="btn small" data-tab="page">Back to the page</button></div></div>`;
 
 // The outline: every section and block, named by what it holds, each with a select button and Move up and Move down.
 // This is the keyboard and screen-reader way to any item, and the way to one that is hidden or off screen.

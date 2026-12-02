@@ -14,7 +14,8 @@ export const SPACES = ['s', 'm', 'l'];
 export const WIDTHS = ['narrow', 'normal', 'wide', 'full'];
 // Colour schemes: each is a full set of tokens in public/site/site.css (.scheme-<id>), so a section
 // switches look with one class and every block inside it stays readable.
-export const SCHEMES = { light: 'Light', alt: 'Soft grey', dark: 'Dark', brand: 'Brand colour', accent: 'Warm' };
+// The names are the theme's, not colours: a dark theme's "Page" is dark. Each theme (R8) gives every one a checked, readable set of colours.
+export const SCHEMES = { light: 'Page', alt: 'Soft', dark: 'Contrast', brand: 'Brand colour', accent: 'Tint' };
 // Section layouts. W6 adds the full set from design.md; W2 has the three the starter pages need.
 export const SECTION_VARIANTS = {
   stack: { label: 'Stacked', hint: 'Blocks one under another, left aligned.', bg: true },
