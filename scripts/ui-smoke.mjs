@@ -586,6 +586,36 @@ async function main() {
           }
           results.push({ area: 'hub', page: '/website (space and overview)', who, size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-website-overview.png` });
         }
+        // Settings → Church "More colours" (WD1): the plain note beside the primary, four optional pickers worked out from the primary
+        // until chosen, a preview, Clear, Save, and nothing sideways on a phone. Put back at the end.
+        if (who === 'admin' && only !== 'app') {
+          problems = [];
+          await page.goto(`${base}/#/settings/church`);
+          await page.waitForSelector('[data-palette]');
+          if (!(await page.locator('[data-primary-note]', { hasText: 'Your primary colour also changes how the Hub and the member app look.' }).count())) problems.push('the primary colour note is missing');
+          const roles = await page.$$eval('[data-pal]', (is) => is.map((i) => i.dataset.pal));
+          if (roles.join() !== 'secondary,accent,dark,light') problems.push(`the colour pickers are [${roles}], want secondary, accent, dark, light`);
+          if ((await page.locator('[data-pal-state]', { hasText: 'Worked out from your primary' }).count()) !== 4) problems.push('empty colours do not say they are worked out from the primary');
+          const small = await page.$$eval('[data-pal], [data-pal-clear]', (els) => els.filter((e) => !e.hidden).map((e) => e.getBoundingClientRect()).filter((r) => r.height < 43 || r.width < 43).length);
+          if (small) problems.push(`${small} palette controls are under 44 px`);
+          await page.locator('[data-pal=accent]').evaluate((i) => { i.value = '#e07a1f'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+          const shown = await page.locator('[data-pal-state=accent]').textContent();
+          if (shown.trim() !== '#e07a1f') problems.push(`a chosen accent shows “${shown}”`);
+          if ((await page.locator('[data-pal-preview]').evaluate((e) => e.style.getPropertyValue('--p-accent'))) !== '#e07a1f') problems.push('the preview did not follow the accent');
+          await page.locator('[data-pal-clear=accent]').click();
+          if (!/Worked out/.test(await page.locator('[data-pal-state=accent]').textContent())) problems.push('Clear did not put the accent back to worked out');
+          await page.locator('[data-pal=accent]').evaluate((i) => { i.value = '#e07a1f'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+          const o2 = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width);
+          if (o2 > 2) problems.push(`Settings → Church scrolls sideways by ${o2}px with the palette`);
+          await page.locator('[data-palette]').scrollIntoViewIfNeeded();
+          await page.screenshot({ path: path.join(out, `wd1-settings-palette-${size}.png`), fullPage: true });
+          await page.locator('form:has([data-palette]) button.primary').click();
+          await page.waitForTimeout(500);
+          const saved = await page.evaluate(async () => (await (await fetch('/api/settings')).json()));
+          if (saved.brand_palette?.accent !== '#e07a1f') problems.push(`the accent did not save (${JSON.stringify(saved.brand_palette)})`);
+          await page.evaluate(async () => { await fetch('/api/settings', { method: 'PATCH', headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: JSON.stringify({ brand_palette: { v: 1, secondary: '', accent: '', dark: '', light: '' } }) }); });
+          results.push({ area: 'hub', page: '/settings/church (More colours)', who, size, ok: !problems.length, problems, screenshot: `wd1-settings-palette-${size}.png` });
+        }
         // The website builder's pages (W2): make the starter pages, see the list, open a draft as a real web page.
         if (who === 'admin' && only !== 'app') {
           problems = [];

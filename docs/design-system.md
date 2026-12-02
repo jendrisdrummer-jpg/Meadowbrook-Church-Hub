@@ -72,6 +72,8 @@ selected row 4.7; accent text on card 5.5, on page 5.0, on selected row 4.6; whi
 status pills 4.9-7.2; input border 3.7 (4.1 dark); dark accent text 5.0-6.5. Status always carries a
 word or icon, never colour alone. Focus: `:focus-visible` draws a 2px `--accent-text` ring.
 
+**Brand palette (WD1):** Settings → Church has the primary colour (the rule below) and, under it, “More colours (optional)”: secondary, accent, dark and light, each a native colour input (56 x 44 px) with the words “Worked out from your primary” until chosen, a Clear button (44 px), and a two-band preview (`.pal-preview`, light band with a link and an accent button, dark band with a secondary chip). Fill rules live in `public/js/palette.js`, pinned by `test/brand-palette.test.js`. The line “Your primary colour also changes how the Hub and the member app look.” sits beside the primary picker. The Hub and the app use the primary only; secondary, accent, dark and light are for the website (WD2 onward) and are not contrast-checked in Settings (the website enforces readability when it uses them).
+
 **Brand colour rule:** the church's colour must give 4.5:1 for white text on it (primary buttons),
 for itself as link text on the light selected-row surface (`#ece4d6`), and, after dark mode's 60%-white
 lightening (`--accent-text`), on the dark selected-row surface (`#332d26`). Settings → Church checks
