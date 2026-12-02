@@ -236,7 +236,7 @@ export function widget(w, ctx) {
       const sw = app.user?.switches || {};
       const leader = atLeastLeader(app.user);
       const acts = [
-        leader || sw.attendance ? { label: 'Take attendance', ic: 'check', to: hubHref(app, '#/take-attendance'), hot: true } : null,
+        leader || sw.attendance ? { label: 'Take attendance', ic: 'check', to: '#/attendance', hot: true } : null,
         leader ? { label: 'Schedule', ic: 'roster', to: hubHref(app, '#/schedule') } : null,
         leader ? { label: 'People', ic: 'people', to: hubHref(app, '#/people') } : null,
       ].filter(Boolean);

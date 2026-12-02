@@ -1,16 +1,17 @@
 // Take attendance for one service: tap people (or whole families) as you see them. Works on a phone.
 import { get, post, put, html, mount, icon, avatar, displayName, dialog, formData, toast, fail, debounce, familyName, confirm } from './lib.js';
-import { state, can } from './app.js';
 import { duplicateOf, personLabel } from './guards.js';
 import { searchChurch } from './rollcall-church.js';
 
 // opts.mode is the campus's attendance mode: 'names' (roll only), 'headcount' (headcount first, roll
-// folded away) or 'both' (today's screen). Accounts below leader have no People page, so their new
-// guests go through /services/:id/roll/guest (name only) and nothing links to a person page.
+// folded away) or 'both' (today's screen). Accounts below leader have no People page, so opts.simple
+// sends their new guests through /services/:id/roll/guest (name only) and nothing links to a person page.
+// opts.areas is the church's headcount rooms. The caller supplies both, so the member app can use this
+// without loading the Hub's page code.
 export async function drawRollCall(panel, s, opts = {}) {
-  const simple = !can('leader');
+  const simple = Boolean(opts.simple);
   const mode = opts.mode || 'both';
-  const areas = state.settings.headcount_areas || ['Auditorium'];
+  const areas = opts.areas?.length ? opts.areas : ['Auditorium'];
   const value = (a) => s.headcounts.find((h) => h.area === a)?.count ?? '';
   let data = await get(`/services/${s.id}/roll`);
   let present = new Set(data.present);
@@ -179,12 +180,17 @@ export async function drawRollCall(panel, s, opts = {}) {
   });
 
   const form = panel.querySelector('[data-counts]');
-  form.addEventListener('input', debounce(async () => {
+  // A typed headcount saves after a short pause; `flush` (returned below) saves it at once, for a Done button.
+  let unsaved = false;
+  async function saveCounts() {
+    unsaved = false;
     try {
       s.headcounts = await put(`/services/${s.id}/headcounts`, { counts: formData(form) });
       panel.querySelector('[data-saved]').textContent = 'Headcount saved';
-    } catch (e) { fail(e); }
-  }, 600));
+    } catch (e) { unsaved = true; fail(e); }
+  }
+  const later = debounce(() => { if (unsaved) saveCounts(); }, 600);
+  form.addEventListener('input', () => { unsaved = true; later(); });
 
   // Copies the roll call count into the main headcount field. Nothing is saved until this is confirmed
   // (a number already typed there is only replaced after asking), then it saves like typing does.
@@ -201,4 +207,9 @@ export async function drawRollCall(panel, s, opts = {}) {
   };
 
   draw();
+  // What the app's Done screen needs: save a headcount still waiting, and say how many are marked and counted.
+  return {
+    flush: async () => { if (unsaved) await saveCounts(); return !unsaved; },
+    summary: () => ({ here: new Set([...present, ...kids]).size, counted: s.headcounts.reduce((n, h) => n + h.count, 0) }),
+  };
 }
