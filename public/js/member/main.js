@@ -288,7 +288,7 @@ async function home(el, tab) {
   const signIn = !app.user && !app.account && !preview ? html`<a class="btn small primary m-signin" href="${signInHref('/')}">Sign in</a>` : '';
   setTitle(head.title, signIn, head);
   // Only the cards this person may see, in their own order. The App Builder preview shows the church's order.
-  const cards = homeFor(app, { all: preview });
+  let cards = homeFor(app, { all: preview });
   const has = (type) => cards.some((w) => w.type === type);
   const leader = atLeast('leader');
   // The Please reply card needs the schedule whether or not a card on Home would show it.
@@ -316,7 +316,8 @@ async function home(el, tab) {
   };
   tickCountdowns(el);
   draw();
-  homeShown = () => (el.isConnected ? draw() : route());
+  // A new config from the builder (or another level to see it as) changes which cards this person gets.
+  homeShown = () => { if (!el.isConnected) return route(); cards = homeFor(app, { all: preview }); draw(); };
   el.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b || editing) return;
