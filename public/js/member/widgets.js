@@ -237,7 +237,7 @@ export function widget(w, ctx) {
       const leader = atLeastLeader(app.user);
       const acts = [
         leader || sw.attendance ? { label: 'Take attendance', ic: 'check', to: '#/attendance', hot: true } : null,
-        leader ? { label: 'Schedule', ic: 'roster', to: hubHref(app, '#/schedule') } : null,
+        leader ? { label: 'Schedule', ic: 'roster', to: '#/my-teams' } : null,
         leader ? { label: 'People', ic: 'people', to: hubHref(app, '#/people') } : null,
       ].filter(Boolean);
       if (!acts.length) return ctx.edit ? placeholder(w, 'Shows leaders their shortcuts') : null;

@@ -307,6 +307,7 @@ Home's attention counts (`attention()` in `dashboard.js`) are limited to the per
 | `POST /services/:id/assignments` | `allow_other_campus` works only for staff and up, or an account with no campus limit |
 | `POST /services/:id/remind` | Without `team_id`, nothing they may remind gives `{reminded: 0, skipped: 0}`, not 403 |
 | Decline notifications | The person who sent the request hears of a decline only while they still lead that team or are staff |
+| Member app **My teams** (`#/my-teams`, Quick actions → Schedule) | Nothing new. It reads `GET /schedule` and `GET /teams` exactly as the Hub's Schedule page does (a leader's answer holds only the teams they lead, with decline reasons only for them; campus-limited staff get only their campuses) and uses the Hub's own Remind, candidates, assign and send routes with their own guards. A volunteer or waiting account is refused by those routes (403); the screen shows a kind note without asking. Tested in `test/my-teams.test.js` |
 
 ## Campus-limited admins
 
