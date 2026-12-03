@@ -20,6 +20,30 @@ export const STYLES = { card: 'White', soft: 'Tinted', accent: 'Brand color', co
 export const AUDIENCES = { everyone: 'Everyone', visitors: 'Visitors', members: 'Signed in', leaders: 'Leaders', staff: 'Staff' };
 export const NARROWABLE = ['visitors', 'members'];
 
+// Levels: who is looking, from the least signed-in to the most. A card (and one Quick links tile or Link list link) can be
+// shown to any set of them. `who` is what the App Builder says next to each box.
+export const LEVELS = [
+  { id: 'visitor', label: 'Visitors', short: 'Visitors', who: 'Not signed in' },
+  { id: 'waiting', label: 'Waiting accounts', short: 'Waiting', who: 'Signed in, not yet connected to a person' },
+  { id: 'volunteer', label: 'Volunteers and members', short: 'Members', who: 'Signed in, no leader role' },
+  { id: 'leader', label: 'Team leaders', short: 'Leaders', who: 'Team leaders' },
+  { id: 'staff', label: 'Staff', short: 'Staff', who: 'Staff' },
+  { id: 'admin', label: 'Admins', short: 'Admins', who: 'Admins' },
+];
+export const LEVEL_IDS = LEVELS.map((l) => l.id);
+// The older single audiences, as sets of levels. Layouts saved with one of them keep working: it is read as its set.
+export const AUDIENCE_LEVELS = {
+  everyone: LEVEL_IDS,
+  visitors: ['visitor', 'waiting'],
+  members: ['volunteer', 'leader', 'staff', 'admin'],
+  leaders: ['leader', 'staff', 'admin'],
+  staff: ['staff', 'admin'],
+};
+export const levelsForAudience = (a) => AUDIENCE_LEVELS[a] || LEVEL_IDS;
+// The most a card of this kind can ever be shown to: its built-in audience. A church can narrow it, never widen it.
+export const ceilingOf = (type) => levelsForAudience(WIDGETS[type]?.audience);
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+
 // Cards are grouped by purpose in the App Builder's "Add a card" sheet.
 export const GROUPS = [
   ['week', 'Their week'],
@@ -76,30 +100,48 @@ export function normaliseSize(type, size) {
 // is also locked on, but it isn't a layout card (it appears by itself, first, when someone is waiting on you).
 export const isLocked = (w) => w.type === 'announcement';
 
-// Who is looking: { signedIn, leader, staff, attendance }. A visitor, or an account still waiting to be connected, is not signed in
-// as far as the app's cards go. Accepts the server's user (role, limited, attendance) or the app's (role, switches).
+// Who is looking: { signedIn, level, leader, staff, attendance }. A visitor, or an account still waiting to be connected, is not signed in
+// as far as the app's cards go. `level` is one of LEVELS. Accepts the server's user (role, limited, attendance) or the app's (role, switches).
 const RANK = ['volunteer', 'leader', 'staff', 'admin'];
-export const whoIs = (u) => (!u || u.limited ? { signedIn: false, leader: false, staff: false, attendance: false }
-  : { signedIn: true, leader: RANK.indexOf(u.role) >= 1, staff: RANK.indexOf(u.role) >= 2, attendance: Boolean(u.attendance ?? u.switches?.attendance) });
+export const levelOf = (u) => (!u ? 'visitor' : u.limited ? 'waiting' : RANK.includes(u.role) ? u.role : 'volunteer');
+export const whoIs = (u) => (!u || u.limited ? { signedIn: false, level: levelOf(u), leader: false, staff: false, attendance: false }
+  : { signedIn: true, level: levelOf(u), leader: RANK.indexOf(u.role) >= 1, staff: RANK.indexOf(u.role) >= 2, attendance: Boolean(u.attendance ?? u.switches?.attendance) });
 
-// Which audience a card has: its kind's, or the one the church narrowed an "everyone" card to.
+// Which audience a card has: its kind's, or the one the church narrowed an "everyone" card to (the older way of saying it).
 export const audienceOf = (w) => {
   const d = WIDGETS[w.type];
   return d && d.audience === 'everyone' && NARROWABLE.includes(w.audience) ? w.audience : d?.audience;
 };
 
+// The levels a card is shown to: the ones saved on it (never more than its kind allows), else its older audience as a set.
+export function levelsOf(w) {
+  if (!WIDGETS[w.type]) return [];
+  if (!Array.isArray(w.levels)) return levelsForAudience(audienceOf(w));
+  const max = ceilingOf(w.type);
+  return LEVEL_IDS.filter((l) => w.levels.includes(l) && max.includes(l));
+}
+
+// The levels one Quick links tile or Link list link is shown to: its own, within its card's. No `levels` means as wide as the card.
+export const itemLevelsOf = (item, card) => {
+  const base = levelsOf(card);
+  return Array.isArray(item?.levels) ? base.filter((l) => item.levels.includes(l)) : base;
+};
+export const canSeeItem = (item, card, who) => itemLevelsOf(item, card).includes(who.level);
+
+// A short name for a set of levels: the older audience it matches, else the levels themselves.
+export function levelsLabel(levels) {
+  const hit = Object.keys(AUDIENCE_LEVELS).find((a) => sameSet(AUDIENCE_LEVELS[a], levels));
+  if (hit) return AUDIENCES[hit];
+  const names = LEVELS.filter((l) => levels.includes(l.id)).map((l) => l.short);
+  return names.length > 3 ? `${names.length} levels` : names.join(', ') || 'Nobody';
+}
+
 // Is this card for that person? The same rule decides what the app draws and which cards a saved layout may name.
 export function canSeeCard(w, who) {
-  const d = WIDGETS[w.type];
-  if (!d) return false;
-  if (w.type === 'quickactions') return who.signedIn && (who.leader || who.attendance);
-  switch (audienceOf(w)) {
-    case 'visitors': return !who.signedIn;
-    case 'members': return who.signedIn;
-    case 'leaders': return who.signedIn && who.leader;
-    case 'staff': return who.signedIn && who.staff; // staff and admins only: a leader with a switch (Bible studies, Small groups team) doesn't get these
-    default: return true;
-  }
+  if (!WIDGETS[w.type]) return false;
+  // The Attendance switch opens Quick actions (Take attendance) for a volunteer, while it is shown at its standard audience.
+  if (w.type === 'quickactions' && !Array.isArray(w.levels) && who.signedIn && who.attendance) return true;
+  return levelsOf(w).includes(who.level);
 }
 
 export const MAX_LINKS = 8;

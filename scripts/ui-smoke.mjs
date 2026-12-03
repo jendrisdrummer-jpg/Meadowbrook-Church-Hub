@@ -2453,6 +2453,88 @@ async function main() {
           results.push({ area: 'app', page: `/app-builder (Add a card, Publish, swap, ${scheme})`, who: 'admin', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-redesign-builder-${scheme}.png` });
           await ctx.close();
         }
+        // Who sees it, by level: a card for Leaders and Staff only, and one Quick links tile hidden from visitors. Set in the builder on a
+        // phone, published, then looked at as a volunteer, a leader and a visitor.
+        {
+          const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const page = await ctx.newPage();
+          let problems = [];
+          page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+          await login(page, 'pastor@meadowbrook.church');
+          const original = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config);
+          const put = (cfg) => page.evaluate(async (c) => (await fetch('/api/app/config', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify(c) })).status, cfg);
+          const start = { ...original, home: [
+            { id: 'lv-note', type: 'text', size: 'F', style: 'card', title: 'Leaders note', text: 'Only for leaders and staff.' },
+            { id: 'lv-quick', type: 'quicklinks', size: 'F', style: 'card', tiles: [{ dest: 'events' }, { dest: 'watch' }, { label: 'Our site', url: 'https://example.org/site', icon: 'link' }] },
+          ] };
+          if ((await put(start)) !== 200) problems.push('could not set up the levels check');
+          await page.goto(`${base}/#/app-builder`);
+          await page.waitForSelector('[data-pick="lv-note"]', { timeout: 6000 }).catch(() => problems.push('the App Builder did not list the card'));
+          await page.click('[data-pick="lv-note"]');
+          const who = page.locator('.w-row.on .field:has(.lv-boxes)');
+          if ((await who.locator('input[type=checkbox]').count()) !== 6) problems.push(`Who sees it has ${await who.locator('input[type=checkbox]').count()} boxes, expected six levels`);
+          for (const level of ['visitor', 'waiting', 'volunteer', 'admin']) await who.locator(`input[value="${level}"]`).uncheck();
+          await page.waitForTimeout(200);
+          if (!/Leaders, Staff/.test(await page.locator('.w-row.on .b-tag').textContent())) problems.push(`the card’s tag reads “${await page.locator('.w-row.on .b-tag').textContent()}”`);
+          await page.locator('.w-row.on .field:has(.lv-boxes)').screenshot({ path: path.join(out, `app-card-levels-whosees-${scheme}.png`) });
+          // A leaders’ card shows the reason its higher-only levels are greyed out.
+          await page.click('[data-pick="lv-quick"]');
+          await page.click('.w-row.on [data-tile="1:2"] .lv-item summary');
+          await page.locator('.w-row.on [data-tile="1:2"] input[value="visitor"]').uncheck();
+          await page.waitForTimeout(150);
+          if (!/Waiting, Members, Leaders, Staff|5 levels/.test(await page.locator('.w-row.on [data-tile="1:2"] .lv-item summary').textContent())) problems.push('the tile’s summary did not change');
+          await page.locator('.w-row.on [data-tile="1:2"]').screenshot({ path: path.join(out, `app-card-levels-tile-${scheme}.png`) });
+          // “See it as” a level: the preview shows or leaves out the card.
+          const frame = page.frameLocator('[data-preview]');
+          await page.click('[data-preview-open]'); // on a phone the preview opens full screen
+          const sees = async (level) => {
+            await page.selectOption('[data-as]', level);
+            await page.waitForTimeout(900);
+            return (await frame.locator('[data-wid="lv-note"]').count()) > 0;
+          };
+          if (await sees('volunteer')) problems.push('See it as a volunteer still shows the leaders’ card');
+          if (!(await sees('leader'))) problems.push('See it as a team leader does not show the leaders’ card');
+          if (await sees('visitor')) problems.push('See it as a visitor shows the leaders’ card');
+          await page.screenshot({ path: path.join(out, `app-card-levels-seeitas-${scheme}.png`) });
+          await page.click('[data-preview-close]');
+          await page.click('[data-publish]');
+          await page.waitForFunction(() => document.querySelector('[data-state]').textContent.trim() === 'Everything is published', null, { timeout: 6000 }).catch(() => problems.push('Publish did not finish for Who sees it'));
+          const saved = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.home.map((w) => JSON.stringify([w.id, w.levels, (w.tiles || []).map((t) => t.levels)])));
+          if (saved[0] !== JSON.stringify(['lv-note', ['leader', 'staff'], []]) || !saved[1].endsWith('[null,null,["waiting","volunteer","leader","staff","admin"]]]')) problems.push(`the saved levels are ${saved.join(' | ')}`);
+          // Each person's Home.
+          const homeOf = async (browserCtx, url) => {
+            const pg = await browserCtx.newPage();
+            pg.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+            await pg.goto(url);
+            await pg.waitForSelector('.w-quicklinks .w-quick a', { timeout: 6000 }).catch(() => problems.push(`Home drew no Quick links (${url})`));
+            const r = { note: await pg.locator('[data-wid="lv-note"]').count(), tiles: await pg.locator('.w-quicklinks .w-quick a').allTextContents(), pg };
+            return r;
+          };
+          const vol = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const volPage = await vol.newPage();
+          await login(volPage, 'volunteer@meadowbrook.church');
+          await volPage.close();
+          const v = await homeOf(vol, `${base}/app/#/`);
+          if (v.note) problems.push('a volunteer sees the leaders’ card');
+          if (v.tiles.map((x) => x.trim()).join('|') !== 'Events|Watch live|Our site') problems.push(`a volunteer’s Quick links read ${v.tiles.join('|')}`);
+          await vol.close();
+          const lead = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const leadPage = await lead.newPage();
+          await login(leadPage, 'leader@meadowbrook.church');
+          await leadPage.close();
+          const l = await homeOf(lead, `${base}/app/#/`);
+          if (!l.note) problems.push('a leader does not see the leaders’ card');
+          await l.pg.screenshot({ path: path.join(out, `app-card-levels-leader-${scheme}.png`), fullPage: true });
+          await lead.close();
+          const guest = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const g = await homeOf(guest, `${base}/app/#/`);
+          if (g.note) problems.push('a visitor sees the leaders’ card');
+          if (g.tiles.map((x) => x.trim()).join('|') !== 'Events|Watch live') problems.push(`a visitor’s Quick links read ${g.tiles.join('|')} (the Our site tile is for signed-in people)`);
+          await guest.close();
+          if ((await put(original)) !== 200) problems.push('could not put the church’s layout back after the levels checks');
+          results.push({ area: 'app', page: `/app-builder (Who sees it by level, ${scheme})`, who: 'admin', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-card-levels-whosees-${scheme}.png` });
+          await ctx.close();
+        }
       }
     }
     if (!only || only === 'app') {

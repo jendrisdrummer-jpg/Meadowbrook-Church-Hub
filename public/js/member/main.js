@@ -46,6 +46,9 @@ const editing = preview && new URLSearchParams(location.search).has('edit');
 const previewGuest = new URLSearchParams(location.search).get('preview') === 'guest' && window.parent !== window;
 // "Preview as a member": the same idea, for leaders (an admin building the app sees leader cards otherwise).
 const previewMember = new URLSearchParams(location.search).get('preview') === 'member' && window.parent !== window;
+// "See it as" a level (visitor, waiting, volunteer, leader, staff, admin): like the two above it only ever hides things. The role
+// is never raised above the account's own, and nothing is sent to the server.
+const previewLevel = window.parent !== window ? new URLSearchParams(location.search).get('preview') : null;
 let selectedWidget = null;
 
 const ROLES = ['volunteer', 'leader', 'staff', 'admin'];
@@ -113,14 +116,16 @@ function setTitle(title, actions = '', { eyebrow = '', heading = null } = {}) {
 async function boot() {
   app = await get('/app/config');
   setCourseLabels(app); // the church's word for classes (Settings → Church)
-  if (previewGuest) app.user = null;
+  if (previewGuest || previewLevel === 'visitor') app.user = null;
   if (previewMember && app.user) app.user = { ...app.user, role: 'volunteer', switches: {} };
+  if (previewLevel === 'waiting' && app.user) app.user = { ...app.user, limited: true, switches: {} };
+  if (['volunteer', 'leader', 'staff', 'admin'].includes(previewLevel) && app.user) app.user = { ...app.user, role: ROLES[Math.min(ROLES.indexOf(app.user.role), ROLES.indexOf(previewLevel))], ...(previewLevel === 'volunteer' ? { switches: {} } : {}) };
   applyTheme();
   if (app.user?.limited) {
     app.account = app.user;
     app.user = null; // from here on the app draws the visitor view; the server already treats this account that way
     app.config = { ...app.config, home: app.config.home.filter((w) => !LOCKED_WIDGETS.includes(w.type)) };
-    post('/me/link-request', {}).catch(() => {}); // tells the office once a week; nothing links by itself
+    if (!preview) post('/me/link-request', {}).catch(() => {}); // tells the office once a week; nothing links by itself
   }
   if (!Number.isInteger(history.state?.idx)) history.replaceState({ ...history.state, idx }, '');
   window.addEventListener('hashchange', () => { trackHistory(); focusTitleNext = true; route(); });
@@ -332,7 +337,7 @@ async function home(el, tab) {
   const signIn = !app.user && !app.account && !preview ? html`<a class="btn small primary m-signin" href="${signInHref('/')}">Sign in</a>` : '';
   setTitle(head.title, signIn, head);
   // Only the cards this person may see, in their own order. The App Builder preview shows the church's order.
-  const cards = homeFor(app, { all: preview });
+  let cards = homeFor(app, { all: preview });
   const has = (type) => cards.some((w) => w.type === type);
   const leader = atLeast('leader');
   // The Please reply card needs the schedule whether or not a card on Home would show it.
@@ -360,7 +365,8 @@ async function home(el, tab) {
   };
   tickCountdowns(el);
   draw();
-  homeShown = () => (el.isConnected ? draw() : route());
+  // A new config from the builder (or another level to see it as) changes which cards this person gets.
+  homeShown = () => { if (!el.isConnected) return route(); cards = homeFor(app, { all: preview }); draw(); };
   el.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b || editing) return;
