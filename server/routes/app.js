@@ -15,7 +15,7 @@ import { stripeConfigured } from '../stripe.js';
 import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
 import { courseLabels } from '../classes.js';
 import { outsideNote } from '../serving-rules.js';
-import { WIDGETS, STYLES, ICONS, MAX_LINKS, QUICK_MIN, QUICK_MAX, QUICK_LABEL_MAX, QUICK_DESTS, DEFAULT_APP, NARROWABLE, isHex, isAppImage, isDay, linkableTab, upgradeHome, normaliseSize, canSeeCard, whoIs, isLocked } from '../../public/js/app-widgets.js';
+import { WIDGETS, STYLES, ICONS, MAX_LINKS, QUICK_MIN, QUICK_MAX, QUICK_LABEL_MAX, QUICK_DESTS, DEFAULT_APP, NARROWABLE, isHex, isAppImage, isDay, linkableTab, upgradeHome, normaliseSize, canSeeCard, canSeeItem, whoIs, isLocked, LEVELS, LEVEL_IDS, ceilingOf, levelsOf } from '../../public/js/app-widgets.js';
 
 // Ready-made tab types. "more" (account, notifications, settings) is always last.
 export const TAB_TYPES = ['home', 'serve', 'events', 'watch', 'give', 'connect', 'chat', 'tasks', 'page', 'link', 'more'];
@@ -44,10 +44,28 @@ const cleanTarget = (k, tabs) => {
   return {};
 };
 
+// A set of levels from the App Builder: only known levels, and never more than `allowed` (a card's built-in audience, or for a
+// tile or link the card's own levels). A wider choice is trimmed back rather than refused; a set with nothing left is refused.
+// Returns undefined when the set is all of `allowed`, so "as wide as it can be" is saved as nothing at all.
+function cleanLevels(v, allowed, what) {
+  if (!Array.isArray(v) || v.length > LEVEL_IDS.length || v.some((x) => !LEVEL_IDS.includes(x))) throw bad(`Who sees ${what} isn’t right. Please choose from the list and try again.`);
+  const kept = LEVEL_IDS.filter((l) => v.includes(l) && allowed.includes(l));
+  if (!kept.length) {
+    const names = LEVELS.filter((l) => allowed.includes(l.id)).map((l) => l.label.toLowerCase()).join(', ');
+    throw bad(`${what[0].toUpperCase()}${what.slice(1)} needs at least one level that can see it. It can be shown to: ${names}.`);
+  }
+  return kept.length === allowed.length ? undefined : kept;
+}
+const withLevels = (item, k, cardLevels, what) => {
+  if (k.levels == null) return item;
+  const lv = cleanLevels(k.levels, cardLevels, what);
+  return lv ? { ...item, levels: lv } : item;
+};
+
 // Quick links tiles: each is a place in the app ({ dest }) or a website ({ url, label, icon }). Refused rather than quietly
 // fixed, so what the church sees in the builder is what gets saved: 2 to 6 tiles, a known place (each once), an https
 // address, a short label and an icon from the app's own set.
-function cleanTiles(v) {
+function cleanTiles(v, cardLevels) {
   if (!Array.isArray(v)) throw bad('Quick links needs a list of tiles.');
   if (v.length < QUICK_MIN || v.length > QUICK_MAX) throw bad(`Quick links needs ${QUICK_MIN} to ${QUICK_MAX} tiles.`);
   const used = new Set();
@@ -57,7 +75,7 @@ function cleanTiles(v) {
       if (typeof t.dest !== 'string' || !Object.hasOwn(QUICK_DESTS, t.dest)) throw bad('One of the Quick links tiles opens somewhere the app doesn’t have.');
       if (used.has(t.dest)) throw bad(`“${QUICK_DESTS[t.dest].label}” is in Quick links twice. Each place can be a tile once.`);
       used.add(t.dest);
-      return { dest: t.dest };
+      return withLevels({ dest: t.dest }, t, cardLevels, `the “${QUICK_DESTS[t.dest].label}” tile`);
     }
     const label = typeof t.label === 'string' ? t.label.trim() : '';
     if (!label) throw bad('Give each website tile in Quick links some text.');
@@ -67,7 +85,7 @@ function cleanTiles(v) {
     if (link.length > 500) throw bad(`The website for “${label}” is too long.`);
     if (!/^https:\/\/[^\s/]/i.test(link)) throw bad(`Links need to start with https:// (check ${link.slice(0, 60)})`);
     if (!ICONS.includes(t.icon)) throw bad(`Choose an icon for the “${label}” tile from the list.`);
-    return { label, url: link, icon: t.icon };
+    return withLevels({ label, url: link, icon: t.icon }, t, cardLevels, `the “${label}” tile`);
   });
 }
 
@@ -91,6 +109,14 @@ function cleanConfig(b) {
     const w = { id: id(k.id, i), type: k.type, size: normaliseSize(k.type, k.size), style: STYLES[k.style] ? k.style : def.style };
     // Who sees it: a card meant for everyone can be narrowed to visitors or to signed-in people; the others are fixed by their kind.
     if (def.audience === 'everyone' && NARROWABLE.includes(k.audience)) w.audience = k.audience;
+    // Or any set of the six levels, within what the card is for (a leaders’ card can’t be shown to a volunteer). It replaces the
+    // older single audience.
+    if (k.levels != null) {
+      const lv = cleanLevels(k.levels, ceilingOf(k.type), `“${def.label}”`);
+      delete w.audience;
+      if (lv) w.levels = lv;
+    }
+    const cardLevels = levelsOf(w);
     if (w.style === 'color') w.color = isHex(k.color) ? k.color.toLowerCase() : '#135fd1';
     if (def.image && k.image) {
       if (!isAppImage(k.image)) throw bad('Pictures are uploaded in the App Builder.');
@@ -108,10 +134,10 @@ function cleanConfig(b) {
       if (k.ends) { if (!isDay(k.ends)) throw bad('The last day to show an announcement should look like 2026-12-31.'); w.ends = k.ends; }
     }
     // Quick links starts as the standard four (no tiles saved); null or a missing list keeps it so.
-    if (def.fields.includes('tiles') && k.tiles != null) w.tiles = cleanTiles(k.tiles);
+    if (def.fields.includes('tiles') && k.tiles != null) w.tiles = cleanTiles(k.tiles, cardLevels);
     if (def.fields.includes('links')) {
       w.links = (Array.isArray(k.links) ? k.links : []).slice(0, MAX_LINKS)
-        .map((x) => ({ label: str(x?.label, 40), ...cleanTarget(x || {}, tabs) })).filter((x) => x.label && (x.url || x.tab));
+        .map((x) => withLevels({ label: str(x?.label, 40), ...cleanTarget(x || {}, tabs) }, x || {}, cardLevels, `the link “${str(x?.label, 40)}”`)).filter((x) => x.label && (x.url || x.tab));
     }
     if (k.type === 'image' && !w.image) throw bad('Add a picture to the Picture widget, or remove it.');
     return w;
@@ -140,6 +166,16 @@ export const appConfig = (db) => {
   }
   return cfg;
 };
+
+// The Home this person gets: only the cards, and the Quick links tiles and Link list links, their level may see, so a link kept for
+// staff isn't sitting in what a visitor downloads. People who can edit the app get all of it (the App Builder needs it to save); the app
+// itself still draws only what their own level may see.
+export function viewConfig(cfg, user) {
+  if (user?.appEditor) return cfg;
+  const who = whoIs(user);
+  const trim = (w, key) => (Array.isArray(w[key]) ? { ...w, [key]: w[key].filter((x) => canSeeItem(x, w, who)) } : w);
+  return { ...cfg, home: cfg.home.filter((w) => canSeeCard(w, who)).map((w) => trim(trim(w, 'tiles'), 'links')) };
+}
 
 export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}) {
   const r = Router();
@@ -188,7 +224,7 @@ export default function appRoutes(db, { uploadDir, now = () => new Date() } = {}
       group_label_plural: groupLabels(db).many,
       campuses: db.prepare('SELECT id, name, short_name, address FROM campuses WHERE active = 1 ORDER BY sort, name').all(),
       times,
-      config: appConfig(db),
+      config: viewConfig(appConfig(db), req.user),
       today: appToday(db),
       hub_url: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
       giving: stripeConfigured(),

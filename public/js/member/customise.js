@@ -37,7 +37,7 @@ export async function syncLayout(app) {
 
 // The cards this person sees, in their order and without the ones they hid. `all` keeps hidden ones (the App Builder preview).
 export function homeFor(app, { all = false } = {}) {
-  const who = whoIs(app.user);
+  const who = whoIs(app.user || app.account);
   const visible = app.config.home.filter((w) => canSeeCard(w, who));
   if (all) return visible;
   const layout = currentLayout(app);
@@ -50,7 +50,7 @@ export function homeFor(app, { all = false } = {}) {
 const cardName = (w) => (w.type === 'button' ? w.label : w.title) || WIDGETS[w.type].label;
 
 export async function customiseHome(app, { done } = {}) {
-  const who = whoIs(app.user);
+  const who = whoIs(app.user || app.account);
   const visible = app.config.home.filter((w) => canSeeCard(w, who));
   const byId = new Map(visible.map((w) => [w.id, w]));
   const ids = visible.map((w) => w.id);

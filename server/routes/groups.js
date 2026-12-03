@@ -128,6 +128,19 @@ export default function groupRoutes(db) {
     });
   });
 
+  // The groups one person is in, for the member app's People card. Read only, and no wider than what this account can already open:
+  // a group shows only when `open()` would let the caller in (they run it at its campus, or they are in it themselves), never an
+  // archived one, and the person must be at a campus the caller covers (the same check as GET /people/:id). Names only: no roster, no contact.
+  r.get('/people/:id/groups', requireRole('leader'), (req, res) => {
+    const p = db.prepare('SELECT id, campus_id FROM people WHERE id = ?').get(int(req.params.id, 'person'));
+    if (!p) throw notFound('Person');
+    if (!canCampus(req.user, p.campus_id)) throw forbidden();
+    const rows = db.prepare(`SELECT g.id, g.name, g.group_type, gm.is_leader FROM group_members gm JOIN groups g ON g.id = gm.group_id
+      WHERE gm.person_id = ? AND g.archived = 0 ORDER BY g.name COLLATE NOCASE LIMIT 50`).all(p.id);
+    const seen = rows.filter((g) => { try { open(req, g.id); return true; } catch { return false; } });
+    res.json(seen.map((g) => ({ id: g.id, name: g.name, group_type: g.group_type || '', is_leader: Boolean(g.is_leader) })));
+  });
+
   r.post('/groups', requireRole('volunteer'), requireTeam, (req, res) => {
     const b = req.body || {};
     const campusId = int(b.campus_id);
