@@ -18,6 +18,8 @@ import { helpList } from '../help-content.js';
 import { groupLabels, lowerLabel } from '../lib.js';
 import { formPage } from './forms.js';
 import { myInfoPage } from './myinfo.js';
+import { myTeamsPage } from './my-teams.js';
+import { peoplePage } from './people.js';
 import { myClassesList, classPage, stepPage } from './classes.js';
 import { setCourseLabels, coursesLc } from '../labels.js';
 import { loadThisWeek } from './thisweek.js';
@@ -57,7 +59,7 @@ const atLeast = (role) => app.user && ROLES.indexOf(app.user.role) >= ROLES.inde
 // the sections about people, schedules, chat and tasks are hidden, and a kind note says why.
 const LOCKED_TABS = ['serve', 'chat', 'tasks'];
 const LOCKED_WIDGETS = ['serving', 'tasks', 'thisweek'];
-const LOCKED_PAGES = ['plan', 'classes', 'my-info', 'inbox', 'giving', 'tasks', 'chat', 'form', 'groups', 'attendance'];
+const LOCKED_PAGES = ['plan', 'classes', 'my-info', 'inbox', 'giving', 'tasks', 'chat', 'form', 'groups', 'attendance', 'my-teams', 'find-people'];
 // The bottom bar. Signed-in people get the church's tabs. Visitors and accounts still waiting to be connected have no use for
 // Serve, Chat or Tasks, so those drop off and Events and Give come on (room allowing): Home, Events, Watch, Give, More.
 function tabs() {
@@ -241,7 +243,21 @@ async function route({ soft = false } = {}) {
       if (!canTakeAttendance(app.user)) return mount(el, html`<div class="m-empty">${icon('check')}<p>Taking attendance is for leaders and the attendance team. If you’d like to help count on Sundays, ask the church office.</p></div>`);
       return await attendancePage(el, parts.slice(1), q, { setTitle, isLeader: atLeast('leader'), areas: headcountAreas });
     }
+    if (parts[0] === 'find-people') {
+      // Leaders' People lookup (Quick actions → People): Home is the parent of the search, the search of a person's card. A visitor signs in first.
+      backTo = parts[1] ? '#/find-people' : '#/';
+      drawTabs(barId(app.config.tabs.find((t) => t.type === 'home')));
+      if (!app.user) { location.href = signInHref('/find-people'); return; }
+      return await peoplePage(el, { app, setTitle, id: parts[1] });
+    }
     if (parts[0] === 'groups') { backTo = '#/more'; drawTabs('more'); return await groupsPage(el); }
+    if (parts[0] === 'my-teams') {
+      // Leaders' own screen (Quick actions → Schedule). Home is its parent; a visitor is asked to sign in first.
+      backTo = '#/';
+      drawTabs(barId(app.config.tabs.find((t) => t.type === 'home')));
+      if (!app.user) { location.href = signInHref('/my-teams'); return; }
+      return await myTeamsPage(el, { app, setTitle });
+    }
     if (parts[0] === 'my-info') { backTo = '#/more'; drawTabs('more'); return await myInfoPage(el, { app, setTitle, signInHref }); }
     if (parts[0] === 'inbox') { backTo = '#/more'; drawTabs('more'); return await inbox(el); }
     if (parts[0] === 'giving') {

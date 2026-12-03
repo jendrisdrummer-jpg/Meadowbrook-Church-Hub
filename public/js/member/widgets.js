@@ -238,8 +238,8 @@ export function widget(w, ctx) {
       const leader = atLeastLeader(app.user);
       const acts = [
         leader || sw.attendance ? { label: 'Take attendance', ic: 'check', to: '#/attendance', hot: true } : null,
-        leader ? { label: 'Schedule', ic: 'roster', to: hubHref(app, '#/schedule') } : null,
-        leader ? { label: 'People', ic: 'people', to: hubHref(app, '#/people') } : null,
+        leader ? { label: 'Schedule', ic: 'roster', to: '#/my-teams' } : null,
+        leader ? { label: 'People', ic: 'people', to: '#/find-people' } : null,
       ].filter(Boolean);
       if (!acts.length) return ctx.edit ? placeholder(w, 'Shows leaders their shortcuts') : null;
       return box(w, html`<span class="w-sec">${w.title || 'Quick actions'}</span><div class="w-quick" data-n="${acts.length}">${acts.map((t) => html`<a class="${t.hot ? 'hot' : ''}" href="${t.to}">${icon(t.ic)}<span>${t.label}</span></a>`)}</div>`, { link: '', cls: 'w-bare' });

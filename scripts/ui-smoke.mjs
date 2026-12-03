@@ -193,6 +193,32 @@ async function main() {
     seedLongContent(db);
     smokeLongPerson = db.prepare("SELECT id FROM people WHERE first_name = 'Maximilian-Bartholomew' LIMIT 1").get()?.id || 0;
     smokeLongService = db.prepare('SELECT s.id FROM services s WHERE s.campus_id = (SELECT campus_id FROM people WHERE id = ?) ORDER BY s.starts_at DESC LIMIT 1').get(smokeLongPerson)?.id || 0;
+    // A team leader linked to a person, leading two North teams with upcoming services in every state (waiting, declined, open, not asked
+    // yet, accepted, a very long name), for the member app's My teams screen. Dates run from the real clock; nothing here is date-specific.
+    {
+      const north = db.prepare('SELECT id FROM campuses ORDER BY id LIMIT 1').get().id;
+      const led = db.prepare("SELECT id FROM teams WHERE campus_id = ? AND (name LIKE 'Worship%' OR name LIKE 'Kids%') ORDER BY name DESC").all(north).map((t) => t.id);
+      const lead = Number(db.prepare("INSERT INTO people (first_name, last_name, email, status, campus_id) VALUES ('Terry', 'Teamlead', 'teamlead@meadowbrook.church', 'member', ?)").run(north).lastInsertRowid);
+      db.prepare("INSERT INTO users (email, role, person_id, theme) VALUES ('teamlead@meadowbrook.church', 'leader', ?, 'device')").run(lead);
+      const posOf = (t) => db.prepare('SELECT id FROM positions WHERE team_id = ? ORDER BY sort, id').all(t).map((r) => r.id);
+      const crew = db.prepare("SELECT id FROM people WHERE archived = 0 AND campus_id = ? AND id != ? ORDER BY id LIMIT 12 OFFSET 20").all(north, lead).map((r) => r.id);
+      const svc = (days, title) => Number(db.prepare("INSERT INTO services (campus_id, title, starts_at) VALUES (?, ?, strftime('%Y-%m-%dT10:00', date('now', ?)))").run(north, title, `+${days} days`).lastInsertRowid);
+      const need = (s, pos, n) => db.prepare('INSERT INTO service_needs (service_id, position_id, count) VALUES (?, ?, ?)').run(s, pos, n);
+      const give = (s, pos, person, status, sent, reason = '') => db.prepare('INSERT INTO assignments (service_id, position_id, person_id, status, decline_reason, sent_at) VALUES (?, ?, ?, ?, ?, ?)').run(s, pos, person, status, reason, sent ? "2020-01-01 00:00:00" : null);
+      led.forEach((t, i) => {
+        db.prepare('INSERT INTO team_members (team_id, person_id, position_id, is_leader) VALUES (?, ?, ?, 1)').run(t, lead, posOf(t)[0]);
+        const [a, b] = posOf(t);
+        for (const [days, title] of [[5, 'My teams smoke one'], [12, 'My teams smoke two'], [26, 'My teams smoke three']]) {
+          const s = svc(days, `${title} ${i}`);
+          need(s, a, 2); need(s, b, 1);
+          give(s, a, crew[0], 'accepted', true);
+          give(s, a, crew[1], 'pending', true);
+          give(s, b, crew[2], 'declined', true, days === 5 ? 'Out of town that weekend, so sorry about the short notice' : '');
+          if (days === 12) give(s, b, crew[3], 'pending', false);
+          if (days === 26) give(s, a, smokeLongPerson, 'pending', true);
+        }
+      });
+    }
     // The leader is named a manager of the demo course: the Courses menu appears for managers (and only for them below staff).
     db.prepare("INSERT INTO class_managers (class_id, user_id) SELECT 1, id FROM users WHERE email = 'leader@meadowbrook.church'").run();
     db.close();
@@ -2185,7 +2211,7 @@ async function main() {
           }
           await ctx.close();
         }
-        // App to Hub and back (390px): a leader taps Schedule on app Home (Take attendance now opens inside the app), the Hub shows "Back to the app", its Home goes
+        // App to Hub and back (390px): a leader taps More → Staff dashboard (Take attendance, Schedule and People now open inside the app), the Hub shows "Back to the app", its Home goes
         // back to /app/; a Hub opened directly (a fresh page) keeps its own Home and shows no bar.
         {
           const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
@@ -2194,9 +2220,9 @@ async function main() {
           page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
           await login(page, 'leader@meadowbrook.church');
           await page.goto(`${base}/app/#/`);
-          await page.waitForSelector('.w-quickactions .w-quick a', { timeout: 6000 }).catch(() => problems.push('no Quick actions on app Home'));
-          await page.click('.w-quickactions a:has-text("Schedule")').catch(() => problems.push('Schedule link missing'));
-          await page.waitForURL(/\/#\/schedule/, { timeout: 6000 }).catch(() => problems.push(`did not reach the Hub (${page.url()})`));
+          await page.goto(`${base}/app/#/more`);
+          await page.click('a:has-text("Staff dashboard")').catch(() => problems.push('Staff dashboard link missing'));
+          await page.waitForURL((u) => !u.pathname.startsWith('/app'), { timeout: 6000 }).catch(() => problems.push(`did not reach the Hub (${page.url()})`));
           await page.waitForSelector('[data-appback]', { timeout: 6000 }).catch(() => problems.push('no Back to the app bar'));
           const bar = await page.evaluate(() => { const b = document.querySelector('[data-appback]'); const r = b?.getBoundingClientRect(); return { h: r ? Math.round(r.height) : 0, text: b?.textContent.trim(), hash: location.hash, top: r ? Math.round(r.top) : -1 }; });
           if (bar.h < 44) problems.push(`the back bar is ${bar.h}px tall`);
@@ -2210,9 +2236,9 @@ async function main() {
           await page.waitForSelector('[data-bottomnav] a[data-path="/"]', { timeout: 6000 });
           if (await page.locator('[data-appback]').count()) problems.push('the back bar stayed after returning to the app');
           // The back bar itself also returns.
-          await page.goto(`${base}/app/#/`);
-          await page.click('.w-quickactions a:has-text("People")');
-          await page.waitForSelector('[data-appback]', { timeout: 6000 }).catch(() => problems.push('no back bar from People'));
+          await page.goto(`${base}/app/#/more`);
+          await page.click('a:has-text("Staff dashboard")');
+          await page.waitForSelector('[data-appback]', { timeout: 6000 }).catch(() => problems.push('no back bar from Staff dashboard'));
           await page.click('[data-appback]');
           await page.waitForURL(`${base}/app/`, { timeout: 6000 }).catch(() => problems.push('the back bar did not return to the app'));
           // A fresh page (a bookmark): the Hub's Home stays the dashboard, no bar.
@@ -2623,6 +2649,261 @@ async function main() {
             await ctx.close();
           }
         }
+      }
+    }
+    // My teams (leaders, in the member app): a team leader at 390px in light and dark, and at 320 and 360px with 130% text. It checks the
+    // sections, that Remind and Find a replacement open their dialogs and work, that every tap target is 44px, nothing scrolls sideways, and the
+    // Hub link carries the back bar. Then a campus-limited staffer, a volunteer (kind note, no request) and a waiting account (the waiting note).
+    if (!only || only === 'app') {
+      const login = async (page, email) => {
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', email);
+        await page.click('#dev button');
+        await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+        await page.goto(`${base}/app/`).catch(() => {});
+        await page.waitForURL(`${base}/app/**`, { timeout: 8000 });
+      };
+      const measure = (width) => page => page.evaluate((vw) => {
+        const out = [];
+        if (document.documentElement.scrollWidth - vw > 1) out.push(`the page scrolls sideways by ${document.documentElement.scrollWidth - vw}px`);
+        for (const el of document.querySelectorAll('.mt-svc *, .mt-needs *, .mt-chips *')) {
+          const box = el.closest('.mt-svc, .mt-needs, .mt-chips');
+          const a = el.getBoundingClientRect();
+          const b = box.getBoundingClientRect();
+          if (a.width && (a.right > b.right + 1 || a.left < b.left - 1)) out.push(`${el.tagName}.${el.className} sticks out of its box`);
+        }
+        for (const t of document.querySelectorAll('.mt-needs .btn, .mt-needs summary, .mt-chips .chip, .mt-msg, .mt-plan, .mt-later, .mt-full .btn')) if (t.getBoundingClientRect().height < 43.5) out.push(`${t.className || t.tagName} is ${Math.round(t.getBoundingClientRect().height)}px tall (needs 44)`);
+        return [...new Set(out)];
+      }, width);
+      for (const scheme of ['light', 'dark']) {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+        const page = await ctx.newPage();
+        const problems = [];
+        const sent = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => { if (r.url().startsWith(base) && (r.status() >= 500 || (r.status() === 403 && r.url().includes('/api/')))) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+        page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/api/')) sent.push(`${r.method()} ${r.url().slice(base.length)} ${r.headers()['x-mb'] ? '' : 'NO x-mb'}`); });
+        await login(page, 'teamlead@meadowbrook.church');
+        // Quick actions → Schedule opens the app's own screen.
+        await page.evaluate(() => { location.hash = '#/'; });
+        await page.waitForSelector('.w-quick a[href="#/my-teams"]', { timeout: 6000 }).catch(() => problems.push('Quick actions has no in-app Schedule tile'));
+        await page.click('.w-quick a[href="#/my-teams"]').catch(() => {});
+        await page.waitForSelector('[data-mt-needs]', { timeout: 8000 }).catch(() => problems.push('My teams drew no “Needs you” card'));
+        const text = await page.evaluate(() => document.body.textContent);
+        for (const ph of ['Needs you', 'Who hasn’t replied', 'Open spots and declines', 'Declined', 'Open spot', 'Not asked yet', 'Waiting for a reply', 'Accepted', 'Coming up', 'Open full schedule']) if (!text.includes(ph)) problems.push(`the screen does not say “${ph}”`);
+        if (await page.locator('[data-service]').count() < 4) problems.push('fewer than four services listed');
+        if (await page.locator('.mt-chips .chip').count() < 3) problems.push('no team picker (All teams and two teams)');
+        if (!(await page.locator('[data-message-team]').count())) problems.push('no way to message a team');
+        const hub = await page.getAttribute('[data-open-hub]', 'href').catch(() => '');
+        if (!/#\/schedule\?from=app/.test(hub || '')) problems.push(`Open full schedule does not carry the back bar (${hub})`);
+        problems.push(...(await measure(390)(page)));
+        await page.screenshot({ path: path.join(out, `app-myteams-leader-phone-${scheme}.png`), fullPage: true });
+        if (scheme === 'light') {
+          // Weeks five to eight are one tap away.
+          if (await page.locator('[data-later]').count()) {
+            const n0 = await page.locator('[data-service]').count();
+            await page.click('[data-later]');
+            if ((await page.locator('[data-service]').count()) <= n0) problems.push('“Show more services” did not add any');
+          }
+          // Pick one team: the list narrows and a Message button shows; then back to all.
+          await page.click('.mt-chips .chip:nth-child(2)');
+          if (!(await page.locator('.mt-msg').count())) problems.push('picking a team shows no Message button');
+          await page.screenshot({ path: path.join(out, `app-myteams-leader-phone-${scheme}-one-team.png`), fullPage: true });
+          await page.click('.mt-chips .chip:first-child');
+          // Remind: asks first, then reminds (or says everyone was reminded recently).
+          await page.click('[data-remind]');
+          await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Remind did not ask first'));
+          await page.screenshot({ path: path.join(out, `app-myteams-leader-phone-${scheme}-remind.png`) });
+          await page.click('dialog[open] button[type=submit]');
+          if (!(await toastHas(page, 'eminded'))) problems.push('Remind did not say what it did');
+          // Find a replacement: the Hub's own picker opens; choosing someone adds a draft, shown under Not asked yet.
+          await page.click('[data-find]');
+          await page.waitForSelector('dialog[open] .picker-list button', { timeout: 5000 }).catch(() => problems.push('Find a replacement did not list anyone'));
+          await page.screenshot({ path: path.join(out, `app-myteams-leader-phone-${scheme}-replacement.png`) });
+          const draftText = () => page.locator('[data-mt-drafts]').textContent().catch(() => '');
+          const before = await draftText();
+          await page.click('dialog[open] .picker-list button').catch(() => {});
+          // Anything the Hub would ask first (away, double-booked, other campus) is agreed to, as a leader would.
+          for (let i = 0; i < 3; i++) {
+            await page.waitForTimeout(500);
+            const more = page.locator('dialog[open] button[type=submit], dialog[open] [data-anyway]').first();
+            if (!(await more.count())) break;
+            await more.click().catch(() => {});
+          }
+          await page.waitForTimeout(600);
+          if ((await draftText()) === before) problems.push('a replacement did not add to Not asked yet');
+          // Send requests asks first.
+          if (await page.locator('[data-send]').count()) {
+            await page.click('[data-send]');
+            await page.waitForSelector('dialog[open]', { timeout: 3000 }).catch(() => problems.push('Send did not ask first'));
+            await page.screenshot({ path: path.join(out, `app-myteams-leader-phone-${scheme}-send.png`) });
+            await page.click('dialog[open] button[type=submit]');
+            await page.waitForTimeout(600);
+          }
+          if (sent.some((x) => x.includes('NO x-mb'))) problems.push(`a request went without x-mb: ${sent.filter((x) => x.includes('NO x-mb')).join(', ')}`);
+          if (!sent.some((x) => x.includes('/remind'))) problems.push('no reminder was sent');
+          // Open full schedule leaves the app for the Hub, which offers a way back.
+          await page.click('[data-open-hub]');
+          await page.waitForURL(`${base}/#/schedule`, { timeout: 6000 }).catch(() => problems.push(`Open full schedule did not reach the Hub's Schedule (${page.url()})`));
+          if (!(await page.locator('.app-back').count())) problems.push('the Hub schedule opened from the app shows no “Back to the app” bar');
+        }
+        results.push({ area: 'app', page: `/my-teams (team leader, ${scheme})`, who: 'leader', size: 'phone', ok: !problems.length, problems, screenshot: `app-myteams-leader-phone-${scheme}.png` });
+        await ctx.close();
+      }
+      for (const width of [320, 360]) {
+        const zoom = 130;
+        const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true, colorScheme: width === 320 ? 'dark' : 'light' });
+        const page = await ctx.newPage();
+        const problems = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        await login(page, 'teamlead@meadowbrook.church');
+        await page.evaluate(() => { location.hash = '#/my-teams'; });
+        await page.waitForSelector('[data-mt-needs]', { timeout: 8000 }).catch(() => problems.push('My teams drew no “Needs you” card'));
+        await page.addStyleTag({ content: `html { font-size: ${zoom}% !important; }` });
+        await page.waitForTimeout(600);
+        problems.push(...(await measure(width)(page)));
+        await page.screenshot({ path: path.join(out, `app-myteams-leader-${width}-${zoom}.png`), fullPage: true });
+        results.push({ area: 'app', page: `/my-teams (team leader, ${width}px, ${zoom}% text)`, who: 'leader', size: 'phone', ok: !problems.length, problems, screenshot: `app-myteams-leader-${width}-${zoom}.png` });
+        await ctx.close();
+      }
+      // Others: a campus-limited staffer sees their own campus's teams (or a kind note), a volunteer a kind note without any request, a waiting account the waiting note.
+      for (const [who, email, want, tag] of [['staff', 'south@meadowbrook.church', null, 'staff'], ['volunteer', 'volunteer@meadowbrook.church', /This page is for team leaders/, 'volunteer'], ['waiting', 'waiting@meadowbrook.church', /Almost there/, 'waiting']]) {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+        const page = await ctx.newPage();
+        const problems = [];
+        const api = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+        page.on('request', (r) => { if (r.url().includes('/api/schedule') || r.url().includes('/remind')) api.push(r.url().slice(base.length)); });
+        await login(page, email);
+        await page.evaluate(() => { location.hash = '#/my-teams'; });
+        await page.waitForTimeout(1200);
+        const body = await page.evaluate(() => ({ text: document.body.textContent, bad: [...document.querySelectorAll('.alert.bad')].map((a) => a.textContent.trim()), over: document.documentElement.scrollWidth - 390 }));
+        if (want && !want.test(body.text)) problems.push(`${tag}: expected ${want}`);
+        if (body.bad.length) problems.push(`${tag}: an error showed: ${body.bad.join(' | ')}`);
+        if (body.over > 1) problems.push(`${tag}: sideways scroll`);
+        if (tag !== 'staff' && api.length) problems.push(`${tag}: asked the server for the schedule (${api.join(', ')})`);
+        if (tag === 'staff') {
+          const names = await page.evaluate(() => [...document.querySelectorAll('.mt-team-name')].map((e) => e.textContent.trim()));
+          if (names.some((n) => /· North/.test(n))) problems.push(`staff limited to South sees North teams: ${names.join(', ')}`);
+        }
+        await page.screenshot({ path: path.join(out, `app-myteams-${tag}-phone.png`), fullPage: true });
+        results.push({ area: 'app', page: `/my-teams (${tag})`, who, size: 'phone', ok: !problems.length, problems, screenshot: `app-myteams-${tag}-phone.png` });
+        await ctx.close();
+      }
+    }
+    // People lookup (leaders, in the member app): search then a person card at 390px in light and dark, and the long-named person at 320 and 360px
+    // with 130% text; Call, Text and Email links, 44px targets, no sideways scroll, Back keeping the search, and Open in Hub carrying the back bar.
+    // Then a campus-limited staffer, a volunteer (a kind note and no request to People) and a waiting account (the waiting note).
+    if (!only || only === 'app') {
+      const login = async (page, email) => {
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', email);
+        await page.click('#dev button');
+        await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+        await page.goto(`${base}/app/`).catch(() => {});
+        await page.waitForURL(`${base}/app/**`, { timeout: 8000 });
+      };
+      const measure = (width) => (page) => page.evaluate((vw) => {
+        const out = [];
+        if (document.documentElement.scrollWidth - vw > 1) out.push(`the page scrolls sideways by ${document.documentElement.scrollWidth - vw}px`);
+        for (const el of document.querySelectorAll('.pp-card *, .pp-list *, [data-pp-teams] *, [data-pp-groups] *, [data-pp-household] *')) {
+          const box = el.closest('.card');
+          const a = el.getBoundingClientRect();
+          const b = box.getBoundingClientRect();
+          if (a.width && (a.right > b.right + 1 || a.left < b.left - 1)) out.push(`${el.tagName}.${el.className} sticks out of its box`);
+        }
+        for (const t of document.querySelectorAll('.pp-actions .btn, .pp-list a, .pp-rows a, .pp-full .btn, .pp-search input')) if (t.getBoundingClientRect().height < 43.5) out.push(`${t.className || t.tagName} is ${Math.round(t.getBoundingClientRect().height)}px tall (needs 44)`);
+        return [...new Set(out)];
+      }, width);
+      for (const scheme of ['light', 'dark']) {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+        const page = await ctx.newPage();
+        const problems = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => { if (r.url().startsWith(base) && (r.status() >= 500 || (r.status() === 403 && r.url().includes('/api/')))) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+        await login(page, 'leader@meadowbrook.church');
+        await page.evaluate(() => { location.hash = '#/'; });
+        await page.waitForSelector('.w-quick a[href="#/find-people"]', { timeout: 6000 }).catch(() => problems.push('Quick actions has no in-app People tile'));
+        await page.click('.w-quick a[href="#/find-people"]').catch(() => {});
+        await page.waitForSelector('[data-pp-hint]', { timeout: 6000 }).catch(() => problems.push('the empty search shows no hint'));
+        problems.push(...(await measure(390)(page)));
+        await page.screenshot({ path: path.join(out, `app-people-leader-phone-${scheme}-empty.png`), fullPage: true });
+        await page.fill('.pp-search input', 'zzqqxx');
+        await page.waitForSelector('[data-pp-none]', { timeout: 6000 }).catch(() => problems.push('a search with no match shows no kind note'));
+        await page.fill('.pp-search input', 'Maximilian');
+        await page.waitForSelector('[data-pp-list] a', { timeout: 6000 }).catch(() => problems.push('searching for Maximilian found no one'));
+        problems.push(...(await measure(390)(page)));
+        await page.screenshot({ path: path.join(out, `app-people-leader-phone-${scheme}-results.png`), fullPage: true });
+        await page.click('[data-pp-list] a');
+        await page.waitForSelector('[data-pp-card]', { timeout: 6000 }).catch(() => problems.push('tapping a person did not open the card'));
+        const t = await page.evaluate(() => document.body.textContent);
+        for (const ph of ['Teams', 'Open in Hub']) if (!t.includes(ph)) problems.push(`the card does not say “${ph}”`);
+        const hrefs = await page.evaluate(() => ({ call: document.querySelector('[data-call]')?.getAttribute('href'), text: document.querySelector('[data-text]')?.getAttribute('href'), mail: document.querySelector('[data-email]')?.getAttribute('href'), hub: document.querySelector('[data-open-hub]')?.getAttribute('href') }));
+        if (hrefs.call && !/^tel:\+?\d+$/.test(hrefs.call)) problems.push(`odd call link ${hrefs.call}`);
+        if (hrefs.text && !/^sms:\+?\d+$/.test(hrefs.text)) problems.push(`odd text link ${hrefs.text}`);
+        if (hrefs.mail && !/^mailto:[^\s?&]+$/.test(hrefs.mail)) problems.push(`odd email link ${hrefs.mail}`);
+        if (!/#\/people\/\d+\?from=app/.test(hrefs.hub || '')) problems.push(`Open in Hub does not carry the back bar (${hrefs.hub})`);
+        if (!hrefs.call && !hrefs.mail && !(await page.locator('[data-pp-nocontact]').count())) problems.push('no contact buttons and no “No phone or email” note');
+        problems.push(...(await measure(390)(page)));
+        await page.screenshot({ path: path.join(out, `app-people-leader-phone-${scheme}-card.png`), fullPage: true });
+        if (scheme === 'light') {
+          // Back returns to the search with what was typed.
+          await page.click('.m-back');
+          await page.waitForSelector('.pp-search input', { timeout: 6000 });
+          await page.waitForSelector('[data-pp-list] a', { timeout: 6000 }).catch(() => problems.push('Back lost the search results'));
+          if ((await page.inputValue('.pp-search input')) !== 'Maximilian') problems.push('Back lost what was typed');
+          // Open in Hub leaves for the Hub's own page, which offers a way back.
+          await page.click('[data-pp-list] a');
+          await page.waitForSelector('[data-open-hub]', { timeout: 6000 });
+          await page.click('[data-open-hub]');
+          await page.waitForURL(new RegExp(`${base}/#/people/\\d+$`), { timeout: 6000 }).catch(() => problems.push(`Open in Hub did not reach the Hub's person page (${page.url()})`));
+          if (!(await page.locator('.app-back').count())) problems.push('the Hub opened from the app shows no “Back to the app” bar');
+        }
+        results.push({ area: 'app', page: `/find-people (team leader, ${scheme})`, who: 'leader', size: 'phone', ok: !problems.length, problems, screenshot: `app-people-leader-phone-${scheme}-card.png` });
+        await ctx.close();
+      }
+      for (const width of [320, 360]) {
+        const zoom = 130;
+        const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true, colorScheme: width === 320 ? 'dark' : 'light' });
+        const page = await ctx.newPage();
+        const problems = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        await login(page, 'leader@meadowbrook.church');
+        await page.evaluate(() => { location.hash = '#/find-people'; });
+        await page.addStyleTag({ content: `html { font-size: ${zoom}% !important; }` });
+        await page.fill('.pp-search input', 'Maximilian');
+        await page.waitForSelector('[data-pp-list] a', { timeout: 6000 }).catch(() => problems.push('searching found no one'));
+        problems.push(...(await measure(width)(page)));
+        await page.screenshot({ path: path.join(out, `app-people-leader-${width}-${zoom}-results.png`), fullPage: true });
+        await page.click('[data-pp-list] a');
+        await page.waitForSelector('[data-pp-card]', { timeout: 6000 }).catch(() => problems.push('the card did not open'));
+        await page.waitForTimeout(400);
+        problems.push(...(await measure(width)(page)));
+        await page.screenshot({ path: path.join(out, `app-people-leader-${width}-${zoom}-card.png`), fullPage: true });
+        results.push({ area: 'app', page: `/find-people (team leader, ${width}px, ${zoom}% text)`, who: 'leader', size: 'phone', ok: !problems.length, problems, screenshot: `app-people-leader-${width}-${zoom}-card.png` });
+        await ctx.close();
+      }
+      for (const [who, email, want, tag] of [['staff', 'south@meadowbrook.church', null, 'staff'], ['volunteer', 'volunteer@meadowbrook.church', /Looking people up is for team leaders/, 'volunteer'], ['waiting', 'waiting@meadowbrook.church', /Almost there/, 'waiting']]) {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+        const page = await ctx.newPage();
+        const problems = [];
+        const calls = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+        page.on('request', (r) => { if (/\/api\/people/.test(r.url())) calls.push(r.url().slice(base.length)); });
+        await login(page, email);
+        await page.evaluate(() => { location.hash = '#/find-people'; });
+        await page.waitForTimeout(1000);
+        if (tag === 'staff') { await page.fill('.pp-search input', 'a'); await page.fill('.pp-search input', 'an'); await page.waitForTimeout(900); }
+        const body = await page.evaluate(() => ({ text: document.body.textContent, bad: [...document.querySelectorAll('.alert.bad')].map((a) => a.textContent.trim()), over: document.documentElement.scrollWidth - 390 }));
+        if (want && !want.test(body.text)) problems.push(`${tag}: expected ${want}`);
+        if (body.bad.length) problems.push(`${tag}: an error showed: ${body.bad.join(' | ')}`);
+        if (body.over > 1) problems.push(`${tag}: sideways scroll`);
+        if (tag !== 'staff' && calls.length) problems.push(`${tag}: asked the server for people (${calls.join(', ')})`);
+        await page.screenshot({ path: path.join(out, `app-people-${tag}-phone.png`), fullPage: true });
+        results.push({ area: 'app', page: `/find-people (${tag})`, who, size: 'phone', ok: !problems.length, problems, screenshot: `app-people-${tag}-phone.png` });
+        await ctx.close();
       }
     }
     // "Delete my account": the member app screen as a linked person (light and dark) and as a waiting account, sending the

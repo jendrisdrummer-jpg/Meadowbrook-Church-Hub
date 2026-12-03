@@ -132,6 +132,30 @@ a.w:hover { text-decoration: none; }
 .m-waiting .ic { width: 36px; height: 36px; color: var(--accent-text); }
 .m-banner { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); color: var(--text); margin-bottom: 14px; }
 .m-banner .grow { margin-right: auto; font-size: 0.875rem; }
+/* People lookup (leaders): a search box, a list of people, then a simple card with Call, Text and Email. */
+.pp-search { margin-bottom: 10px; }
+.pp-search .field { margin-bottom: 0; }
+.pp-list a, .pp-rows a { min-height: 56px; }
+.pp-who { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; hyphens: manual; }
+.pp-who .muted { overflow-wrap: anywhere; }
+.pp-more { margin: 8px 4px 0; }
+.pp-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.pp-id { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; hyphens: manual; }
+.pp-id h2 { margin: 0; }
+.avatar.pp-photo { width: 72px; height: 72px; flex: none; font-size: 1.5rem; }
+.pp-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pp-actions[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pp-actions[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
+.pp-actions .btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; padding: 8px 4px; text-decoration: none; }
+.pp-actions .btn .ic { width: 22px; height: 22px; }
+.pp-contact { display: grid; gap: 4px; margin-top: 12px; overflow-wrap: anywhere; }
+.pp-contact > span { min-height: 24px; }
+.pp-lines { margin: 0; padding: 0; list-style: none; }
+.pp-lines li { display: flex; align-items: center; gap: 8px; min-height: 44px; overflow-wrap: anywhere; hyphens: manual; }
+.pp-lines li .grow { min-width: 0; }
+.pp-lines .ic { flex: none; color: var(--muted); }
+.pp-card h2, [data-pp-household] h2, [data-pp-teams] h2, [data-pp-groups] h2 { font-size: 1.0625rem; }
+.pp-full .btn { width: 100%; min-height: 44px; justify-content: center; }
 .m-plan-row:first-child { border-top: 0; }
 .m-plan-row { display: grid; grid-template-columns: 4.5rem 1fr; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
 .m-plan-row.section { grid-template-columns: 1fr; background: var(--panel-2); margin: 0 -16px; padding: 8px 16px; font-weight: 700; }
@@ -176,6 +200,39 @@ a.w:hover { text-decoration: none; }
 .m-pos { padding: 2px 0; }
 .m-pos .is-me { color: var(--accent-text); }
 .m-chips .chip .dot { width: 8px; height: 8px; }
+/* My teams (leaders): a "Needs you" card, then the next weeks of services with who is serving in which role. */
+.mt-chips { margin-top: 4px; }
+.mt-msg { display: flex; width: 100%; min-height: 44px; justify-content: center; margin: 6px 0 10px; text-decoration: none; }
+.mt-needs h2, .mt-h { margin: 0 0 6px; }
+.mt-h { margin: 18px 4px 8px; font-size: 1.125rem; }
+.mt-group + .mt-group { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.mt-group h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 0.9375rem; }
+.mt-block + .mt-block { margin-top: 8px; }
+.mt-block-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-height: 44px; }
+.mt-block-head .grow { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; hyphens: manual; }
+.mt-block-head .btn { flex: none; }
+.mt-gap { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 8px 0; }
+.mt-gap + .mt-gap { border-top: 1px solid var(--line); }
+.mt-gap-what { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; hyphens: manual; }
+.mt-gap .btn { flex: none; min-height: 44px; }
+.mt-more > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-size: 0.9375rem; font-weight: 600; color: var(--accent-text); }
+.mt-lines { margin: 0 0 4px; padding: 0; list-style: none; }
+.mt-lines li { display: grid; grid-template-columns: minmax(0, 1fr); padding: 6px 0; overflow-wrap: anywhere; hyphens: manual; }
+.mt-ok { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 0; }
+.mt-ok .ic { flex: none; width: 20px; height: 20px; color: var(--good); }
+.mt-svc-head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 8px; }
+.mt-svc-head .grow { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.mt-flags { display: flex; flex-wrap: wrap; gap: 6px; }
+.mt-team + .mt-team { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.mt-team-name { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 0.875rem; font-weight: 700; }
+.mt-pos { padding: 4px 0; }
+.mt-people { margin: 2px 0 0; padding: 0; list-style: none; }
+.mt-person { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 4px 0; }
+.mt-name { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; hyphens: manual; }
+.mt-plan { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin-top: 4px; font-weight: 600; text-decoration: none; }
+.mt-later { display: flex; width: 100%; min-height: 44px; justify-content: center; margin-top: 12px; }
+.mt-full { margin-top: 18px; }
+.mt-full .btn { width: 100%; min-height: 44px; justify-content: center; }
 
 /* Events */
 .ev-list { padding-top: 2px; padding-bottom: 2px; }
