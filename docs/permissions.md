@@ -307,6 +307,7 @@ Home's attention counts (`attention()` in `dashboard.js`) are limited to the per
 | `POST /services/:id/assignments` | `allow_other_campus` works only for staff and up, or an account with no campus limit |
 | `POST /services/:id/remind` | Without `team_id`, nothing they may remind gives `{reminded: 0, skipped: 0}`, not 403 |
 | Decline notifications | The person who sent the request hears of a decline only while they still lead that team or are staff |
+| Member app **People lookup** (`#/find-people`, Quick actions → People) | Nothing new for anyone. Search and the card use `GET /people?q=` and `GET /people/:id` as the Hub does: leader and up (volunteers and waiting accounts get 403, and the screen doesn't ask), at the account's campuses (a campus-limited account gets 403 for a person at another campus), contact details as leaders have always had them, notes and health information staff only (never shown in the app). The one new route, `GET /people/:id/groups`, is read only and no wider than the groups page: a group appears only when the caller could open it (they run it at its campus, or are in it), never an archived one, names only. Tested in `test/app-people.test.js` |
 
 ## Campus-limited admins
 

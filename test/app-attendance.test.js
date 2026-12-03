@@ -129,9 +129,9 @@ test('pull to refresh: resistance, a threshold of about 70px, a cap, and only do
   assert.equal(isPull(0, -30), false); // upward is scrolling
   assert.equal(isPull(0, 3), false);   // too small to tell
 });
-test('Quick actions: Take attendance opens in the app; Schedule and People still go to the Hub', () => {
+test('Quick actions: Take attendance opens in the app; Schedule still goes to the Hub and People opens the in-app lookup', () => {
   const src = fs.readFileSync(new URL('../public/js/member/widgets.js', import.meta.url), 'utf8');
   assert.match(src, /label: 'Take attendance'[^\n]*to: '#\/attendance'/);
   assert.match(src, /label: 'Schedule'[^\n]*hubHref\(app, '#\/schedule'\)/);
-  assert.match(src, /label: 'People'[^\n]*hubHref\(app, '#\/people'\)/);
+  assert.match(src, /label: 'People'[^\n]*to: '#\/find-people'/);
 });
