@@ -2,7 +2,7 @@
 // top. Pick someone from the team list, then click open spots (or drag them onto a spot).
 import { get, post, del, html, raw, mount, icon, avatar, displayName, dialog, toast, fail, fmtDate, fmtTime, today } from '../lib.js';
 import { state, setTitle, campusName, can } from '../app.js';
-import { assignDialog, scheduleOne, sendRequests, reachPill, reachShort } from '../scheduling.js';
+import { assignDialog, scheduleOne, sendRequests, reachPill, reachShort, remindTeamAcrossServices } from '../scheduling.js';
 
 const KEY = 'mb.schedule';
 const STATUS = { pending: 'Waiting for a reply', accepted: 'Accepted', declined: 'Declined', draft: 'Not asked yet' };
@@ -270,24 +270,8 @@ export default async function schedule(el) {
   });
 
   // Remind one team across the month: the same reminder as on a service, once per upcoming service.
-  remindBtn.addEventListener('click', async () => {
-    const team = teams.find((t) => t.id === teamId);
-    const list = waitingFor();
-    const n = list.reduce((a, w) => a + w.n, 0);
-    if (!team || !n) return;
-    const ok = await dialog({
-      title: 'Remind people?', submit: 'Send reminders',
-      body: html`<p>Send a friendly reminder to ${n} ${n === 1 ? 'person' : 'people'} on <b>${team.name}</b> who haven’t replied yet, across ${list.length} upcoming ${list.length === 1 ? 'service' : 'services'}? Anyone reminded in the last 12 hours is skipped.</p>`,
-    });
-    if (!ok) return;
-    let reminded = 0;
-    let skipped = 0;
-    try {
-      for (const w of list) {
-        try { const r = await post(`/services/${w.id}/remind`, { team_id: teamId }); reminded += r.reminded; skipped += r.skipped; } catch (err) { if (err.status === 403) throw err; /* a service that already happened */ }
-      }
-      toast(reminded ? `Reminded ${reminded} ${reminded === 1 ? 'person' : 'people'}${skipped ? ` (${skipped} reminded recently, skipped)` : ''}.` : 'Everyone was already reminded in the last 12 hours.');
-    } catch (err) { fail(err); }
+  remindBtn.addEventListener('click', () => {
+    remindTeamAcrossServices(teams.find((t) => t.id === teamId), waitingFor());
   });
 
   document.querySelector('[data-actions] [data-fill]').addEventListener('click', async () => {

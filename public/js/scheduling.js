@@ -157,3 +157,24 @@ export async function remindUnanswered(serviceId, count, teamId = null) {
   toast(r.reminded ? `Reminded ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}${r.skipped ? ` (${r.skipped} reminded recently, skipped)` : ''}.` : 'Everyone was already reminded in the last 12 hours.');
   return true;
 }
+
+// Reminds one team across several upcoming services: the same reminder as on a service, once per service, with the same 12-hour
+// skip. `list` is [{ id, n }] (n = people asked and not yet replied). Asks first; resolves to true once sent.
+export async function remindTeamAcrossServices(team, list) {
+  const n = list.reduce((a, w) => a + w.n, 0);
+  if (!team || !n) return false;
+  const ok = await dialog({
+    title: 'Remind people?', submit: 'Send reminders',
+    body: html`<p>Send a friendly reminder to ${n} ${n === 1 ? 'person' : 'people'} on <b>${team.name}</b> who haven’t replied yet, across ${list.length} upcoming ${list.length === 1 ? 'service' : 'services'}? Anyone reminded in the last 12 hours is skipped.</p>`,
+  });
+  if (!ok) return false;
+  let reminded = 0;
+  let skipped = 0;
+  try {
+    for (const w of list) {
+      try { const r = await post(`/services/${w.id}/remind`, { team_id: team.id }); reminded += r.reminded; skipped += r.skipped; } catch (err) { if (err.status === 403) throw err; /* a service that already happened */ }
+    }
+    toast(reminded ? `Reminded ${reminded} ${reminded === 1 ? 'person' : 'people'}${skipped ? ` (${skipped} reminded recently, skipped)` : ''}.` : 'Everyone was already reminded in the last 12 hours.');
+  } catch (err) { fail(err); return false; }
+  return true;
+}

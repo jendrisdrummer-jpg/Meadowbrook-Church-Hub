@@ -1,7 +1,7 @@
 // App Builder: choose the member app's tabs and home screen, with a live phone preview.
 import { get, put, api, html, raw, mount, icon, options, toast, fail, chips, confirm, dialog, shrinkImage, scrollBehavior } from '../lib.js';
 import { setTitle } from '../app.js';
-import { WIDGETS, GROUPS, AUDIENCES, NARROWABLE, ICONS, MAX_LINKS, QUICK_MIN, QUICK_MAX, QUICK_LABEL_MAX, QUICK_DESTS, quickTilesOf, DEFAULT_APP, linkableTab, audienceOf, isLocked, widthOf, countChanges } from '../app-widgets.js';
+import { WIDGETS, GROUPS, AUDIENCES, LEVELS, LEVEL_IDS, ceilingOf, levelsOf, itemLevelsOf, levelsLabel, ICONS, MAX_LINKS, QUICK_MIN, QUICK_MAX, QUICK_LABEL_MAX, QUICK_DESTS, quickTilesOf, DEFAULT_APP, linkableTab, audienceOf, isLocked, widthOf, countChanges } from '../app-widgets.js';
 
 // [short name, what it does]. The long text sits behind a small "?" so rows stay short on a phone.
 const TAB_INFO = {
@@ -19,6 +19,8 @@ const TAB_INFO = {
 };
 const WIDGET_ICON = { countdown: 'clock', events: 'calendar', button: 'link', image: 'image', welcome: 'home', serving: 'calendar', thisweek: 'clock', tasks: 'tasks', times: 'clock', watch: 'play', sermon: 'video', text: 'edit', announcement: 'bell', linklist: 'menu', quicklinks: 'link', attention: 'alert', weekservices: 'calendar', quickactions: 'check', lastsunday: 'chart', biblestudies: 'book', lifegroups: 'people' };
 const MAX_TABS = 5;
+// "See it as": you as you are signed in, or any one level.
+const AS_OPTIONS = [{ value: 'me', label: 'Me, as I’m signed in' }, ...LEVELS.map((l) => ({ value: l.id, label: l.label }))];
 
 // What this widget is called in the list: the words on it, or its kind when it has none.
 const customName = (w) => (w.type === 'button' ? w.label : w.title) || '';
@@ -43,9 +45,23 @@ function targetField(path, o, { optional = '', label = 'Opens' } = {}) {
     ${needsTarget(o) ? html`<p class="b-hint">Choose where it opens</p>` : ''}`;
 }
 
-// "Everyone", "Visitors", "Signed in", "Leaders" or "Staff": who a card is for, as a small tag.
-const tag = (w) => html`<span class="b-tag b-tag-${audienceOf(w)}">${AUDIENCES[audienceOf(w)]}</span>`;
-const WHO_TEXT = { visitors: 'Visitors and people waiting to be connected. Members never see it.', members: 'Signed-in people.', leaders: 'Leaders and staff, only what their role already lets them see in the hub.', staff: 'Staff and admins only. Leaders, volunteers, visitors and people waiting to be connected never see it, even with a switch like Bible studies.' };
+// "Everyone", "Visitors", "Leaders, Staff"…: who a card is for, as a small tag.
+const tag = (w) => html`<span class="b-tag b-tag-${Array.isArray(w.levels) ? 'custom' : audienceOf(w)}">${levelsLabel(levelsOf(w))}</span>`;
+// Why a level is greyed out on a card: what the kind of card is for.
+const CEILING_TEXT = { visitors: 'Only for visitors', members: 'Signed-in people only', leaders: 'Team leaders and above only', staff: 'Staff and admins only' };
+const OPEN_LEVELS = new Set(); // which tile and link "Who sees it" boxes are open, so they stay open when the list redraws
+
+// "Who sees it": a box for each of the six levels. `allowed` is what this card (or, for one tile or link, its card) can reach; the
+// rest are greyed out with the reason. `scope` says what it is for: card:2, tile:2:1 or link:4:0.
+function levelsField(scope, current, allowed, why) {
+  return html`<div class="lv-boxes" role="group" aria-label="Who sees it">${LEVELS.map((l) => {
+    const ok = allowed.includes(l.id);
+    return html`<label class="check lv-opt ${ok ? '' : 'off'}"><input type="checkbox" data-lv="${scope}" value="${l.id}" ${current.includes(l.id) ? 'checked' : ''} ${ok ? '' : 'disabled'}><span>${l.label}${!ok ? html`<span class="muted small lv-who">${why}</span>` : l.id === 'waiting' ? html`<span class="muted small lv-who">${l.who}</span>` : ''}</span></label>`;
+  })}</div>`;
+}
+// The same for one tile or link, folded away so a list of them stays short.
+const itemWho = (scope, item, card) => html`<details class="lv-item" data-lv-open="${scope}" ${OPEN_LEVELS.has(scope) ? 'open' : ''}><summary>Who sees it: <b>${levelsLabel(itemLevelsOf(item, card))}</b></summary>
+  ${levelsField(scope, itemLevelsOf(item, card), levelsOf(card), 'Not shown on this card')}</details>`;
 
 // One home screen card in the list; the selected one opens to show its settings.
 function widgetRow(w, i) {
@@ -60,9 +76,8 @@ function widgetRow(w, i) {
       ${half ? html`<div class="field"><span>Width</span><div class="seg w-sizes" role="group" aria-label="Width">${['full', 'half'].map((wd) => html`<button type="button" class="${widthOf(w) === wd ? 'on' : ''}" data-width="${i}:${wd}">${widthIcon(wd)}<span>${wd === 'full' ? 'Full' : 'Half'}</span></button>`)}</div>
         <p class="muted small" style="margin:6px 0 0">${widthOf(w) === 'full' ? 'Fills the width of the phone.' : 'Sits next to another half-width card.'}</p></div>` : ''}
       <label class="check b-highlight"><input type="checkbox" class="switch" data-highlight="${i}" ${highlighted ? 'checked' : ''}><span><b>Highlight this card</b><span class="muted small" style="display:block">Uses your church color so it stands out.</span></span></label>
-      <div class="field"><span>Who sees it</span>${d.audience === 'everyone'
-        ? html`<select data-audience="${i}" aria-label="Who sees it">${options([{ value: 'everyone', label: 'Everyone' }, { value: 'visitors', label: 'Visitors only (not signed in)' }, { value: 'members', label: 'Signed-in people only' }], NARROWABLE.includes(w.audience) ? w.audience : 'everyone')}</select>`
-        : html`<p class="muted small" style="margin:0">${tag(w)} ${WHO_TEXT[d.audience]}</p>`}
+      <div class="field"><span>Who sees it</span>${levelsField(`card:${i}`, levelsOf(w), ceilingOf(w.type), CEILING_TEXT[d.audience])}
+        <p class="muted small" style="margin:6px 0 0">${d.audience === 'everyone' ? 'Untick a level to leave the card out for them.' : `Greyed-out levels can’t be chosen: ${CEILING_TEXT[d.audience].toLowerCase()}, even with a switch like Bible studies.`}${w.type === 'quickactions' ? ' People with the Attendance switch still get Take attendance while this is left as it is.' : ''}</p>
         ${isLocked(w) ? html`<p class="muted small" style="margin:6px 0 0">People can’t hide announcements in Customise Home.</p>` : ''}</div>
       ${d.image ? html`<div class="field"><span>Picture${w.type === 'image' ? '' : ' (optional, shows behind the words)'}</span><div class="row" style="gap:8px">
         ${w.image ? html`<img src="${w.image}" alt="" class="w-thumb"><button type="button" class="btn small ghost" data-unimage="${i}">Remove</button>` : ''}
@@ -77,7 +92,7 @@ function widgetRow(w, i) {
       ${d.fields.includes('tiles') ? tilesField(i, w) : ''}
       ${d.fields.includes('links') ? html`<div class="field"><span>Links (${(w.links || []).length} of ${MAX_LINKS})</span>
         ${(w.links || []).map((x, j) => html`<div class="b-ll"><div class="row" style="gap:6px"><input type="text" data-k="${k(`links.${j}.label`)}" value="${x.label || ''}" maxlength="40" placeholder="Link text" aria-label="Link text"><button type="button" class="icon-btn danger" data-del-link="${i}:${j}" aria-label="Remove this link">${icon('trash')}</button></div>
-          ${targetField(k(`links.${j}`), x)}</div>`)}
+          ${targetField(k(`links.${j}`), x)}${itemWho(`link:${i}:${j}`, x, w)}</div>`)}
         <button type="button" class="btn small" data-add-link="${i}" ${(w.links || []).length >= MAX_LINKS ? 'disabled' : ''}>${icon('plus')} ${(w.links || []).length >= MAX_LINKS ? `${MAX_LINKS} of ${MAX_LINKS} links` : 'Add a link'}</button></div>` : ''}
       <p class="muted small" style="margin:0">${d.hint}</p>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn small ghost" data-up="home:${i}" ${i === 0 ? 'disabled' : ''}>↑ Earlier</button><button type="button" class="btn small ghost" data-down="home:${i}" ${i === SELECTED.count - 1 ? 'disabled' : ''}>↓ Later</button>
@@ -101,7 +116,8 @@ function tilesField(i, w) {
           <button type="button" class="icon-btn danger" data-tile-del="${i}:${j}" ${tiles.length <= QUICK_MIN ? 'disabled' : ''} aria-label="Remove tile ${j + 1}">${icon('trash')}</button></div>
         ${web ? html`<input type="text" data-k="home.${i}.tiles.${j}.label" value="${t.label || ''}" maxlength="${QUICK_LABEL_MAX}" placeholder="Text on the tile" aria-label="Text on the tile">
           <input type="url" data-k="home.${i}.tiles.${j}.url" value="${t.url || ''}" placeholder="https://…" aria-label="Website" class="${t.url ? '' : 'bad'}"><p class="b-hint" data-hint ${t.url ? 'hidden' : ''}>Add a website (it starts with https://)</p>
-          <details class="b-icon"><summary title="Icon" aria-label="Icon: ${t.icon || 'link'}"><span class="b-icon-preview">${icon(t.icon || 'link')}</span>${icon('down', 'ic small-ic')}</summary>${iconPicker(`data-tile-icon="${i}:${j}:`, t.icon || 'link')}</details>` : ''}</div>`;
+          <details class="b-icon"><summary title="Icon" aria-label="Icon: ${t.icon || 'link'}"><span class="b-icon-preview">${icon(t.icon || 'link')}</span>${icon('down', 'ic small-ic')}</summary>${iconPicker(`data-tile-icon="${i}:${j}:`, t.icon || 'link')}</details>` : ''}
+        ${itemWho(`tile:${i}:${j}`, t, w)}</div>`;
     })}
     <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn small" data-tile-add="${i}" ${full ? 'disabled' : ''}>${icon('plus')} ${full ? `${QUICK_MAX} of ${QUICK_MAX} tiles` : 'Add a tile'}</button>
       ${Array.isArray(w.tiles) ? html`<button type="button" class="btn small ghost" data-tile-reset="${i}">Back to the standard four</button>` : ''}</div>
@@ -138,9 +154,9 @@ export default async function appBuilder(el) {
   let published = structuredClone(config); // what everyone has now; the count of changes is measured against it
   let dirty = false;
   let selected = null; // the home screen widget being edited
-  let previewAs = 'me'; // or 'guest': the signed-out view, drawn by the preview alone
+  let previewAs = 'me'; // or a level: drawn by the preview alone, never sent to the server
   const appUrl = settings.app_url.startsWith('http') ? settings.app_url : new URL(settings.app_url, location.origin).href;
-  const frameSrc = () => `/app/?preview=${{ guest: 'guest', member: 'member' }[previewAs] || '1'}&edit=1`;
+  const frameSrc = () => `/app/?preview=${previewAs === 'me' ? '1' : previewAs}&edit=1`;
 
   if (!el.isConnected) return;
   setTitle('App Builder', html`<a class="btn ghost b-wide-only" href="${appUrl}" target="_blank" rel="noopener">${icon('external')} Open the app</a>`);
@@ -148,9 +164,9 @@ export default async function appBuilder(el) {
     <div class="b-tools"><button type="button" class="btn small ghost" data-reset>Reset to starting layout</button></div>
     <div class="builder"><div class="builder-edit" data-edit></div>
       <div class="builder-phone" data-phone><div class="b-sheet-head"><b>Preview</b><button type="button" class="btn small" data-preview-close>${icon('x')} Close</button></div>
-        <div class="seg b-as" role="group" aria-label="See it as"><button type="button" class="on" data-as="me">Me</button><button type="button" data-as="member">A member</button><button type="button" data-as="guest">A visitor</button></div>
+        <label class="b-as"><span class="small">See it as</span><select data-as aria-label="See it as">${options(AS_OPTIONS, previewAs)}</select></label>
         <div class="phone"><iframe src="${frameSrc()}" title="App preview" data-preview></iframe></div>
-        <p class="muted small" style="text-align:center">On the home screen, drag cards to move them and drag a corner for full or half width. Tap one to change it. “A member” and “A visitor” show what those people see.</p></div></div>
+        <p class="muted small" style="text-align:center">On the home screen, drag cards to move them and drag a corner for full or half width. Tap one to change it. “See it as” shows what each level sees.</p></div></div>
     <div class="b-foot" role="region" aria-label="Publish"><span class="b-foot-state" data-state aria-live="polite"></span><span class="grow"></span>
       <button type="button" class="btn b-narrow-only" data-preview-open>${icon('phone')} Preview</button>
       <button type="button" class="btn ghost" data-discard>Discard</button><button type="button" class="btn primary" data-publish>Publish</button></div>`);
@@ -185,11 +201,8 @@ export default async function appBuilder(el) {
   document.addEventListener('keydown', onKey);
   el.querySelector('[data-preview-open]').onclick = () => sheet(true);
   phone.querySelector('[data-preview-close]').onclick = () => sheet(false);
-  phone.querySelector('.b-as').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-as]');
-    if (!b || b.dataset.as === previewAs) return;
-    previewAs = b.dataset.as;
-    phone.querySelectorAll('[data-as]').forEach((x) => x.classList.toggle('on', x.dataset.as === previewAs));
+  phone.querySelector('[data-as]').addEventListener('change', (e) => {
+    previewAs = e.target.value;
     frame.src = frameSrc();
   });
 
@@ -268,6 +281,8 @@ export default async function appBuilder(el) {
     }
     changed(e.target.tagName === 'SELECT');
   });
+  // A tile or link's "Who sees it" stays open while the list redraws.
+  box.addEventListener('toggle', (e) => { const k = e.target.dataset?.lvOpen; if (k) { if (e.target.open) OPEN_LEVELS.add(k); else OPEN_LEVELS.delete(k); } }, true);
   box.addEventListener('change', async (e) => {
     const t = e.target;
     if (t.dataset.k && t.type === 'checkbox') {
@@ -286,10 +301,29 @@ export default async function appBuilder(el) {
       w.style = t.checked ? 'accent' : (d.style === 'accent' ? 'card' : d.style);
       return changed(true);
     }
-    if (t.dataset.audience !== undefined) {
-      const w = cfg.home[Number(t.dataset.audience)];
-      if (NARROWABLE.includes(t.value)) w.audience = t.value; else delete w.audience;
-      return changed(true);
+    if (t.dataset.lv !== undefined) {
+      const [kind, wi, j] = t.dataset.lv.split(':');
+      const w = cfg.home[Number(wi)];
+      const picked = LEVEL_IDS.filter((id) => [...box.querySelectorAll(`[data-lv="${t.dataset.lv}"]`)].some((x) => x.value === id && x.checked));
+      if (!picked.length) { t.checked = true; return toast('Choose at least one level, or remove the card.', 'bad'); }
+      const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+      if (kind === 'card') {
+        const max = ceilingOf(w.type);
+        delete w.audience; // levels replace the older single audience
+        if (same(picked, max)) delete w.levels; else w.levels = picked;
+        // Tiles and links can't be wider than their card: trim them to what's left.
+        const now = levelsOf(w);
+        for (const x of [...(w.tiles || []), ...(w.links || [])]) {
+          if (!Array.isArray(x.levels)) continue;
+          x.levels = x.levels.filter((l) => now.includes(l));
+          if (!x.levels.length || same(x.levels, now)) delete x.levels;
+        }
+        return changed(true);
+      }
+      const item = kind === 'tile' ? editTiles(Number(wi))[Number(j)] : w.links[Number(j)];
+      if (same(picked, levelsOf(w))) delete item.levels; else item.levels = picked;
+      t.closest('details').querySelector('summary b').textContent = levelsLabel(itemLevelsOf(item, w));
+      return changed();
     }
     if (t.dataset.tileDest !== undefined) {
       const [wi, j] = t.dataset.tileDest.split(':').map(Number);

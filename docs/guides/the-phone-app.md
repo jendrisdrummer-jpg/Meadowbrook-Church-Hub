@@ -42,6 +42,8 @@ these in the App Builder.)
 **Save address**; it changes for your whole household). Your email is how you sign in, so the office
 changes it: use **Tell the office** and **Send to the office** for that, or for family details.
 
+**Refreshing:** pull down from the top of any screen until it says **Release to refresh**, then let go. (With a screen reader, use **Refresh** in **More**.)
+
 **Going back:** on any screen deeper than a tab, tap **Back** at the top left. In the iPhone app you
 can also swipe in from the left edge of the screen.
 

@@ -18,6 +18,8 @@ import { helpList } from '../help-content.js';
 import { groupLabels, lowerLabel } from '../lib.js';
 import { formPage } from './forms.js';
 import { myInfoPage } from './myinfo.js';
+import { myTeamsPage } from './my-teams.js';
+import { peoplePage } from './people.js';
 import { myClassesList, classPage, stepPage } from './classes.js';
 import { setCourseLabels, coursesLc } from '../labels.js';
 import { loadThisWeek } from './thisweek.js';
@@ -25,6 +27,9 @@ import { homeFor, customiseHome, syncLayout } from './customise.js';
 import { lastSunday } from './staff-cards.js';
 import { greetingForHour, greetingName } from '../greeting.js';
 import { deleteAccountPage } from '../delete-account.js';
+import { attendancePage } from './attendance.js';
+import { wirePullToRefresh } from './pull-refresh.js';
+import { canTakeAttendance } from './attendance-pick.js';
 
 const $ = (s) => document.querySelector(s);
 // Inside the iPhone shell the app already moves the web view below the status bar, so Home doesn't add the safe-area inset a second
@@ -43,6 +48,9 @@ const editing = preview && new URLSearchParams(location.search).has('edit');
 const previewGuest = new URLSearchParams(location.search).get('preview') === 'guest' && window.parent !== window;
 // "Preview as a member": the same idea, for leaders (an admin building the app sees leader cards otherwise).
 const previewMember = new URLSearchParams(location.search).get('preview') === 'member' && window.parent !== window;
+// "See it as" a level (visitor, waiting, volunteer, leader, staff, admin): like the two above it only ever hides things. The role
+// is never raised above the account's own, and nothing is sent to the server.
+const previewLevel = window.parent !== window ? new URLSearchParams(location.search).get('preview') : null;
 let selectedWidget = null;
 
 const ROLES = ['volunteer', 'leader', 'staff', 'admin'];
@@ -51,7 +59,7 @@ const atLeast = (role) => app.user && ROLES.indexOf(app.user.role) >= ROLES.inde
 // the sections about people, schedules, chat and tasks are hidden, and a kind note says why.
 const LOCKED_TABS = ['serve', 'chat', 'tasks'];
 const LOCKED_WIDGETS = ['serving', 'tasks', 'thisweek'];
-const LOCKED_PAGES = ['plan', 'classes', 'my-info', 'inbox', 'giving', 'tasks', 'chat', 'form', 'groups'];
+const LOCKED_PAGES = ['plan', 'classes', 'my-info', 'inbox', 'giving', 'tasks', 'chat', 'form', 'groups', 'attendance', 'my-teams', 'find-people'];
 // The bottom bar. Signed-in people get the church's tabs. Visitors and accounts still waiting to be connected have no use for
 // Serve, Chat or Tasks, so those drop off and Events and Give come on (room allowing): Home, Events, Watch, Give, More.
 function tabs() {
@@ -110,14 +118,16 @@ function setTitle(title, actions = '', { eyebrow = '', heading = null } = {}) {
 async function boot() {
   app = await get('/app/config');
   setCourseLabels(app); // the church's word for classes (Settings → Church)
-  if (previewGuest) app.user = null;
+  if (previewGuest || previewLevel === 'visitor') app.user = null;
   if (previewMember && app.user) app.user = { ...app.user, role: 'volunteer', switches: {} };
+  if (previewLevel === 'waiting' && app.user) app.user = { ...app.user, limited: true, switches: {} };
+  if (['volunteer', 'leader', 'staff', 'admin'].includes(previewLevel) && app.user) app.user = { ...app.user, role: ROLES[Math.min(ROLES.indexOf(app.user.role), ROLES.indexOf(previewLevel))], ...(previewLevel === 'volunteer' ? { switches: {} } : {}) };
   applyTheme();
   if (app.user?.limited) {
     app.account = app.user;
     app.user = null; // from here on the app draws the visitor view; the server already treats this account that way
     app.config = { ...app.config, home: app.config.home.filter((w) => !LOCKED_WIDGETS.includes(w.type)) };
-    post('/me/link-request', {}).catch(() => {}); // tells the office once a week; nothing links by itself
+    if (!preview) post('/me/link-request', {}).catch(() => {}); // tells the office once a week; nothing links by itself
   }
   if (!Number.isInteger(history.state?.idx)) history.replaceState({ ...history.state, idx }, '');
   window.addEventListener('hashchange', () => { trackHistory(); focusTitleNext = true; route(); });
@@ -154,6 +164,22 @@ async function boot() {
   }
   wireShellLinks();
   syncLayout(app).catch(() => {});
+  if (!preview) {
+    // Pull down to refresh (touch), and the same action as a button for screen readers and keyboards.
+    const ptr = wirePullToRefresh({ refresh, enabled: () => !editing });
+    const main = $('[data-content]');
+    const sr = document.createElement('button');
+    sr.type = 'button';
+    sr.className = 'm-sr-refresh';
+    sr.textContent = 'Refresh this screen';
+    sr.onclick = () => ptr.run();
+    main.before(sr);
+    const liveBox = document.createElement('div');
+    liveBox.className = 'sr-only';
+    liveBox.setAttribute('role', 'status');
+    liveBox.setAttribute('data-live', '');
+    main.before(liveBox);
+  }
   route();
 }
 
@@ -171,8 +197,14 @@ async function refreshChatBadge() {
 const chatTab = () => app.config.tabs.find((t) => t.type === 'chat');
 const tasksTab = () => app.config.tabs.find((t) => t.type === 'tasks');
 
+// The church's headcount rooms (Settings → Church), the same list the Hub's roll call uses; "Auditorium" if it can't be read.
+let areasCache = null;
+const headcountAreas = async () => areasCache ||= await get('/settings').then((x) => x.headcount_areas).catch(() => null) || ['Auditorium'];
+
 let seq = 0;
-async function route() {
+// soft: draw the screen again where it is (pull to refresh, the Refresh button). The new copy is built out of sight next to the
+// old one, which stays on screen, and takes its place when it's ready, so there is no blank flash and the scroll position stays.
+async function route({ soft = false } = {}) {
   const [path, query] = (location.hash.slice(1) || '/').split('?');
   const parts = path.split('/').filter(Boolean);
   const q = new URLSearchParams(query || '');
@@ -180,8 +212,9 @@ async function route() {
   renderedAt = Date.now();
   backTo = null;
   const el = document.createElement('div');
-  $('[data-content]').replaceChildren(el);
-  window.scrollTo(0, 0);
+  const box = $('[data-content]');
+  const old = soft ? box.firstElementChild : null;
+  if (old) { el.className = 'm-soft-new'; box.append(el); } else { box.replaceChildren(el); window.scrollTo(0, 0); }
   try {
     // Open to a waiting account too: the person made this sign-in themselves and may ask for it to be deleted.
     if (parts[0] === 'delete-account') { backTo = '#/more'; drawTabs('more'); return await deleteAccountPage(el, { app, setTitle, signInHref, onSignOut: signOutThenHome }); }
@@ -201,7 +234,30 @@ async function route() {
       if (parts[2]) return await stepPage(el, parts[1], parts[2], { setTitle });
       return await (parts[1] ? classPage(el, parts[1], { setTitle }) : myClassesList(el, { setTitle }));
     }
+    if (parts[0] === 'attendance') {
+      backTo = parts[1] ? `#/attendance${q.get('date') ? `?date=${q.get('date')}` : ''}` : '#/';
+      drawTabs(barId(app.config.tabs.find((t) => t.type === 'home')));
+      if (!app.user) { location.href = signInHref('/attendance'); return; }
+      setTitle('Take attendance');
+      // Same people as the Hub's page (leaders and up, or the Attendance switch); the server checks every request again.
+      if (!canTakeAttendance(app.user)) return mount(el, html`<div class="m-empty">${icon('check')}<p>Taking attendance is for leaders and the attendance team. If you’d like to help count on Sundays, ask the church office.</p></div>`);
+      return await attendancePage(el, parts.slice(1), q, { setTitle, isLeader: atLeast('leader'), areas: headcountAreas });
+    }
+    if (parts[0] === 'find-people') {
+      // Leaders' People lookup (Quick actions → People): Home is the parent of the search, the search of a person's card. A visitor signs in first.
+      backTo = parts[1] ? '#/find-people' : '#/';
+      drawTabs(barId(app.config.tabs.find((t) => t.type === 'home')));
+      if (!app.user) { location.href = signInHref('/find-people'); return; }
+      return await peoplePage(el, { app, setTitle, id: parts[1] });
+    }
     if (parts[0] === 'groups') { backTo = '#/more'; drawTabs('more'); return await groupsPage(el); }
+    if (parts[0] === 'my-teams') {
+      // Leaders' own screen (Quick actions → Schedule). Home is its parent; a visitor is asked to sign in first.
+      backTo = '#/';
+      drawTabs(barId(app.config.tabs.find((t) => t.type === 'home')));
+      if (!app.user) { location.href = signInHref('/my-teams'); return; }
+      return await myTeamsPage(el, { app, setTitle });
+    }
     if (parts[0] === 'my-info') { backTo = '#/more'; drawTabs('more'); return await myInfoPage(el, { app, setTitle, signInHref }); }
     if (parts[0] === 'inbox') { backTo = '#/more'; drawTabs('more'); return await inbox(el); }
     if (parts[0] === 'giving') {
@@ -232,9 +288,23 @@ async function route() {
     await (PAGES[tab.type] || page)(el, tab, q);
   } catch (e) {
     if (mine !== seq) return;
+    // A refresh that fails (offline) leaves what was on screen alone.
+    if (old?.isConnected) { el.remove(); toast('We couldn’t refresh just now. Check your connection and try again.', 'bad'); return; }
     setTitle('Something went wrong');
     mount(el, html`<div class="alert bad">${e.message}</div>`);
+  } finally {
+    if (old && mine === seq && el.isConnected) { old.remove(); el.classList.remove('m-soft-new'); }
   }
+}
+
+// ---------------------------------------------------------------- refresh (pull down, or the Refresh button)
+const live = (msg) => { const l = $('[data-live]'); if (l) l.textContent = msg; };
+async function refresh() {
+  if (preview) return;
+  live('Refreshing');
+  await route({ soft: true });
+  live('Updated');
+  setTimeout(() => live(''), 2500);
 }
 
 // ---------------------------------------------------------------- waiting to be connected
@@ -283,7 +353,7 @@ async function home(el, tab) {
   const signIn = !app.user && !app.account && !preview ? html`<a class="btn small primary m-signin" href="${signInHref('/')}">Sign in</a>` : '';
   setTitle(head.title, signIn, head);
   // Only the cards this person may see, in their own order. The App Builder preview shows the church's order.
-  const cards = homeFor(app, { all: preview });
+  let cards = homeFor(app, { all: preview });
   const has = (type) => cards.some((w) => w.type === type);
   const leader = atLeast('leader');
   // The Please reply card needs the schedule whether or not a card on Home would show it.
@@ -311,7 +381,8 @@ async function home(el, tab) {
   };
   tickCountdowns(el);
   draw();
-  homeShown = () => (el.isConnected ? draw() : route());
+  // A new config from the builder (or another level to see it as) changes which cards this person gets.
+  homeShown = () => { if (!el.isConnected) return route(); cards = homeFor(app, { all: preview }); draw(); };
   el.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b || editing) return;
@@ -604,6 +675,7 @@ async function more(el, tab, q) {
       ${extra.map((t) => html`<a href="${t.type === 'link' ? t.url : `#/${t.id}`}" ${t.type === 'link' ? raw('target="_blank" rel="noopener"') : ''}>${icon(t.icon)}<span class="grow">${t.label}</span></a>`)}
       ${app.campuses.filter((c) => c.address).map((c) => html`<a href="https://maps.google.com/?q=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">${icon('map')}<span class="grow">${c.name}<br><span class="muted small">${c.address}</span></span></a>`)}
       ${app.user ? html`<button data-theme-cycle>${icon('settings')}<span class="grow">Appearance<span class="muted small" style="display:block">On this device</span></span><span class="muted small">${{ light: 'Light', dark: 'Dark', device: 'Match my device' }[window.mbTheme?.get()] || 'Match my device'}</span></button>` : ''}
+      ${preview ? '' : html`<button data-refresh>${icon('redo')}<span class="grow">Refresh<span class="muted small" style="display:block">Get the latest on this screen</span></span></button>`}
       ${app.user ? html`<a href="#/help">${icon('info')}<span class="grow">Help</span></a>` : ''}
       ${app.user ? html`<button data-feedback>${icon('chat')}<span class="grow">Send feedback</span></button>` : ''}
       ${atLeast('leader') ? html`<a href="${hubHref(app, '')}">${icon('external')}<span class="grow">Staff dashboard</span></a>` : ''}
@@ -638,6 +710,7 @@ async function more(el, tab, q) {
       await signOutRequest({ disable: await loadDisablePush() });
       location.href = '/app/';
     }
+    if (b.matches('[data-refresh]')) { refresh(); return; }
     if (b.matches('[data-install]')) { await promptInstall(); more(el, tab, q); }
     if (b.matches('[data-customise]')) await customiseHome(app, { done: () => { location.hash = '#/'; } });
     if (b.matches('[data-feedback]')) {
