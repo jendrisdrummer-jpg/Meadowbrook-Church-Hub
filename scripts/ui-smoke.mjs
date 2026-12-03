@@ -2343,6 +2343,7 @@ async function main() {
           await page.locator('.w-row.on [data-tile="1:2"]').screenshot({ path: path.join(out, `app-card-levels-tile-${scheme}.png`) });
           // “See it as” a level: the preview shows or leaves out the card.
           const frame = page.frameLocator('[data-preview]');
+          await page.click('[data-preview-open]'); // on a phone the preview opens full screen
           const sees = async (level) => {
             await page.selectOption('[data-as]', level);
             await page.waitForTimeout(900);
@@ -2351,6 +2352,8 @@ async function main() {
           if (await sees('volunteer')) problems.push('See it as a volunteer still shows the leaders’ card');
           if (!(await sees('leader'))) problems.push('See it as a team leader does not show the leaders’ card');
           if (await sees('visitor')) problems.push('See it as a visitor shows the leaders’ card');
+          await page.screenshot({ path: path.join(out, `app-card-levels-seeitas-${scheme}.png`) });
+          await page.click('[data-preview-close]');
           await page.click('[data-publish]');
           await page.waitForFunction(() => document.querySelector('[data-state]').textContent.trim() === 'Everything is published', null, { timeout: 6000 }).catch(() => problems.push('Publish did not finish for Who sees it'));
           const saved = await page.evaluate(async () => (await (await fetch('/api/app/config')).json()).config.home.map((w) => JSON.stringify([w.id, w.levels, (w.tiles || []).map((t) => t.levels)])));
