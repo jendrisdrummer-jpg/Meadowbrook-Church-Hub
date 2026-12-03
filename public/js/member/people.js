@@ -71,7 +71,6 @@ async function card(el, { app, setTitle, id }) {
   // Groups are optional: if they can't be read, the rest of the card still shows.
   const groups = await get(`/people/${encodeURIComponent(id)}/groups`).catch(() => []);
   if (!el.isConnected) return; // the person moved on while this loaded
-  setTitle(displayName(p));
   const tel = telHref(p.phone);
   const sms = smsHref(p.phone);
   const mail = mailHref(p.email);
