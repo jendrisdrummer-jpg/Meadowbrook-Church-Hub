@@ -2185,7 +2185,7 @@ async function main() {
           }
           await ctx.close();
         }
-        // App to Hub and back (390px): a leader taps Take attendance on app Home, the Hub shows "Back to the app", its Home goes
+        // App to Hub and back (390px): a leader taps Schedule on app Home (Take attendance now opens inside the app), the Hub shows "Back to the app", its Home goes
         // back to /app/; a Hub opened directly (a fresh page) keeps its own Home and shows no bar.
         {
           const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
@@ -2195,8 +2195,8 @@ async function main() {
           await login(page, 'leader@meadowbrook.church');
           await page.goto(`${base}/app/#/`);
           await page.waitForSelector('.w-quickactions .w-quick a', { timeout: 6000 }).catch(() => problems.push('no Quick actions on app Home'));
-          await page.click('.w-quickactions a:has-text("Take attendance")').catch(() => problems.push('Take attendance link missing'));
-          await page.waitForURL(/\/#\/take-attendance/, { timeout: 6000 }).catch(() => problems.push(`did not reach the Hub (${page.url()})`));
+          await page.click('.w-quickactions a:has-text("Schedule")').catch(() => problems.push('Schedule link missing'));
+          await page.waitForURL(/\/#\/schedule/, { timeout: 6000 }).catch(() => problems.push(`did not reach the Hub (${page.url()})`));
           await page.waitForSelector('[data-appback]', { timeout: 6000 }).catch(() => problems.push('no Back to the app bar'));
           const bar = await page.evaluate(() => { const b = document.querySelector('[data-appback]'); const r = b?.getBoundingClientRect(); return { h: r ? Math.round(r.height) : 0, text: b?.textContent.trim(), hash: location.hash, top: r ? Math.round(r.top) : -1 }; });
           if (bar.h < 44) problems.push(`the back bar is ${bar.h}px tall`);
@@ -2226,6 +2226,149 @@ async function main() {
           results.push({ area: 'app', page: `/ (app to Hub and back, ${scheme})`, who: 'leader', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-hub-backbar-${scheme}.png` });
           await fresh.context().close();
           await ctx.close();
+        }
+        // Take attendance inside the app and pull to refresh, at 320, 360 and 390px: a leader takes attendance and it saves (and shows on the
+        // server), a volunteer has no Take attendance, and a pull down on Home reloads it in place (not a page reload).
+        for (const width of [320, 360, 390]) {
+          const tag = `${width}-${scheme}`;
+          const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+          const page = await ctx.newPage();
+          let problems = [];
+          page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+          page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+          const sideways = async (what) => { const o = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (o > 1) problems.push(`${what} scrolls sideways by ${o}px`); };
+          const tall = async (sel, what) => { const small = await page.locator(sel).evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44 && getComputedStyle(e).visibility !== 'hidden').length); if (small) problems.push(`${small} ${what} under 44px tall`); };
+          await login(page, 'leader@meadowbrook.church');
+          await page.goto(`${base}/app/#/`);
+          await page.waitForSelector('.w-quickactions .w-quick a', { timeout: 6000 }).catch(() => problems.push('no Quick actions on app Home'));
+          await page.click('.w-quickactions a:has-text("Take attendance")').catch(() => problems.push('Take attendance link missing'));
+          await page.waitForURL(/\/app\/#\/attendance/, { timeout: 6000 }).catch(() => problems.push(`Take attendance did not stay in the app (${page.url()})`));
+          await page.waitForSelector('.m-att-hero', { timeout: 6000 }).catch(() => problems.push('no service to count was offered'));
+          if (await page.locator('[data-appback]').count()) problems.push('the Hub’s back bar showed inside the app');
+          await sideways('the service list');
+          await tall('.m-att-hero .btn, .m-att .m-list a, .m-att-date .btn', 'list buttons');
+          await page.screenshot({ path: path.join(out, `app-attendance-list-${tag}.png`), fullPage: true });
+          await page.click('.m-att-hero');
+          await page.waitForSelector('.m-att .roll-person, .m-att [data-counts]', { timeout: 6000 }).catch(() => problems.push('the roll call did not open'));
+          const person = page.locator('.m-att .roll-person:not([disabled])').first();
+          let wasOn = null;
+          if (await person.count()) {
+            wasOn = (await person.getAttribute('aria-pressed')) === 'true';
+            const saved = page.waitForResponse((r) => /\/api\/services\/\d+\/roll$/.test(r.url()) && r.request().method() === 'POST');
+            await person.click();
+            if ((await (await saved).status()) !== 200) problems.push('marking someone did not save');
+            if ((await person.getAttribute('aria-pressed')) === String(wasOn)) problems.push('the tap did not change the person');
+          } else problems.push('the roll had no one to mark');
+          const field = page.locator('.m-att [data-counts] input').first();
+          if (await field.isVisible().catch(() => false)) {
+            await field.fill(String(40 + (width % 7)));
+          } else if (await page.locator('.m-att [data-to-headcount]').count()) {
+            await page.click('.m-att [data-to-headcount]');
+            await page.locator('.m-att [data-counts] input').first().fill(String(40 + (width % 7)));
+          }
+          await sideways('the roll call');
+          await tall('.m-att .roll-person, .m-att-foot .btn', 'roll buttons');
+          await page.screenshot({ path: path.join(out, `app-attendance-roll-${tag}.png`), fullPage: true });
+          const id = Number(page.url().match(/#\/attendance\/(\d+)/)?.[1]);
+          // Done saves a headcount still waiting, then says so.
+          const put = page.waitForResponse((r) => /\/headcounts$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 3000 }).catch(() => null);
+          await page.click('[data-done]');
+          await page.waitForSelector('.m-att-done', { timeout: 6000 }).catch(() => problems.push('no “Attendance saved” confirmation'));
+          if (!/Attendance saved/.test(await page.locator('.m-att-done').textContent().catch(() => ''))) problems.push('the confirmation does not say Attendance saved');
+          if (put && (await put)?.status() !== 200) problems.push('the headcount did not save');
+          const server = await page.evaluate(async (sid) => {
+            const roll = await (await fetch(`/api/services/${sid}/roll`)).json();
+            const list = await (await fetch('/api/attendance/services')).json();
+            return { present: new Set([...roll.present, ...roll.checked_in]).size, headcount: list.services.find((x) => x.id === sid)?.headcount_total };
+          }, id);
+          const shown = await page.locator('.m-att-done p').nth(1).textContent().catch(() => '');
+          const m = shown.match(/(\d+) marked here/);
+          if (server.present && (!m || Number(m[1]) !== server.present)) problems.push(`the confirmation says “${shown}” but the server has ${server.present} marked`);
+          if (!server.headcount && !server.present) problems.push('nothing was saved on the server');
+          await sideways('the confirmation');
+          await tall('.m-att-done .btn', 'confirmation buttons');
+          await page.screenshot({ path: path.join(out, `app-attendance-saved-${tag}.png`), fullPage: true });
+          // Editing again opens the same roll, with what was saved.
+          await page.click('[data-again]');
+          await page.waitForSelector('.m-att .roll-person', { timeout: 6000 }).catch(() => problems.push('Edit this service did not reopen the roll'));
+          if (wasOn !== null && (await page.locator('.m-att .roll-person[aria-pressed="true"]').count()) !== server.present) problems.push('editing did not show what was saved');
+          results.push({ area: 'app', page: `/attendance (leader takes attendance in the app, ${width}px, ${scheme})`, who: 'leader', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-attendance-saved-${tag}.png` });
+
+          // Pull to refresh on Home, with real touch events (Chromium's DevTools): a long pull reloads Home in place; a short one,
+          // a pull from further down the page and a pull with a sheet open do nothing.
+          problems = [];
+          await page.goto(`${base}/app/#/`);
+          await page.waitForSelector('.w-grid', { timeout: 6000 });
+          const cdp = await ctx.newCDPSession(page);
+          const touch = async (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(width / 2), y }] });
+          const pull = async (to, { hold = false } = {}) => {
+            await touch('touchStart', 140);
+            for (let y = 140; y <= to; y += 20) { await touch('touchMove', y); await page.waitForTimeout(16); }
+            if (hold) return;
+            await touch('touchEnd');
+          };
+          await page.evaluate(() => { window.__noReload = true; document.querySelector('.w-grid').dataset.old = '1'; });
+          const fresh = () => page.evaluate(() => Boolean(window.__noReload) && !document.querySelector('.w-grid[data-old]') && Boolean(document.querySelector('.w-grid')));
+          await pull(170); // 30px of finger: not enough
+          await page.waitForTimeout(500);
+          if (await fresh()) problems.push('a short pull refreshed Home');
+          await pull(420, { hold: true });
+          const hint = await page.locator('.m-ptr .m-ptr-text').textContent();
+          if (hint !== 'Release to refresh') problems.push(`the hint says “${hint}” at the end of a long pull`);
+          if (!(await page.locator('.m-ptr').evaluate((e) => Number(getComputedStyle(e).opacity) > 0.5))) problems.push('the pull showed no spinner');
+          await page.screenshot({ path: path.join(out, `app-pull-refresh-${tag}.png`) });
+          await touch('touchEnd');
+          await page.waitForFunction(() => window.__noReload && !document.querySelector('.w-grid[data-old]') && document.querySelector('.w-grid'), null, { timeout: 6000 }).catch(() => problems.push('a long pull did not reload Home in place'));
+          await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('.m-ptr')).opacity) === 0, null, { timeout: 4000 }).catch(() => problems.push('the spinner stayed after refreshing'));
+          // From further down the page.
+          const scrollable = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight > 120);
+          if (scrollable) {
+            await page.evaluate(() => { window.scrollTo(0, 100); document.querySelector('.w-grid').dataset.old = '1'; });
+            await pull(420);
+            await page.waitForTimeout(500);
+            if (await fresh()) problems.push('a pull while scrolled down refreshed Home');
+            await page.evaluate(() => window.scrollTo(0, 0));
+          }
+          // A sheet open: Customise Home.
+          if (await page.locator('[data-customise]').count()) {
+            await page.evaluate(() => { document.querySelector('.w-grid').dataset.old = '1'; });
+            await page.click('[data-customise]');
+            await page.waitForSelector('dialog[open]', { timeout: 3000 });
+            await pull(420);
+            await page.waitForTimeout(500);
+            if (!(await page.evaluate(() => document.querySelector('.w-grid[data-old]') !== null))) problems.push('a pull with a sheet open refreshed Home');
+            await page.keyboard.press('Escape');
+          }
+          // The accessible alternative: More → Refresh, and the hidden button at the top.
+          await page.goto(`${base}/app/#/more`);
+          await page.waitForSelector('[data-refresh]', { timeout: 6000 }).catch(() => problems.push('More has no Refresh'));
+          await page.evaluate(() => { window.__noReload = true; document.querySelector('.m-list').dataset.old = '1'; });
+          await page.click('[data-refresh]');
+          await page.waitForFunction(() => window.__noReload && !document.querySelector('.m-list[data-old]') && document.querySelector('.m-list'), null, { timeout: 6000 }).catch(() => problems.push('More → Refresh did not redraw the screen'));
+          if ((await page.locator('.m-sr-refresh').count()) !== 1) problems.push('the hidden Refresh button is missing');
+          await sideways('More');
+          results.push({ area: 'app', page: `/ (pull to refresh, ${width}px, ${scheme})`, who: 'leader', size: 'phone', ok: !problems.length, problems: [...problems], screenshot: `app-pull-refresh-${tag}.png` });
+          await ctx.close();
+
+          // A volunteer has no Take attendance: no Quick action, a kind note at the address, and the server says no.
+          {
+            const vctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+            const v = await vctx.newPage();
+            const vp = [];
+            v.on('pageerror', (e) => vp.push(`script error: ${e.message}`));
+            await login(v, 'volunteer@meadowbrook.church');
+            await v.goto(`${base}/app/#/`);
+            await v.waitForSelector('.w-grid', { timeout: 6000 });
+            if (await v.locator('a:has-text("Take attendance")').count()) vp.push('a volunteer is offered Take attendance');
+            await v.goto(`${base}/app/#/attendance`);
+            await v.waitForSelector('.m-empty', { timeout: 6000 }).catch(() => vp.push('no note at /attendance'));
+            if (await v.locator('.m-att-hero, .roll-person').count()) vp.push('a volunteer was shown services to count');
+            const status = await v.evaluate(async () => (await fetch('/api/attendance/services')).status);
+            if (status !== 403) vp.push(`the server answered ${status}, not 403`);
+            await v.screenshot({ path: path.join(out, `app-attendance-volunteer-${tag}.png`) });
+            results.push({ area: 'app', page: `/attendance (volunteer has no Take attendance, ${width}px, ${scheme})`, who: 'volunteer', size: 'phone', ok: !vp.length, problems: vp, screenshot: `app-attendance-volunteer-${tag}.png` });
+            await vctx.close();
+          }
         }
         // The App Builder as an admin, on a phone: Add a card, the count of changes, Publish, and swapping a tab onto the bar.
         {

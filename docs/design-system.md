@@ -260,6 +260,18 @@ hidden) is drawn Wide instead (`widenLoneButtons` in `member/widgets.js`), so it
   thread (which hides the title bar) the chat header's own Back does the same.
 - Hub opened from the member app: a sticky **Back to the app** bar (`.app-back`, 44px, plain words) sits at the top of `.main`
   and the Hub's Home leads to `/app/` (`js/from-app.js`). It never shows on a Hub opened directly.
+- **Pull to refresh (member app, `member/pull-refresh.js`):** a small pill (`.m-ptr`: a spinner and “Pull down to refresh”, then
+  “Release to refresh”, then “Refreshing…”) slides down under the title bar. Touch only; about 70px after 60% resistance, capped at 110px.
+  It never starts with a dialog or sheet open, a focused field, selected text, the page scrolled down, or the finger on an inner scroll area,
+  and only takes over once the move is clearly downward (`touchmove` is added for that touch alone, so other touches scroll as before).
+  `overscroll-behavior-y: contain` turns the browser's own pull-to-refresh off in the app. The screen is redrawn in place by
+  `route({ soft: true })`: the new copy is built out of sight (`.m-soft-new`) beside the old one and swaps in when ready, so there is no
+  blank flash and the scroll stays. Reduced motion: no transition or spinning. For screen readers and keyboards there is a Refresh row in
+  More and a “Refresh this screen” button (`.m-sr-refresh`, off-screen until focused) with a polite live region (`role="status"`).
+- **Take attendance in the app (`#/attendance`, `member/attendance.js`):** one big card (`.m-att-hero`, 52px button) for the service to count, other
+  services as 56px `.m-list` rows grouped by day, then “Another date”. The roll call is the Hub's (`rollcall.js`) in one column: people are 60px rows
+  with a 32px tick, headcount fields 52px, a sticky 54px **Done** above the tab bar. Done shows `.m-att-done` (a green tick, “Attendance saved”,
+  the counts, then Back to Home, Edit this service, Other services). Everything saves as you tap, so the page says so under the date.
 - Member app theme: no saved choice (guests, new visitors) means follow the device (`data-theme="device"`).
 
 ## Help guides
