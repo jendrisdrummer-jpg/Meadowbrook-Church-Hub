@@ -2211,8 +2211,8 @@ async function main() {
           if (await page.locator('[data-appback]').count()) problems.push('the back bar stayed after returning to the app');
           // The back bar itself also returns.
           await page.goto(`${base}/app/#/`);
-          await page.click('.w-quickactions a:has-text("People")');
-          await page.waitForSelector('[data-appback]', { timeout: 6000 }).catch(() => problems.push('no back bar from People'));
+          await page.click('.w-quickactions a:has-text("Schedule")');
+          await page.waitForSelector('[data-appback]', { timeout: 6000 }).catch(() => problems.push('no back bar from Schedule'));
           await page.click('[data-appback]');
           await page.waitForURL(`${base}/app/`, { timeout: 6000 }).catch(() => problems.push('the back bar did not return to the app'));
           // A fresh page (a bookmark): the Hub's Home stays the dashboard, no bar.
