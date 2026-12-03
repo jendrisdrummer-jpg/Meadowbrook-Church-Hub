@@ -2221,8 +2221,8 @@ async function main() {
           await login(page, 'leader@meadowbrook.church');
           await page.goto(`${base}/app/#/`);
           await page.waitForSelector('.w-quickactions .w-quick a', { timeout: 6000 }).catch(() => problems.push('no Quick actions on app Home'));
-          await page.click('.w-quickactions a:has-text("Schedule")').catch(() => problems.push('Schedule link missing'));
-          await page.waitForURL(/\/#\/schedule/, { timeout: 6000 }).catch(() => problems.push(`did not reach the Hub (${page.url()})`));
+          await page.click('.w-quickactions a:has-text("People")').catch(() => problems.push('People link missing'));
+          await page.waitForURL(/\/#\/people/, { timeout: 6000 }).catch(() => problems.push(`did not reach the Hub (${page.url()})`));
           await page.waitForSelector('[data-appback]', { timeout: 6000 }).catch(() => problems.push('no Back to the app bar'));
           const bar = await page.evaluate(() => { const b = document.querySelector('[data-appback]'); const r = b?.getBoundingClientRect(); return { h: r ? Math.round(r.height) : 0, text: b?.textContent.trim(), hash: location.hash, top: r ? Math.round(r.top) : -1 }; });
           if (bar.h < 44) problems.push(`the back bar is ${bar.h}px tall`);
