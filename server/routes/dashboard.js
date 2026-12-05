@@ -8,6 +8,7 @@ import { missingPeople } from '../attendance-missing.js';
 import { manages } from './forms.js';
 import { reviewCount } from '../media.js';
 import { buildGlance } from '../glance.js';
+import { calendarAccess, isCalendarEditor } from '../calendar-access.js';
 
 const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
@@ -87,7 +88,12 @@ export default function dashboardRoutes(db, { now = () => new Date() } = {}) {
   // What is waiting on this person, as plain counts. Everything is limited to the campuses they
   // can reach, and a leader who isn't staff only counts the teams they lead. Volunteers get zeros.
   function attention(user, campusId) {
-    const out = { open_spots: 0, open_next: null, not_replied: 0, declines: 0, declines_next: null, declines_service: null, connect_cards: 0, signups: 0, forms_new: 0, forms_title: null, missing: 0 };
+    const out = { open_spots: 0, open_next: null, not_replied: 0, declines: 0, declines_next: null, declines_service: null, connect_cards: 0, signups: 0, forms_new: 0, forms_title: null, missing: 0, calendar_suggestions: 0 };
+    // Event suggestions waiting for a calendar editor (the badge on Calendar in the menu).
+    if (isCalendarEditor(user)) {
+      const access = calendarAccess(db, user);
+      out.calendar_suggestions = access.filterEvents(db.prepare("SELECT * FROM events WHERE archived = 0 AND status = 'suggested' LIMIT 300").all()).length;
+    }
     if (rank(user.role) < rank('leader')) return out;
     const stand = standing(user);
     for (const s of weekServices(user, campusId)) {

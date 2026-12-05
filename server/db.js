@@ -1434,6 +1434,114 @@ const MIGRATIONS = [
       ))))
     WHERE key = 'app_config' AND CASE WHEN json_valid(value) THEN json_type(value, '$.home') = 'array' ELSE 0 END;
   `,
+  // 57: the Hub's own calendar (calendar plan, V1 PR 1). Inserts and added columns only; nothing existing changes except the new
+  // columns. `calendars` are the church's own named calendars (church events, members, one per team). `audience`: public = anyone
+  // including signed out, members = any signed-in account that is not waiting, rules = only calendar_rules decide. calendar_rules say
+  // who may see a calendar by role, team, team leaders, families of a team or campus. Events gain a home calendar, a status (live,
+  // draft, suggested, declined, cancelled), private (busy or hidden), a kind, a repeat rule, notes (editors only) and a release batch;
+  // event_calendars are the other calendars an event also shows on, event_people who may see a private event's details, and
+  // event_exceptions change or skip one date of a repeating event. Releases (calendar_releases, calendar_release_teams, events.release_id)
+  // are created here so the "not released yet" check exists from the start; their screens come in the next PR.
+  // users.calendar_editor is the exclusive Calendar editor switch: only admins (and accounts a church-wide admin gave it) add and edit events.
+  // events.published and events.visibility stay as honest legacy flags (set only for live, non-private, released events on a public or
+  // members calendar), so a rollback to older code can never show a team-only, private or unreleased event.
+  `
+  CREATE TABLE calendar_releases (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    release_at TEXT NOT NULL,                        -- church-local "YYYY-MM-DDTHH:MM"
+    released_at TEXT,                                -- ISO time it was released; NULL until then
+    announce INTEGER NOT NULL DEFAULT 0 CHECK (announce IN (0, 1)),
+    announce_title TEXT NOT NULL DEFAULT '',
+    announce_body TEXT NOT NULL DEFAULT '',
+    announcement_id INTEGER,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT ''
+  );
+  CREATE TABLE calendar_release_teams (
+    release_id INTEGER NOT NULL REFERENCES calendar_releases(id) ON DELETE CASCADE,
+    team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    PRIMARY KEY (release_id, team_id)
+  );
+  CREATE TABLE calendars (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    campus_id INTEGER REFERENCES campuses(id) ON DELETE SET NULL,   -- NULL = church-wide
+    team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,         -- the team this is the calendar of
+    kind TEXT NOT NULL DEFAULT 'events' CHECK (kind IN ('events', 'services', 'team', 'busy')),
+    audience TEXT NOT NULL DEFAULT 'rules' CHECK (audience IN ('public', 'members', 'rules')),
+    sensitive INTEGER NOT NULL DEFAULT 0 CHECK (sensitive IN (0, 1)),
+    sort INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE UNIQUE INDEX calendars_team ON calendars (team_id) WHERE team_id IS NOT NULL;
+  CREATE TABLE calendar_rules (
+    calendar_id INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+    action TEXT NOT NULL CHECK (action IN ('see', 'add')),
+    subject TEXT NOT NULL CHECK (subject IN ('role', 'team', 'team_leaders', 'team_families', 'campus', 'level')),
+    value TEXT NOT NULL,
+    PRIMARY KEY (calendar_id, action, subject, value)
+  );
+  ALTER TABLE users ADD COLUMN calendar_editor INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE events ADD COLUMN calendar_id INTEGER REFERENCES calendars(id) ON DELETE SET NULL;
+  ALTER TABLE events ADD COLUMN status TEXT NOT NULL DEFAULT 'live' CHECK (status IN ('live', 'draft', 'suggested', 'declined', 'cancelled'));
+  ALTER TABLE events ADD COLUMN suggested_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  ALTER TABLE events ADD COLUMN review_note TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN private TEXT NOT NULL DEFAULT '' CHECK (private IN ('', 'busy', 'hidden'));
+  ALTER TABLE events ADD COLUMN kind TEXT NOT NULL DEFAULT 'event' CHECK (kind IN ('event', 'closure', 'away', 'rental'));
+  ALTER TABLE events ADD COLUMN rrule TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN recur_until TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN copy_rule TEXT NOT NULL DEFAULT '' CHECK (copy_rule IN ('', 'weekday', 'date', 'easter'));
+  ALTER TABLE events ADD COLUMN easter_offset INTEGER;
+  ALTER TABLE events ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN source TEXT NOT NULL DEFAULT 'hub' CHECK (source IN ('hub', 'import', 'csv'));
+  ALTER TABLE events ADD COLUMN import_uid TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE events ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+  ALTER TABLE events ADD COLUMN series_of INTEGER REFERENCES events(id) ON DELETE SET NULL;
+  ALTER TABLE events ADD COLUMN release_id INTEGER REFERENCES calendar_releases(id) ON DELETE RESTRICT;
+  CREATE INDEX events_calendar ON events (calendar_id);
+  CREATE INDEX events_import_uid ON events (import_uid) WHERE import_uid != '';
+  CREATE INDEX events_recur_until ON events (recur_until);
+  CREATE INDEX events_release ON events (release_id) WHERE release_id IS NOT NULL;
+  CREATE TABLE event_calendars (
+    event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    calendar_id INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+    PRIMARY KEY (event_id, calendar_id)
+  );
+  CREATE INDEX event_calendars_calendar ON event_calendars (calendar_id);
+  CREATE TABLE event_people (
+    event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    PRIMARY KEY (event_id, person_id)
+  );
+  CREATE INDEX event_people_person ON event_people (person_id);
+  CREATE TABLE event_exceptions (
+    event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    on_date TEXT NOT NULL,                           -- the date of the occurrence this changes, YYYY-MM-DD
+    skip INTEGER NOT NULL DEFAULT 0 CHECK (skip IN (0, 1)),
+    cancelled INTEGER NOT NULL DEFAULT 0 CHECK (cancelled IN (0, 1)),
+    starts_at TEXT,
+    ends_at TEXT,
+    title TEXT,
+    location TEXT,
+    PRIMARY KEY (event_id, on_date)
+  );
+  -- Starter calendars. Each existing event goes on the one that matches how it was shared before, so nothing becomes more visible.
+  INSERT INTO calendars (name, kind, audience, sort) VALUES ('Church events', 'events', 'public', 10);
+  INSERT INTO calendars (name, kind, audience, sort) VALUES ('Members', 'events', 'members', 20);
+  INSERT INTO calendars (name, color, campus_id, team_id, kind, audience, sort)
+    SELECT name, color, campus_id, id, 'team', 'rules', 100 FROM teams WHERE archived = 0;
+  INSERT INTO calendar_rules (calendar_id, action, subject, value)
+    SELECT c.id, 'see', 'team', CAST(c.team_id AS TEXT) FROM calendars c WHERE c.team_id IS NOT NULL;
+  UPDATE events SET calendar_id = (SELECT id FROM calendars WHERE name = CASE visibility WHEN 'members' THEN 'Members' ELSE 'Church events' END AND kind = 'events' LIMIT 1),
+    status = CASE WHEN published = 1 AND archived = 0 THEN 'live' ELSE 'draft' END,
+    updated_at = created_at;
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

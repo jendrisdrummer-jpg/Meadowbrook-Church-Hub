@@ -46,7 +46,7 @@ const NAV = [
   ] },
   { group: 'Outreach', key: 'outreach', icon: 'megaphone', items: [
     // The read-only Google calendar copy. Shown to whoever the server says may see it (staff and up unless an admin changed it); /me carries canCalendar.
-    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'leader', calendar: true },
+    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'volunteer', calendar: true, badge: 'calendar' },
     { path: '/events', label: 'Events', icon: 'event', min: 'staff' },
     { path: '/announcements', label: 'Announcements', icon: 'bell', min: 'volunteer', announce: true },
     { path: '/forms', label: 'Forms', icon: 'file', min: 'staff', badge: 'forms' },
@@ -101,7 +101,7 @@ const ROUTES = [
   [/^\/schedule$/, 'schedule'],
   [/^\/away$/, 'away'],
   [/^\/songs$/, 'songs'],
-  [/^\/calendar$/, 'calendar'],
+  [/^\/calendar(?:\/(suggestions|settings))?$/, 'calendar'],
   [/^\/events$/, 'events'],
   [/^\/events\/(new|\d+)(?:\/(signups))?$/, 'event'],
   [/^\/templates$/, 'templates'],
@@ -274,6 +274,7 @@ export async function refreshAttentionBadges(force = false) {
     setBadge('connect', a.connect_cards + a.signups);
     setBadge('forms', a.forms_new);
     setBadge('media', a.media_review || 0);
+    setBadge('calendar', a.calendar_suggestions || 0);
   } catch { /* try again later */ }
 }
 

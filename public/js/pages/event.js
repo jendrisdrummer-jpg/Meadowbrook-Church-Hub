@@ -1,16 +1,23 @@
-// One event: its details (what shows in the app) and, with sign-ups on, who's coming.
+// One event: its details (what shows in the app, and where it sits on the Hub calendar) and, with sign-ups on, who's coming.
+// Calendar editors add and change events here. Everyone else who may suggest one gets the same form, titled "Suggest an
+// event", which goes to the editors to approve (no private, notes, sign-ups or price). Planners of a release batch not yet
+// released edit their batch's events here too.
 import { get, post, patch, del, api, html, mount, icon, options, toast, fail, confirm, dialog, formData, pickPerson, shrinkImage, displayName, fmtDate } from '../lib.js';
 import { state, setTitle, go, visibleCampuses } from '../app.js';
 import { eventWhen } from './events.js';
 
 const money = (c) => `$${((c || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const QTYPES = { text: 'Short answer', choice: 'Pick one', yesno: 'Yes / No' };
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const query = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
 export default async function eventPage(el, id, tab) {
-  if (id === 'new') return editor(el, null);
-  const e = await get(`/admin/events/${id}`);
+  if (id === 'new') return editor(el, null, { suggest: query().get('suggest') === '1', date: query().get('date') || '' });
+  const on = query().get('on') || '';
+  const e = await get(`/calendar/events/${id}${/^\d{4}-\d{2}-\d{2}$/.test(on) ? `?on=${on}` : ''}`);
   if (!el.isConnected) return;
-  return tab === 'signups' ? signups(el, e) : editor(el, e);
+  if (e.busy) throw new Error('That one is private.');
+  return tab === 'signups' ? signups(el, e) : editor(el, e, { on });
 }
 
 function tabs(e, on) {
@@ -19,28 +26,71 @@ function tabs(e, on) {
 }
 
 // ---------------------------------------------------------------- details
-function editor(el, e) {
+async function editor(el, e, { suggest = false, date = '', on = '' } = {}) {
+  const lists = await get('/calendar/calendars');
+  if (!el.isConnected) return;
   const today = new Date().toLocaleDateString('en-CA');
+  const canEdit = e ? e.can_edit : lists.can.edit;
+  if (!e && !canEdit && !lists.can.suggest) throw new Error('Only calendar editors can add events. Ask one of them, or suggest an event if your account may.');
+  const asSuggestion = !e ? !canEdit : e.status === 'suggested' || e.status === 'declined';
+  const reviewing = Boolean(e) && e.status === 'suggested' && canEdit;
+  const mineOnly = suggest || (!e && !canEdit); // the plain "Suggest an event" form
   const ev = e ? structuredClone(e) : {
     title: '', description: '', image: '', location: '', address: '', campus_id: state.me.campusIds ? state.campusId || state.me.campusIds[0] : null,
-    starts_at: `${today}T18:00`, ends_at: null, all_day: false, visibility: 'public', published: false,
+    starts_at: `${date || today}T18:00`, ends_at: null, all_day: false, status: 'live', kind: 'event', private: '', people: [], notes: '', repeat: null,
+    calendar_id: null, calendars: [], teams: [],
     signup: false, capacity: null, max_per: 10, signup_closes: null, price_cents: 0, questions: [],
   };
+  if (!e) ev.calendar_id = (lists.calendars.find((c) => c.can_add && c.audience === 'public') || lists.calendars.find((c) => c.can_add) || {}).id ?? null;
+  ev.team_ids = ev.teams.map((t) => t.id);
+  ev.also_calendar_ids = ev.calendars.filter((c) => !c.home).map((c) => c.id);
   let dirty = false;
-  setTitle(e ? e.title : 'New event', html`${e ? html`<button class="btn ghost danger" data-delete>${icon('trash')} Delete</button>` : ''}<button class="btn primary" data-save>${e ? 'Save' : 'Create event'}</button>`);
+  const title = mineOnly || (e && asSuggestion && !canEdit) ? 'Suggest an event' : e ? e.title : 'New event';
+  const headActions = html`${e && canEdit && !asSuggestion ? html`<button class="btn ghost" data-duplicate>Duplicate</button>
+      ${e.status === 'cancelled' ? html`<button class="btn" data-reinstate>Bring it back</button>` : html`<button class="btn ghost" data-cancel>Cancel event</button>`}` : ''}
+    ${e && canEdit ? html`<button class="btn ghost danger" data-delete>${icon('trash')} Delete</button>` : ''}
+    ${reviewing ? html`<button class="btn ghost danger" data-decline>Decline</button><button class="btn" data-approve>Approve</button>` : ''}
+    ${canEdit ? html`<button class="btn ${reviewing ? '' : 'primary'}" data-save>${e ? 'Save' : 'Create event'}</button>`
+      : !e ? html`<button class="btn primary" data-save>Send to the calendar editors</button>` : ''}`;
+  setTitle(title, headActions);
+  const readOnly = Boolean(e) && !canEdit;
+
+  const repeatBlock = () => {
+    const r = ev.repeat || { freq: '' };
+    const freq = r.freq || '';
+    const startDow = new Date(`${ev.starts_at.slice(0, 10)}T12:00:00Z`).getUTCDay();
+    return html`<div class="field"><span>Repeats</span>
+      <select name="rp_freq" aria-label="Repeats">${options([{ value: '', label: 'Doesn’t repeat' }, { value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every week' }, { value: 'monthly', label: 'Every month' }, { value: 'yearly', label: 'Every year' }], freq)}</select></div>
+      ${freq ? html`<div class="form">
+        <label class="field">Every<input type="number" name="rp_interval" min="1" max="52" value="${r.interval || 1}"></label>
+        ${freq === 'weekly' ? html`<div class="field wide"><span>On</span><div class="row" style="gap:8px;flex-wrap:wrap">${DAYS.map((d, i) => html`<label class="check"><input type="checkbox" data-rpday="${i}" ${(r.days?.length ? r.days : [startDow]).includes(i) ? 'checked' : ''}> ${d}</label>`)}</div></div>` : ''}
+        ${freq === 'monthly' ? html`<label class="field">Each month on<select name="rp_by">${options([{ value: 'date', label: `The same date (the ${Number(ev.starts_at.slice(8, 10))}th)` }, { value: 'weekday', label: 'The same weekday (like the second Tuesday)' }], r.by || 'date')}</select></label>` : ''}
+        <label class="field">Ends<select name="rp_end">${options([{ value: 'never', label: 'Never' }, { value: 'until', label: 'On a date' }, { value: 'count', label: 'After a number of times' }], r.end || 'never')}</select></label>
+        ${r.end === 'until' ? html`<label class="field">Last date<input type="date" name="rp_until" value="${r.until || ''}"></label>` : ''}
+        ${r.end === 'count' ? html`<label class="field">Times<input type="number" name="rp_count" min="1" max="500" value="${r.count || 10}"></label>` : ''}
+      </div>
+      <p class="muted small" style="margin:0">Open-ended repeats stop showing after five years. Repeating events can’t take sign-ups.</p>` : ''}`;
+  };
 
   function draw() {
     const [sd, st] = ev.starts_at.split('T');
     const [ed, et] = (ev.ends_at || '').split('T');
     const [cd, ct] = (ev.signup_closes || '').split('T');
-    mount(el, html`${e ? tabs(e, 'details') : ''}
-      <form class="grid two event-form" data-form novalidate>
+    const addable = lists.calendars.filter((c) => c.can_add);
+    const plain = addable.filter((c) => !c.team_id);
+    const homeOptions = (canEdit ? addable : lists.calendars).filter((c) => !c.team_id || c.id === ev.calendar_id);
+    mount(el, html`${e && !asSuggestion ? tabs(e, 'details') : ''}
+      ${asSuggestion && e ? html`<div class="alert info" role="status">${e.status === 'declined' ? html`<b>This suggestion wasn’t used.</b> ${e.review_note || ''}` : html`<b>A suggestion${e.suggested_by ? ` from ${e.suggested_by.name || e.suggested_by.email}` : ''}.</b> It’s only on the calendar once an editor approves it. Choose a calendar below, fix anything, then Approve.`}</div>` : ''}
+      ${mineOnly && !e ? html`<p class="muted" style="margin-top:-6px">Tell the calendar editors about an event. They’ll check the date and place, choose where it shows, and let you know.</p>` : ''}
+      ${readOnly ? html`<div class="alert info" role="status">Only calendar editors can change events. ${lists.can.suggest ? 'To ask for a change, suggest an event from the Calendar.' : ''}</div>` : ''}
+      ${e && ev.repeats && canEdit && !asSuggestion ? html`<div class="alert info" role="status"><b>This repeats (${ev.repeats_words}).</b> Changes here are for every date. <button class="btn small" data-onedate>Change just ${on ? fmtDate(on) : 'one date'}…</button></div>` : ''}
+      <form class="grid two event-form" data-form novalidate><fieldset ${readOnly ? 'disabled' : ''} class="plain" style="display:contents">
         <div class="card stack"><h2 style="margin:0">Details</h2>
           <label class="field">Title<input type="text" name="title" value="${ev.title}" maxlength="140" required placeholder="Fall Revival"></label>
-          <div class="field"><span>Picture</span><div class="row" style="gap:10px">
+          ${mineOnly ? '' : html`<div class="field"><span>Picture</span><div class="row" style="gap:10px">
             ${ev.image ? html`<img src="${ev.image}" alt="" class="ev-pic"><button type="button" class="btn small ghost" data-unimage>Remove</button>` : ''}
             <label class="btn small">${icon('upload')} ${ev.image ? 'Replace' : 'Upload'}<input type="file" accept="image/*" data-image hidden></label></div>
-            <span class="muted small">Shows at the top of the event in the app. A wide picture (16:9) looks best.</span></div>
+            <span class="muted small">Shows at the top of the event in the app. A wide picture (16:9) looks best.</span></div>`}
           <label class="check"><input type="checkbox" name="all_day" ${ev.all_day ? 'checked' : ''}> All day</label>
           <div class="form">
             <label class="field">Starts<input type="date" name="sd" value="${sd}" required></label>
@@ -52,15 +102,29 @@ function editor(el, e) {
             <label class="field">Place<input type="text" name="location" value="${ev.location}" placeholder="Main sanctuary"></label>
             <label class="field">Address (for maps)<input type="text" name="address" value="${ev.address}" placeholder="100 Meadow Ln"></label>
           </div>
-          <label class="field">Campus<select name="campus_id">${options(visibleCampuses().map((c) => ({ value: c.id, label: c.name })), ev.campus_id, state.me.campusIds ? {} : { blank: 'All campuses' })}</select></label>
+          <label class="field">Campus<select name="campus_id">${options(visibleCampuses().map((c) => ({ value: c.id, label: c.name })), ev.campus_id, state.me.campusIds && !mineOnly ? {} : { blank: 'All campuses' })}</select></label>
           <label class="field">Description<textarea name="description" rows="6" placeholder="What to expect, what to bring, who it’s for…">${ev.description}</textarea></label>
         </div>
         <div class="stack" style="gap:14px">
-          <div class="card stack"><h2 style="margin:0">Who sees it</h2>
-            <label class="toggle-row"><span><b>Published</b><br><span class="muted small">Drafts only show here in the hub.</span></span><input type="checkbox" class="switch" name="published" ${ev.published ? 'checked' : ''}></label>
-            <label class="field">Visible to<select name="visibility">${options([{ value: 'public', label: 'Everyone, even guests' }, { value: 'members', label: 'Only people signed in' }], ev.visibility)}</select></label>
+          ${mineOnly ? html`<div class="card stack"><h2 style="margin:0">Repeat</h2>${repeatBlock()}</div>` : html`
+          <div class="card stack"><h2 style="margin:0">Where it shows</h2>
+            <label class="field">Home calendar<select name="calendar_id">${options(homeOptions.map((c) => ({ value: c.id, label: `${c.name}${c.audience === 'public' ? ' (everyone)' : c.audience === 'members' ? ' (signed-in people)' : ''}` })), ev.calendar_id, { blank: asSuggestion ? 'Editors will choose' : undefined })}</select></label>
+            ${canEdit ? html`${plain.length > 1 ? html`<div class="field"><span>Also show on</span>${plain.filter((c) => c.id !== ev.calendar_id).map((c) => html`<label class="check"><input type="checkbox" data-also="${c.id}" ${ev.also_calendar_ids.includes(c.id) ? 'checked' : ''}> ${c.name}</label>`)}</div>` : ''}
+              ${lists.teams.length ? html`<div class="field"><span>Teams</span><span class="muted small">Tagging a team puts it on that team’s calendar.</span>${lists.teams.map((t) => html`<label class="check"><input type="checkbox" data-team="${t.id}" ${ev.team_ids.includes(t.id) ? 'checked' : ''}> ${t.name}</label>`)}</div>` : ''}
+              <label class="field">Status<select name="status">${options([{ value: 'live', label: 'Live: shows to the people who can see its calendars' }, { value: 'draft', label: 'Draft: only calendar editors see it' }], ev.status === 'cancelled' ? 'live' : ev.status)}</select></label>
+              ${ev.status === 'cancelled' ? html`<p class="muted small" style="margin:0"><b>This event is cancelled.</b> It stays on the calendar, struck through.</p>` : ''}` : ''}
+          </div>
+          <div class="card stack"><h2 style="margin:0">Repeat</h2>${repeatBlock()}</div>
+          ${canEdit ? html`<div class="card stack"><h2 style="margin:0">More</h2>
+            <label class="field">Kind<select name="kind">${options([{ value: 'event', label: 'Event' }, { value: 'closure', label: 'Closure (office or building closed)' }, { value: 'away', label: 'Away (someone is out)' }, { value: 'rental', label: 'Rental' }], ev.kind)}</select></label>
+            <label class="field">Private<select name="private">${options([{ value: '', label: 'No: everyone who sees the calendar sees the details' }, { value: 'busy', label: 'Show others as “Busy”' }, { value: 'hidden', label: 'Hide it from everyone else' }], ev.private)}</select></label>
+            ${ev.private ? html`<div class="field"><span>People who can see the details</span><span class="muted small">You and church-wide admins always can.</span>
+              <div class="row" style="gap:6px;flex-wrap:wrap">${ev.people.map((p, i) => html`<span class="chip">${p.name}<button type="button" class="chip-x" data-unperson="${i}" aria-label="Remove ${p.name}">${icon('x')}</button></span>`)}
+                <button type="button" class="btn small" data-person>${icon('plus')} Add a person</button></div></div>` : ''}
+            <label class="field">Notes for editors<textarea name="notes" rows="3" maxlength="2000" placeholder="Only calendar editors see this. A renter’s details, a reminder to yourself…">${ev.notes || ''}</textarea></label>
           </div>
           <div class="card stack"><h2 style="margin:0">Sign-ups</h2>
+            ${ev.repeat ? html`<p class="muted small" style="margin:0">Repeating events can’t take sign-ups. Make each date its own event if people need to sign up.</p>` : html`
             <label class="toggle-row"><span><b>Take sign-ups</b><br><span class="muted small">People RSVP in the app and get a confirmation email.</span></span><input type="checkbox" class="switch" name="signup" ${ev.signup ? 'checked' : ''}></label>
             ${ev.signup ? html`<div class="form">
                 <label class="field">Spots (people)<input type="number" name="capacity" min="1" value="${ev.capacity ?? ''}" placeholder="No limit"></label>
@@ -78,9 +142,9 @@ function editor(el, e) {
                   <button type="button" class="icon-btn danger" data-qdel="${i}" title="Remove">${icon('x')}</button>
                   ${q.type === 'choice' ? html`<input type="text" data-qk="options" class="q-opts" aria-label="Choices" value="${(q.options || []).join(', ')}" placeholder="Choices, separated by commas: Small, Medium, Large">` : ''}
                 </div>`)}</div>
-                ${ev.questions.length < 12 ? html`<button type="button" class="btn small ghost" data-qadd>${icon('plus')} Add a question</button>` : ''}</div>` : ''}
-          </div>
-        </div>
+                ${ev.questions.length < 12 ? html`<button type="button" class="btn small ghost" data-qadd>${icon('plus')} Add a question</button>` : ''}</div>` : ''}`}
+          </div>` : ''}`}
+        </div></fieldset>
       </form>`);
   }
 
@@ -88,13 +152,30 @@ function editor(el, e) {
   function read() {
     const f = el.querySelector('[data-form]');
     const d = formData(f);
-    const t = (date, time, fallback) => (date ? `${date}T${ev.all_day ? fallback : time || fallback}` : null);
+    const t = (dt, time, fallback) => (dt ? `${dt}T${ev.all_day ? fallback : time || fallback}` : null);
     Object.assign(ev, {
       title: d.title, description: d.description, location: d.location, address: d.address,
-      campus_id: d.campus_id ? Number(d.campus_id) : null, all_day: d.all_day, published: d.published, visibility: d.visibility, signup: d.signup,
+      campus_id: d.campus_id ? Number(d.campus_id) : null, all_day: d.all_day,
       starts_at: t(d.sd, d.st, '00:00') || ev.starts_at,
       ends_at: t(d.ed, d.et, '23:59'),
     });
+    if ('calendar_id' in d) ev.calendar_id = d.calendar_id ? Number(d.calendar_id) : null;
+    if ('status' in d) ev.status = d.status;
+    if ('kind' in d) ev.kind = d.kind;
+    if ('private' in d) ev.private = d.private;
+    if ('notes' in d) ev.notes = d.notes;
+    ev.also_calendar_ids = [...f.querySelectorAll('[data-also]:checked')].map((c) => Number(c.dataset.also)).filter((id) => id !== ev.calendar_id);
+    if (f.querySelector('[data-team]')) ev.team_ids = [...f.querySelectorAll('[data-team]:checked')].map((c) => Number(c.dataset.team));
+    if ('rp_freq' in d) {
+      ev.repeat = d.rp_freq ? { freq: d.rp_freq, interval: Number(d.rp_interval) || 1, end: d.rp_end || 'never' } : null;
+      if (ev.repeat) {
+        if (d.rp_freq === 'weekly') ev.repeat.days = [...f.querySelectorAll('[data-rpday]:checked')].map((c) => Number(c.dataset.rpday));
+        if (d.rp_freq === 'monthly') ev.repeat.by = d.rp_by || 'date';
+        if (ev.repeat.end === 'until') ev.repeat.until = d.rp_until || '';
+        if (ev.repeat.end === 'count') ev.repeat.count = Number(d.rp_count) || 10;
+      }
+    }
+    if ('signup' in d) ev.signup = d.signup;
     if ('capacity' in d) {
       Object.assign(ev, {
         capacity: d.capacity ? Number(d.capacity) : null, max_per: Number(d.max_per) || 10, price: d.price,
@@ -112,6 +193,22 @@ function editor(el, e) {
     });
   }
 
+  // What the server takes.
+  const body = () => {
+    const b = {
+      title: ev.title, description: ev.description, image: ev.image, location: ev.location, address: ev.address, campus_id: ev.campus_id, all_day: ev.all_day,
+      starts_at: ev.starts_at, ends_at: ev.ends_at, repeat: ev.repeat || null, calendar_id: ev.calendar_id,
+    };
+    if (!mineOnly && canEdit) {
+      Object.assign(b, {
+        also_calendar_ids: ev.also_calendar_ids, team_ids: ev.team_ids, status: ev.status === 'cancelled' ? undefined : ev.status, kind: ev.kind, private: ev.private, notes: ev.notes,
+        people: ev.people.map((p) => p.id), signup: ev.repeat ? false : ev.signup, capacity: ev.capacity, max_per: ev.max_per, signup_closes: ev.signup_closes, questions: ev.questions,
+        price: ev.signup && !ev.repeat ? (ev.price_cents / 100).toFixed(2) : undefined,
+      });
+    }
+    return b;
+  };
+
   el.oninput = () => { dirty = true; };
   el.onchange = async (x) => {
     dirty = true;
@@ -121,31 +218,93 @@ function editor(el, e) {
       try { toast('Uploading…'); ev.image = (await api('POST', '/app/images', await shrinkImage(t.files[0], 1600))).url; } catch (err) { fail(err); }
       return draw();
     }
-    if (['all_day', 'signup', 'cd'].includes(t.name) || t.dataset.qk === 'type') { read(); draw(); }
+    if (['all_day', 'signup', 'cd', 'rp_freq', 'rp_end', 'private', 'calendar_id'].includes(t.name) || t.dataset.qk === 'type') { read(); draw(); }
   };
-  el.onclick = (x) => {
+  el.onclick = async (x) => {
     const b = x.target.closest('button');
     if (!b) return;
     if (b.dataset.go) return go(b.dataset.go);
     if (b.matches('[data-unimage]')) { read(); ev.image = ''; dirty = true; return draw(); }
     if (b.matches('[data-qadd]')) { read(); ev.questions.push({ id: `q${Date.now().toString(36)}`, label: '', type: 'text', required: false }); return draw(); }
     if (b.dataset.qdel) { read(); ev.questions.splice(Number(b.dataset.qdel), 1); dirty = true; return draw(); }
+    if (b.matches('[data-person]')) {
+      read();
+      const p = await pickPerson('Who can see the details?');
+      if (p && !ev.people.some((q) => q.id === p.id)) { ev.people.push({ id: p.id, name: displayName(p) }); dirty = true; }
+      return draw();
+    }
+    if (b.dataset.unperson) { read(); ev.people.splice(Number(b.dataset.unperson), 1); dirty = true; return draw(); }
+    if (b.matches('[data-onedate]')) { x.preventDefault(); return oneDate(); }
   };
 
-  document.querySelector('[data-actions] [data-save]').onclick = async () => {
+  // Just one date of a repeating event, or that date and the ones after it.
+  async function oneDate() {
+    const day = on || ev.starts_at.slice(0, 10);
+    const [, t0] = ev.starts_at.split('T');
+    const [, t1] = (ev.ends_at || '').split('T');
+    const ok = await dialog({
+      title: `Change ${fmtDate(day, { weekday: 'long', month: 'long', day: 'numeric' })}`, submit: 'Save',
+      body: html`<div class="form">
+        <label class="field wide">Title<input type="text" name="title" value="${ev.occurrence?.title || ev.title}" maxlength="140"></label>
+        <label class="field">Starts at<input type="time" name="st" value="${(ev.occurrence?.starts_at || '').slice(11, 16) || t0}" ${ev.all_day ? 'disabled' : ''}></label>
+        <label class="field">Ends at<input type="time" name="et" value="${(ev.occurrence?.ends_at || '').slice(11, 16) || t1 || ''}" ${ev.all_day ? 'disabled' : ''}></label>
+        <label class="field wide">Place<input type="text" name="location" value="${ev.occurrence?.location || ev.location}"></label>
+        <label class="field wide">Apply to<select name="scope">${options([{ value: 'this', label: 'Only this date' }, { value: 'following', label: 'This date and the ones after it' }], 'this')}</select></label></div>`,
+      onSubmit: async (form) => {
+        const v = formData(form);
+        const sameDay = ev.ends_at ? ev.ends_at.slice(0, 10) === ev.starts_at.slice(0, 10) : true;
+        await patch(`/calendar/events/${ev.id}`, { scope: v.scope, on_date: day, title: v.title, location: v.location,
+          ...(ev.all_day ? {} : { starts_at: `${day}T${v.st || t0}`, ends_at: v.et ? `${sameDay ? day : ev.ends_at.slice(0, 10)}T${v.et}` : null }) });
+      },
+    });
+    if (ok) { dirty = false; toast('Saved.'); go('/calendar'); }
+  }
+
+  const save = async () => {
     read();
-    // With sign-ups off the price is left as it was (it can't change once people have paid).
-    const body = { ...ev, price: ev.signup ? (ev.price_cents / 100).toFixed(2) : undefined, questions: ev.questions };
     try {
-      const saved = e ? await patch(`/admin/events/${e.id}`, body) : await post('/admin/events', body);
+      let saved;
+      if (!e && !canEdit) { saved = await post('/calendar/suggestions', body()); dirty = false; toast('Sent. The calendar editors will look at it, and you’ll get a note either way.'); return go('/calendar'); }
+      saved = e ? await patch(`/calendar/events/${e.id}`, { ...body(), scope: 'all' }) : await post('/calendar/events', body());
       dirty = false;
-      toast(saved.published ? 'Saved. It’s on the app’s calendar.' : 'Saved as a draft.');
-      if (!e) go(`/events/${saved.id}`); else editor(el, saved);
-    } catch (err) { fail(err); }
+      toast(saved.status === 'live' ? 'Saved. It’s on the calendar.' : saved.status === 'draft' ? 'Saved as a draft.' : 'Saved.');
+      if (!e) go(`/events/${saved.id}`); else go(`/events/${saved.id}${on ? `?on=${on}` : ''}`);
+      return saved;
+    } catch (err) { fail(err); return null; }
   };
-  document.querySelector('[data-actions] [data-delete]')?.addEventListener('click', async () => {
-    if (!(await confirm('Delete this event?', 'It comes off the app’s calendar. If anyone paid, it’s hidden instead so the payments stay on record.', 'Delete'))) return;
-    try { await del(`/admin/events/${e.id}`); dirty = false; toast('Deleted.'); go('/events'); } catch (err) { fail(err); }
+  const act = (sel, fn) => document.querySelector(`[data-actions] ${sel}`)?.addEventListener('click', fn);
+  document.querySelector('[data-actions] [data-save]')?.addEventListener('click', save);
+  act('[data-delete]', async () => {
+    if (!(await confirm('Delete this event?', 'It comes off the calendar and the app. If anyone paid, it’s hidden instead so the payments stay on record. To keep it on the calendar, cancel it instead.', 'Delete'))) return;
+    try { await del(`/calendar/events/${e.id}`); dirty = false; toast('Deleted.'); go('/calendar'); } catch (err) { fail(err); }
+  });
+  act('[data-duplicate]', async () => {
+    try { const c = await post(`/calendar/events/${e.id}/duplicate`); dirty = false; toast('Copied as a draft.'); go(`/events/${c.id}`); } catch (err) { fail(err); }
+  });
+  act('[data-reinstate]', async () => {
+    try { await post(`/calendar/events/${e.id}/reinstate`, {}); dirty = false; toast('It’s back on the calendar.'); go(`/events/${e.id}`); } catch (err) { fail(err); }
+  });
+  act('[data-cancel]', async () => {
+    const repeating = ev.repeats && on;
+    const ok = await dialog({
+      title: 'Cancel this event?', submit: 'Cancel event', danger: true, cancel: 'Keep it',
+      body: html`<p>It stays on the calendar, struck through and marked Cancelled, so people can see it isn’t happening. Nobody is notified yet.</p>
+        ${repeating ? html`<label class="field">Cancel<select name="scope">${options([{ value: 'this', label: `Only ${fmtDate(on)}` }, { value: 'all', label: 'Every date' }], 'this')}</select></label>` : ''}`,
+      onSubmit: (form) => post(`/calendar/events/${e.id}/cancel`, { scope: repeating ? formData(form).scope : 'all', on_date: on }),
+    });
+    if (ok) { dirty = false; toast('Cancelled.'); go('/calendar'); }
+  });
+  act('[data-approve]', async () => {
+    read();
+    try { await post(`/calendar/suggestions/${e.id}/approve`, { ...body(), status: undefined }); dirty = false; toast('Approved. It’s on the calendar, and they’ve been told.'); go('/calendar/suggestions'); } catch (err) { fail(err); }
+  });
+  act('[data-decline]', async () => {
+    const ok = await dialog({
+      title: 'Decline this suggestion', submit: 'Decline', danger: true,
+      body: html`<label class="field">A short note for them (optional)<textarea name="note" rows="3" maxlength="280" placeholder="We already have something that week…"></textarea></label>`,
+      onSubmit: (form) => post(`/calendar/suggestions/${e.id}/decline`, { note: formData(form).note }),
+    });
+    if (ok) { dirty = false; toast('Declined. They’ve been told.'); go('/calendar/suggestions'); }
   });
   window.onbeforeunload = (x) => { if (dirty) { x.preventDefault(); x.returnValue = ''; } };
   window.addEventListener('hashchange', () => { window.onbeforeunload = null; }, { once: true });

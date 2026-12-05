@@ -1,9 +1,9 @@
-// Calendar (Phase 0): a read-only copy of the church's Google calendar, as "From Google", in month and list views.
-// Google is still the place to edit; the Hub only shows what Google sends (refreshed every 15 minutes). Admins can
-// refresh it now, confirm an empty answer, and choose who sees it. All text comes from Google, so it only ever goes
-// through the html template (escaped).
+// Calendar: the Hub's own events and calendars, with the read-only "From Google" copy of the church's Google calendar beside
+// them (Phase 0; staff and up by default). Month and list views. Calendar editors add and change events; everyone else who
+// may suggests one, and editors review the suggestions here. All text (Hub or Google) only ever goes through the html
+// template (escaped).
 import { get, post, patch, html, mount, icon, fmtDate, fmtTime, addDays, dialog, confirm, formData, options, toast, fail, today as deviceToday } from '../lib.js';
-import { setTitle } from '../app.js';
+import { setTitle, go, state } from '../app.js';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const LIST_DAYS = 56;
@@ -33,8 +33,19 @@ function when(e) {
   return same ? `${timeOf(e.starts_at)} to ${timeOf(e.ends_at)}` : `${timeOf(e.starts_at)} to ${fmtDate(e.ends_at.slice(0, 10))} ${timeOf(e.ends_at)}`;
 }
 
-// One event: a line, opening to place, notes and repeat if it has any. A private event is just "Busy".
-function eventRow(e, { showDate = false } = {}) {
+// One Hub event: a line that opens its sheet. Cancelled ones are struck through, drafts say so, a private one is just "Busy".
+function hubRow(e, { showDate = false } = {}) {
+  const head = html`<span class="gev-when">${showDate ? `${fmtDate(e.starts_at.slice(0, 10))} · ` : ''}${when(e)}</span>
+    <span class="gev-title ${e.cancelled ? 'struck' : ''}"><i class="gev-dot" style="background:${e.color || 'var(--accent)'}" aria-hidden="true"></i>${e.title}</span>
+    ${e.cancelled ? html` <span class="pill bad">Cancelled</span>` : ''}${e.status === 'draft' ? html` <span class="pill">Draft</span>` : ''}${e.release_id && e.status !== 'cancelled' ? html` <span class="pill info">Not released</span>` : ''}${e.repeats ? html` <span class="gev-rep">${icon('clock', 'ic small-ic')}<span class="sr-only">${e.repeats_words}</span></span>` : ''}`;
+  if (e.busy) return html`<div class="gev busy"><div class="gev-line">${head}</div></div>`;
+  return html`<div class="gev ${e.cancelled ? 'cancelled' : ''}"><button type="button" class="gev-open" data-open="${e.event_id}" data-on="${e.on_date}"><span class="gev-line">${head}</span></button></div>`;
+}
+
+// One Google event: a line, opening to place, notes and repeat if it has any. A private event is just "Busy".
+function eventRow(e, opts = {}) {
+  if (e.hub) return hubRow(e, opts);
+  const { showDate = false } = opts;
   const more = e.location || e.description || e.repeats;
   const head = html`<span class="gev-when">${showDate ? `${fmtDate(e.starts_at.slice(0, 10))} · ` : ''}${when(e)}</span>
     <span class="gev-title">${e.title}</span>${e.tentative ? html` <span class="pill">Tentative</span>` : ''}${e.repeats ? html` <span class="gev-rep" title="${e.repeats_words}">${icon('clock', 'ic small-ic')}<span class="sr-only">${e.repeats_words}</span></span>` : ''}`;
@@ -47,14 +58,22 @@ function eventRow(e, { showDate = false } = {}) {
     </div></details>`;
 }
 
-export default async function calendar(el) {
+export default async function calendar(el, sub) {
+  if (sub === 'suggestions') return suggestions(el);
+  if (sub === 'settings') return settings(el);
+  return main(el);
+}
+
+async function main(el) {
   const saved = recall();
   let view = saved.view === 'list' ? 'list' : 'month';
   let month = /^\d{4}-\d{2}$/.test(saved.month || '') ? saved.month : deviceToday().slice(0, 7);
   let from = isDay(saved.from) ? saved.from : deviceToday();
   let selected = isDay(saved.selected) ? saved.selected : null;
   let first = true;
-  let data = null;
+  let data = null; // the Google copy, or null when this person can't see it
+  let hub = null; // the Hub's own events and calendars
+  let hidden = new Set(Array.isArray(saved.hidden) ? saved.hidden : []); // calendars switched off in the filter ('google' for the Google copy)
 
   setTitle('Calendar', html`<div class="seg"><button data-view="month" class="${view === 'month' ? 'on' : ''}">Month</button><button data-view="list" class="${view === 'list' ? 'on' : ''}">List</button></div>`);
   const top = document.querySelector('[data-actions]');
@@ -67,10 +86,11 @@ export default async function calendar(el) {
   const gridStart = () => { const f = `${month}-01`; return addDays(f, -new Date(`${f}T12:00:00Z`).getUTCDay()); };
 
   async function draw() {
-    remember({ view, month, from, selected });
+    remember({ view, month, from, selected, hidden: [...hidden] });
     const range = view === 'month' ? { from: gridStart(), to: addDays(gridStart(), 41) } : { from, to: addDays(from, LIST_DAYS - 1) };
     try {
-      data = await get(`/calendar/google?from=${range.from}&to=${range.to}`);
+      hub = await get(`/calendar?from=${range.from}&to=${range.to}`);
+      data = hub.can.google ? await get(`/calendar/google?from=${range.from}&to=${range.to}`).catch(() => null) : null;
     } catch (e) {
       if (first) throw e; // the router shows the kind "no access" screen for a 403
       if (el.isConnected) fail(e);
@@ -81,23 +101,50 @@ export default async function calendar(el) {
     paint(range);
   }
 
+  // Hub events whose calendars are all switched off are left out; so is the Google copy when it is off.
+  const shown = () => [
+    ...hub.events.filter((e) => !e.calendars.length || e.calendars.some((id) => !hidden.has(String(id)))),
+    ...(data && data.source.configured && !hidden.has('google') ? data.events : []),
+  ].sort((a, b) => a.starts_at.slice(0, 10).localeCompare(b.starts_at.slice(0, 10)) || Number(b.all_day) - Number(a.all_day) || a.starts_at.localeCompare(b.starts_at) || a.title.localeCompare(b.title));
+
+  let lastRange = null;
   function paint(range) {
+    lastRange = range;
     const byDay = new Map();
-    for (const e of data.events) {
+    for (const e of shown()) {
       const last = e.all_day ? e.end_date : e.starts_at.slice(0, 10);
       for (let d = e.starts_at.slice(0, 10), n = 0; d <= last && n < 60; d = addDays(d, 1), n++) {
         if (d < range.from || d > range.to) continue;
         byDay.set(d, [...(byDay.get(d) || []), e]);
       }
     }
-    mount(el, html`${header()}${data.source.configured ? (view === 'month' ? month_(byDay, range) : list_(byDay)) : ''}`);
+    mount(el, html`${toolbar()}${data ? header() : ''}${view === 'month' ? month_(byDay, range) : list_(byDay)}`);
   }
 
-  // ---------------------------------------------------------------- header: where this comes from and how fresh it is
+  // ---------------------------------------------------------------- toolbar: add or suggest, and which calendars to show
+  function toolbar() {
+    const can = hub.can;
+    const filters = [...hub.calendars.filter((c) => !c.team_id).map((c) => ({ id: String(c.id), name: c.name, color: c.color })),
+      ...(hub.calendars.some((c) => c.team_id) ? [{ id: 'teams', name: 'Teams' }] : []), ...(data?.source.configured ? [{ id: 'google', name: data.source.name, color: '#8a8f98' }] : [])];
+    const teamIds = hub.calendars.filter((c) => c.team_id).map((c) => String(c.id));
+    const on = (f) => (f.id === 'teams' ? teamIds.some((id) => !hidden.has(id)) : !hidden.has(f.id));
+    return html`<div class="cal-bar">
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        ${can.edit ? html`<a class="btn primary" href="#/events/new">${icon('plus')} Add an event</a>` : can.suggest ? html`<a class="btn primary" href="#/events/new?suggest=1">${icon('plus')} Suggest an event</a>` : ''}
+        ${can.edit || hub.suggestions_waiting || can.suggest ? html`<a class="btn" href="#/calendar/suggestions">Suggestions${hub.suggestions_waiting ? html` <span class="pill warn">${hub.suggestions_waiting}</span>` : ''}</a>` : ''}
+        ${can.edit ? html`<a class="btn ghost" href="#/calendar/settings">${icon('settings')} Calendars</a>` : ''}
+      </div>
+      ${filters.length > 1 ? html`<div class="cal-filter" role="group" aria-label="Calendars to show">${filters.map((f) => html`<button type="button" class="chip link" data-filter="${f.id}" aria-pressed="${on(f)}">
+        ${f.color ? html`<i class="gev-dot" style="background:${f.color}" aria-hidden="true"></i>` : ''}${f.name}</button>`)}</div>` : ''}
+    </div>`;
+  }
+
+  // ---------------------------------------------------------------- header: where the Google copy comes from and how fresh it is
   function header() {
     const s = data.source;
     const admin = data.can.refresh;
     if (!s.configured) {
+      if (!admin) return '';
       return html`<div class="card stack"><div class="row" style="gap:10px"><h2 style="margin:0">${s.name}</h2><span class="pill">Not connected yet</span></div>
         ${admin ? html`<p style="margin:0">The Hub can show the church’s Google calendar here, read-only. To connect it, an admin adds the calendar’s <b>secret address in iCal format</b> in Render.</p>
           <ol class="small" style="margin:0;padding-left:20px;display:grid;gap:4px">
@@ -133,7 +180,7 @@ export default async function calendar(el) {
     const days = Array.from({ length: 42 }, (_, i) => addDays(range.from, i));
     const weeks = days.slice(35).every((d) => !d.startsWith(month)) ? 5 : 6;
     const label = new Date(`${month}-01T12:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
-    const sel = selected && days.includes(selected) ? selected : (days.includes(data.today) && data.today.startsWith(month) ? data.today : `${month}-01`);
+    const sel = selected && days.includes(selected) ? selected : (days.includes(hub.today) && hub.today.startsWith(month) ? hub.today : `${month}-01`);
     const dayEvents = byDay.get(sel) || [];
     return html`<div class="card">
       <div class="row" style="margin-bottom:12px"><button class="btn small" data-shift="-1" aria-label="Previous month">←</button>
@@ -142,10 +189,10 @@ export default async function calendar(el) {
       <div class="cal" role="group" aria-label="${label}">${WEEKDAYS.map((w) => html`<div class="cal-dow">${w}</div>`)}
         ${days.slice(0, weeks * 7).map((d) => {
           const evs = byDay.get(d) || [];
-          return html`<button type="button" class="cal-day pick ${d.startsWith(month) ? '' : 'out'} ${d === data.today ? 'today' : ''} ${d === sel ? 'sel' : ''}" data-day="${d}" aria-pressed="${d === sel}"
+          return html`<button type="button" class="cal-day pick ${d.startsWith(month) ? '' : 'out'} ${d === hub.today ? 'today' : ''} ${d === sel ? 'sel' : ''}" data-day="${d}" aria-pressed="${d === sel}"
             aria-label="${fmtDate(d, { weekday: 'long', month: 'long', day: 'numeric' })}${evs.length ? `, ${evs.length} ${evs.length === 1 ? 'event' : 'events'}` : ''}">
             <span class="cal-num">${Number(d.slice(8))}</span>
-            ${evs.slice(0, 3).map((e) => html`<span class="cal-ev ${e.busy ? 'busy' : ''}">${e.all_day ? '' : html`<span class="t">${timeOf(e.starts_at)}</span> `}${e.title}</span>`)}
+            ${evs.slice(0, 3).map((e) => html`<span class="cal-ev ${e.busy ? 'busy' : ''} ${e.cancelled ? 'struck' : ''}" style="${e.hub && e.color && !e.busy ? `border-left-color:${e.color}` : ''}">${e.all_day ? '' : html`<span class="t">${timeOf(e.starts_at)}</span> `}${e.title}</span>`)}
             ${evs.length > 3 ? html`<span class="cal-more">+${evs.length - 3} more</span>` : ''}
             ${evs.length ? html`<span class="cal-dots" aria-hidden="true">${evs.slice(0, 4).map(() => html`<i></i>`)}</span>` : ''}
           </button>`;
@@ -164,13 +211,39 @@ export default async function calendar(el) {
     return html`<div class="card stack">
       <div class="row"><button class="btn small" data-list="-1">← Earlier</button><button class="btn small" data-list="0">Today</button><button class="btn small" data-list="1">Later →</button>
         <span class="muted small" style="margin-left:6px">${fmtDate(from, { month: 'short', day: 'numeric', year: 'numeric' })} to ${fmtDate(to, { month: 'short', day: 'numeric', year: 'numeric' })}</span></div>
-      ${days.length ? days.map((d) => html`<section class="gday"><h3 class="gday-h ${d === data.today ? 'today' : ''}">${fmtDate(d, { weekday: 'long', month: 'long', day: 'numeric' })}${d === data.today ? ' · today' : ''}</h3>
+      ${days.length ? days.map((d) => html`<section class="gday"><h3 class="gday-h ${d === hub.today ? 'today' : ''}">${fmtDate(d, { weekday: 'long', month: 'long', day: 'numeric' })}${d === hub.today ? ' · today' : ''}</h3>
           ${byDay.get(d).map((e) => eventRow(e))}</section>`)
         : html`<p class="muted" style="margin:0">Nothing on the calendar in these weeks.</p>`}
     </div>`;
   }
 
   // ---------------------------------------------------------------- actions
+  // One Hub event, opened: when, where, the calendars you can see it on, and for editors a way to change it.
+  async function sheet(id, on) {
+    let d;
+    try { d = await get(`/calendar/events/${id}${on ? `?on=${on}` : ''}`); } catch (err) { return fail(err); }
+    const day = d.repeats && on ? on : d.starts_at.slice(0, 10);
+    const cancelled = d.status === 'cancelled' || d.occurrence?.cancelled;
+    const startAt = d.occurrence?.starts_at || (d.repeats && on ? `${on}${d.starts_at.slice(10)}` : d.starts_at);
+    const whenText = d.all_day ? fmtDate(day, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+      : `${fmtDate(day, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })} · ${timeOf(startAt)}${d.ends_at && d.ends_at.slice(0, 10) === d.starts_at.slice(0, 10) && d.ends_at !== d.starts_at ? ` to ${timeOf(d.occurrence?.ends_at || d.ends_at)}` : ''}`;
+    const ok = await dialog({
+      title: d.title, submit: d.can_edit ? 'Edit' : '', cancel: 'Close',
+      body: html`<div class="stack">
+        <div class="row" style="gap:6px;flex-wrap:wrap">${cancelled ? html`<span class="pill bad">Cancelled</span>` : ''}${d.status === 'draft' ? html`<span class="pill">Draft: only editors see it</span>` : ''}${d.private ? html`<span class="pill">Private</span>` : ''}</div>
+        <p style="margin:0" class="${cancelled ? 'struck' : ''}"><b>${whenText}</b></p>
+        ${d.repeats ? html`<p class="muted small" style="margin:0">${d.repeats_words}</p>` : ''}
+        ${d.location || d.address ? html`<p style="margin:0"><b>Where:</b> ${[d.location, d.address].filter(Boolean).join(', ')}</p>` : ''}
+        ${d.campus_name ? html`<p style="margin:0"><b>Campus:</b> ${d.campus_name}</p>` : ''}
+        ${d.description ? html`<p class="gev-desc" style="margin:0">${d.description}</p>` : ''}
+        ${d.calendars.length || d.teams.length ? html`<p class="muted small" style="margin:0">Shown on: ${[...d.calendars.map((c) => c.name), ...d.teams.map((t) => t.name)].join(', ')}</p>` : ''}
+        ${d.signup ? html`<p class="small" style="margin:0">People can sign up in the church app.${d.can_edit || state.me.role !== 'volunteer' ? html` <a href="#/events/${d.id}/signups">See who signed up</a>` : ''}</p>` : ''}
+        ${d.notes ? html`<p class="small" style="margin:0"><b>Notes for editors:</b> ${d.notes}</p>` : ''}
+      </div>`,
+      onSubmit: () => { go(`/events/${d.id}${on ? `?on=${on}` : ''}`); return true; },
+    });
+    return ok;
+  }
   el.onclick = async (e) => {
     const shift = e.target.closest('[data-shift]');
     if (shift) {
@@ -179,17 +252,28 @@ export default async function calendar(el) {
       const d = new Date(`${base}-01T12:00:00Z`);
       d.setUTCMonth(d.getUTCMonth() + n);
       month = d.toISOString().slice(0, 7);
-      selected = n === 0 ? (data?.today || deviceToday()) : null;
+      selected = n === 0 ? (hub?.today || deviceToday()) : null;
       return draw();
     }
     const lst = e.target.closest('[data-list]');
     if (lst) {
       const n = Number(lst.dataset.list);
-      from = n === 0 ? (data?.today || deviceToday()) : addDays(from, n * 28);
+      from = n === 0 ? (hub?.today || deviceToday()) : addDays(from, n * 28);
       return draw();
     }
+    const flt = e.target.closest('[data-filter]');
+    if (flt) {
+      const id = flt.dataset.filter;
+      const ids = id === 'teams' ? hub.calendars.filter((c) => c.team_id).map((c) => String(c.id)) : [id];
+      const turnOn = ids.every((x) => hidden.has(x)) || (id === 'teams' && ids.some((x) => hidden.has(x)) && !ids.every((x) => hidden.has(x)));
+      for (const x of ids) { if (turnOn) hidden.delete(x); else hidden.add(x); }
+      remember({ view, month, from, selected, hidden: [...hidden] });
+      return paint(lastRange);
+    }
+    const opener = e.target.closest('[data-open]');
+    if (opener) return sheet(opener.dataset.open, opener.dataset.on);
     const day = e.target.closest('[data-day]');
-    if (day) { selected = day.dataset.day; remember({ view, month, from, selected }); return paint({ from: gridStart(), to: addDays(gridStart(), 41) }); }
+    if (day) { selected = day.dataset.day; remember({ view, month, from, selected, hidden: [...hidden] }); return paint({ from: gridStart(), to: addDays(gridStart(), 41) }); }
     if (e.target.closest('[data-refresh]')) {
       const b = e.target.closest('[data-refresh]');
       b.disabled = true;
@@ -222,4 +306,72 @@ export default async function calendar(el) {
   };
 
   await draw();
+}
+
+// ---------------------------------------------------------------- suggestions
+// Editors see every waiting suggestion in their reach; anyone else sees only their own, and what happened to them.
+async function suggestions(el) {
+  setTitle('Event suggestions', html`<a class="btn" href="#/calendar">${icon('calendar')} Calendar</a>`);
+  const d = await get('/calendar/suggestions');
+  if (!el.isConnected) return;
+  const when_ = (s) => `${fmtDate(s.starts_at.slice(0, 10), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}${s.all_day ? '' : ` · ${timeOf(s.starts_at)}`}`;
+  const rows = d.suggestions;
+  mount(el, html`<p class="muted" style="margin-top:-6px">${d.can.review ? 'Events people suggested for the calendar. Open one to check it, choose where it shows, and approve or decline it. They’re told either way.' : 'Events you suggested. A calendar editor looks at each one and you’ll get a note.'}</p>
+    ${rows.length ? html`<div class="stack">${rows.map((s) => html`<div class="card stack">
+      <div class="row" style="gap:8px;flex-wrap:wrap"><b>${s.title}</b>${s.status === 'declined' ? html`<span class="pill bad">Not used</span>` : html`<span class="pill warn">Waiting</span>`}</div>
+      <div class="muted small">${when_(s)}${s.location ? ` · ${s.location}` : ''}${s.campus_name ? ` · ${s.campus_name}` : ''}${d.can.review && s.suggested_by ? ` · from ${s.suggested_by.name || s.suggested_by.email}` : ''}</div>
+      ${s.description ? html`<div class="small" style="white-space:pre-wrap">${s.description}</div>` : ''}
+      ${s.status === 'declined' && s.review_note ? html`<div class="small"><b>Note from the editors:</b> ${s.review_note}</div>` : ''}
+      ${d.can.review && s.can_edit ? html`<div><a class="btn small primary" href="#/events/${s.id}">${s.status === 'declined' ? 'Open' : 'Review'}</a></div>` : ''}
+    </div>`)}</div>`
+    : html`<div class="card empty">${d.can.review ? 'No suggestions waiting. When a leader or staff member suggests an event, it appears here.' : 'You haven’t suggested any events yet.'}${d.can.suggest ? html`<br><a class="btn primary" href="#/events/new?suggest=1" style="margin-top:12px">${icon('plus')} Suggest an event</a>` : ''}</div>`}`);
+}
+
+// ---------------------------------------------------------------- calendars (editors)
+async function settings(el) {
+  setTitle('Calendars', html`<a class="btn" href="#/calendar">${icon('calendar')} Calendar</a><button class="btn primary" data-new>${icon('plus')} Add a calendar</button>`);
+  const d = await get('/calendar/admin/calendars');
+  if (!el.isConnected) return;
+  const campusName = (id) => state.campuses.find((c) => c.id === id)?.name || '';
+  const AUD = { public: 'Everyone, even guests', members: 'Anyone signed in', rules: 'Only the people chosen' };
+  const roleName = { volunteer: 'volunteers and up', leader: 'leaders and up', staff: 'staff and up', admin: 'admins' };
+  const who = (c) => (c.audience === 'rules'
+    ? [c.see_role ? roleName[c.see_role] : '', ...c.see_team_ids.map((id) => d.teams.find((t) => t.id === id)?.name).filter(Boolean)].filter(Boolean).join(', ') || 'Only calendar editors'
+    : AUD[c.audience]);
+  mount(el, html`<p class="muted" style="margin-top:-6px">Each event sits on a home calendar, and can show on others. A calendar decides who sees its events. Team calendars see their own team.</p>
+    <div class="card table-scroll"><table class="list"><thead><tr><th scope="col">Calendar</th><th scope="col">Who sees it</th><th scope="col">Campus</th><th scope="col"></th></tr></thead><tbody>
+      ${d.calendars.map((c) => html`<tr class="${c.archived ? 'muted' : ''}"><td><i class="gev-dot" style="background:${c.color || 'var(--accent)'}" aria-hidden="true"></i><b>${c.name}</b>${c.team_id ? html` <span class="pill info">Team</span>` : ''}${c.archived ? html` <span class="pill">Archived</span>` : ''}</td>
+        <td class="small">${who(c)}</td><td class="small">${c.campus_id ? campusName(c.campus_id) : 'Whole church'}</td>
+        <td style="text-align:right">${c.can_change ? html`<button class="btn small" data-edit="${c.id}">Change</button>` : ''}</td></tr>`)}</tbody></table></div>
+    ${d.editors.length ? html`<div class="card stack"><h2 style="margin:0">Calendar editors</h2>
+      <p class="muted small" style="margin:0">Only these accounts add and change events. Everyone else suggests. Admins always can; an admin who covers every campus gives or removes the switch in Settings → Accounts.</p>
+      <div>${d.editors.map((u) => html`<div class="small">${u.first_name ? `${u.first_name} ${u.last_name}` : u.email} <span class="muted">· ${u.role === 'admin' ? 'admin' : 'calendar editor'}</span></div>`)}</div></div>` : ''}`);
+
+  const edit = async (c) => {
+    const limited = Boolean(state.me.campusIds);
+    const campuses = state.campuses.filter((x) => x.active && (!limited || state.me.campusIds.includes(x.id)));
+    const ok = await dialog({
+      title: c ? c.name : 'Add a calendar', submit: 'Save', wide: true,
+      body: html`<div class="form">
+        <label class="field">Name<input name="name" value="${c?.name || ''}" maxlength="60" required></label>
+        <label class="field">Colour<input type="color" name="color" value="${c?.color || '#4f6bed'}"></label>
+        <label class="field">Campus<select name="campus_id" ${c?.team_id ? 'disabled' : ''}>${options(campuses.map((x) => ({ value: x.id, label: x.name })), c?.campus_id ?? (limited ? campuses[0]?.id : ''), limited ? {} : { blank: 'Whole church' })}</select></label>
+        <label class="field">Who sees it<select name="audience">${options(Object.entries(AUD).map(([value, label]) => ({ value, label })), c?.audience || 'members')}</select></label>
+        <div class="field wide" data-rules><span>When only the people chosen see it</span>
+          <label class="field">Everyone with this access or higher<select name="see_role">${options([{ value: 'volunteer', label: 'Volunteers and up' }, { value: 'leader', label: 'Leaders and up' }, { value: 'staff', label: 'Staff and up' }, { value: 'admin', label: 'Admins' }], c?.see_role || '', { blank: 'Nobody by access' })}</select></label>
+          <span class="muted small">And people on these teams:</span>
+          <div class="row" style="gap:10px;flex-wrap:wrap">${d.teams.map((t) => html`<label class="check"><input type="checkbox" data-team="${t.id}" ${c?.see_team_ids.includes(t.id) ? 'checked' : ''}> ${t.name}</label>`)}</div></div>
+        ${c ? html`<label class="check wide"><input type="checkbox" name="archived" ${c.archived ? 'checked' : ''}> Archived (its events stop showing)</label>` : ''}
+        <p class="muted small wide" style="margin:0">Calendar editors, and admins who cover every campus, always see every calendar.</p></div>`,
+      onSubmit: async (form) => {
+        const v = formData(form);
+        const body = { name: v.name, color: v.color, audience: v.audience, see_role: v.see_role || '', see_team_ids: [...form.querySelectorAll('[data-team]:checked')].map((x) => Number(x.dataset.team)) };
+        if (!c?.team_id) body.campus_id = v.campus_id ? Number(v.campus_id) : null;
+        if (c) { body.archived = v.archived; await patch(`/calendar/admin/calendars/${c.id}`, body); } else await post('/calendar/admin/calendars', body);
+      },
+    });
+    if (ok) { toast('Saved.'); settings(el); }
+  };
+  document.querySelector('[data-actions] [data-new]').onclick = () => edit(null);
+  el.onclick = (e) => { const b = e.target.closest('[data-edit]'); if (b) edit(d.calendars.find((c) => c.id === Number(b.dataset.edit))); };
 }

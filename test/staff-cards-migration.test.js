@@ -7,21 +7,22 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { openDb, SCHEMA_VERSION } from '../server/db.js';
+import { UNDO_57 } from './fixtures/undo-57.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mb-m56-'));
 const rerun56 = (file, value) => {
   let d = openDb(file);
   d.prepare("DELETE FROM settings WHERE key = 'app_config'").run();
   if (value !== undefined) d.prepare("INSERT INTO settings (key, value) VALUES ('app_config', ?)").run(value);
-  d.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+  d.exec(`${UNDO_57}; PRAGMA user_version = 55`);
   d.close();
-  d = openDb(file); // runs 56 again
+  d = openDb(file); // runs 56 (and 57) again
   return d;
 };
 const homeOf = (d) => JSON.parse(d.prepare("SELECT value FROM settings WHERE key = 'app_config'").get().value).home.map((w) => w.id);
 
 test('migration 56 adds the staff cards once, after This week’s services', () => {
-  assert.equal(SCHEMA_VERSION, 56);
+  assert.ok(SCHEMA_VERSION >= 56);
   const file = path.join(dir, 'a.db');
   const saved = { tabs: [], home: [
     { id: 'quickactions', type: 'quickactions', size: 'F', style: 'card' },
@@ -37,7 +38,7 @@ test('migration 56 adds the staff cards once, after This week’s services', () 
   // Again: nothing is added twice.
   const now = fs.readFileSync(file);
   d = openDb(file);
-  d.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 1}`); d.close();
+  d.exec(`${UNDO_57}; PRAGMA user_version = 55`); d.close();
   d = openDb(file);
   assert.deepEqual(homeOf(d), ['quickactions', 'weekservices', 'lastsunday', 'biblestudies', 'lifegroups', 'coffee']);
   d.close();
