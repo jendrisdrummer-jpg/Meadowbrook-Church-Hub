@@ -17,6 +17,8 @@ import { rank } from './auth.js';
 import { getSetting } from './db.js';
 import { sourceRow } from './calendar-source.js';
 
+const inList = (list, id) => Array.isArray(list) && list.includes(Number(id));
+
 // ---------------------------------------------------------------- the Google copy (Phase 0)
 // Who can open the Google copy. Staff and up unless an admin chose otherwise.
 export const VISIBLE_TO = ['admins', 'staff', 'leaders'];
@@ -39,6 +41,19 @@ export function canSeeGoogle(db, user) {
 export const canRefreshGoogle = (user) => Boolean(user) && !user.limited && user.role === 'admin';
 export const canConfigureGoogle = (user) => canRefreshGoogle(user) && !user.campusIds;
 
+// ---------------------------------------------------------------- planning teams
+// A planning team is one whose members see the hidden calendar early: any team in the planning group of a batch that
+// hasn't gone out, or in the church's default planning teams. Once every batch naming it is released it is an ordinary
+// team again (unless it is also in the defaults). Only admins change who is on one.
+export const PLANNING_TEAM_MESSAGE = 'Only an admin can change who is on a calendar planning team.';
+export function isPlanningTeam(db, teamId) {
+  const id = Number(teamId);
+  if (!Number.isInteger(id)) return false;
+  if (db.prepare(`SELECT 1 FROM calendar_release_teams rt JOIN calendar_releases r ON r.id = rt.release_id
+    WHERE rt.team_id = ? AND r.released_at IS NULL`).get(id)) return true;
+  return inList(getSetting(db, 'calendar_planning_teams', []), id);
+}
+
 // ---------------------------------------------------------------- the Hub calendar
 // The Calendar editor switch: admins always, anyone else only if a church-wide admin gave it (user.calendarEditor). A waiting
 // account never is one (toUser treats a switch as making the account not waiting, so this is belt and braces).
@@ -53,8 +68,6 @@ export function canSuggest(db, user) {
 // May this person open the Hub's Calendar page? Leaders and up, and anyone with the editor switch. (The member app has its own
 // Events tab; volunteers there reach the same events through the same access function.)
 export const canOpenCalendar = (db, user) => Boolean(user) && !user.limited && (rank(user.role) >= rank('leader') || isCalendarEditor(user));
-
-const inList = (list, id) => Array.isArray(list) && list.includes(Number(id));
 
 // What one viewer may do. Cheap to build: it loads nothing until asked, then once.
 export function calendarAccess(db, user) {

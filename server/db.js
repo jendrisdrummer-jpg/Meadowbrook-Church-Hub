@@ -1542,6 +1542,9 @@ const MIGRATIONS = [
     status = CASE WHEN published = 1 AND archived = 0 THEN 'live' ELSE 'draft' END,
     updated_at = created_at;
   `,
+  // 58: release batches (calendar plan, section 4a). reminded_at is when the day-before reminder went to the planning group
+  // (once per batch); the batch tables themselves came with 57.
+  `ALTER TABLE calendar_releases ADD COLUMN reminded_at TEXT;`,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

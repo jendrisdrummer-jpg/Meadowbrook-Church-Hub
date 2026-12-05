@@ -225,6 +225,21 @@ Waiting accounts are refused on `/calendar/*` by `limitUnlinked` (403) and treat
 | `GET/POST/PATCH /calendar/admin/calendars` | Calendar editor | Calendars: name, colour, campus, audience (`public`, `members`, `rules`), see-rules (a minimum role and teams), archive. A campus-limited editor only for their own campuses. Audited `calendar.create/update/archive/rule`; changing an audience re-checks every event's legacy `published` flag |
 
 The older `GET /events`, `GET /events/:id` and sign-up routes keep their shape (a repeating event comes once per date with `on_date`; cancelled ones carry `cancelled: true` and close sign-ups). `GET /admin/events*` is staff or Calendar editor (sign-up lists), `POST/PATCH/DELETE /admin/events` and adding or cancelling a sign-up need the Calendar editor switch. `GET /me` adds `calendarEditor`, `canCalendar` (leaders and up, Calendar editors, or whoever may see Google) and `canSuggestEvent`. `GET /attention` adds `calendar_suggestions` for editors.
+### Calendar releases (`routes/calendar-releases.js`, V1 PR 1b)
+
+An unreleased event is hidden by `calendarAccess` on every path (see the Hub calendar section above); these routes make and run the batches. Non-GET need `x-mb: 1`.
+
+| Route | Guard | Does |
+|---|---|---|
+| `GET /calendar/releases` | signed in | The batches this person manages or plans (editors: all, with `event_count` and `planner` only for batches they plan; planners: only theirs), the church zone, teams, defaults |
+| `GET /calendar/releases/:id` | planners of that batch only (anyone else: 404) | The batch, its events and **what will become visible** (counts per calendar and audience) |
+| `POST /calendar/releases` `{name, release_at "YYYY-MM-DDTHH:MM" (church time), team_ids, announce, announce_title, announce_body}` | Calendar editor covering every campus | New batch; the group defaults to the setting `calendar_planning_teams`; a time that has passed is 400; `announce` needs the Announcements switch (403) and creates a scheduled announcement for the release time. Audited `calendar.release.create` |
+| `PATCH /calendar/releases/:id` | same; 400 once released | Name, time (`calendar.release.date`, moves the announcement), teams (`calendar.release.teams`), the announcement tick (schedules or cancels it). Planners can't (R3) |
+| `POST /calendar/releases/:id/release` | same | **Release now**: one transaction sets `released_at`, updates each event's legacy flags and `seq`; the announcement goes out; audited `calendar.release.release_now` |
+| `DELETE /calendar/releases/:id` `{events: delete\|move, move_to}` | same; with events inside, also a planner of the batch | Asks what happens to its events (400 until said), never makes them live; cancels a scheduled announcement; audited `calendar.release.delete` |
+| `GET/PUT /calendar/admin/settings` `{planning_team_ids, timezone, suggest_roles}` | same | Defaults: `calendar_planning_teams`, `calendar_timezone` (IANA name; default the first campus's zone), `calendar_suggest_roles`. Audited `calendar.settings` |
+
+Events: `release_id` on `POST/PATCH /calendar/events`: a planner of a batch that hasn't gone out may add or change events in it; moving an event out of its batch (live early) is for Calendar editors; a batch that has gone out takes no more. `GET /me` adds `canPlanEvents`. Background job (every minute, before sending due announcements): `releaseDue(db, {now})` releases every batch whose time has passed in the church zone and sends `remindDue` reminders (once per batch, within 24 hours of the release); never throws.
 ### Delete my account (`routes/setup.js`)
 
 | Route | Guard | What it does |

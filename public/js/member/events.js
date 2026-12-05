@@ -28,6 +28,7 @@ export function whenText(e, { long = false } = {}) {
 
 export function badge(e) {
   const s = e.sign_ups || {};
+  if (e.cancelled) return html`<span class="pill bad">Cancelled</span>`;
   if (e.mine) return html`<span class="pill good">You’re going</span>`;
   if (!e.signup) return '';
   if (!s.open) return html`<span class="pill">${s.closed?.includes('full') ? 'Full' : 'Closed'}</span>`;

@@ -15,7 +15,7 @@ import { linkSuggestion } from '../link-suggestion.js';
 import { EMPTY_PALETTE, normalisePalette, validatePalette } from '../../public/js/palette.js';
 import { GROUP_LABEL, GROUP_LABEL_PLURAL, GROUP_INTRO, MAX_GROUP_TYPES, MAX_GROUP_TYPE_LENGTH, MAX_GROUP_INTRO, cleanGroupTypes, cleanGroupIntro } from '../group-label.js';
 import { COURSE_DEFAULTS, cleanLabel } from '../classes.js';
-import { canSeeGoogle, canOpenCalendar, canSuggest } from '../calendar-access.js';
+import { canSeeGoogle, canOpenCalendar, canSuggest, calendarAccess } from '../calendar-access.js';
 
 export default function setupRoutes(db, { uploadDir } = {}) {
   const r = Router();
@@ -195,7 +195,9 @@ export default function setupRoutes(db, { uploadDir } = {}) {
   r.get('/me', (req, res) => {
     if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
     // canCheckin only decides whether the menu shows Kids check-in; the check-in routes enforce it themselves.
-    const me = { ...req.user, canCheckin: canCheckin(db, req.user), canCalendar: canOpenCalendar(db, req.user) || canSeeGoogle(db, req.user), canSuggestEvent: canSuggest(db, req.user) };
+    // A planning-group member of a release that hasn't gone out can open the Calendar to add that batch's events.
+    const planner = calendarAccess(db, req.user).plannedReleaseIds().length > 0;
+    const me = { ...req.user, canCheckin: canCheckin(db, req.user), canCalendar: canOpenCalendar(db, req.user) || canSeeGoogle(db, req.user) || planner, canSuggestEvent: canSuggest(db, req.user), canPlanEvents: planner };
     res.json(publicDemoOn() ? { ...me, demo: true } : me); // demo: tells the pages to say "Not available in the demo"
   });
 

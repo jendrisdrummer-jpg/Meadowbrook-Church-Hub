@@ -31,6 +31,8 @@ async function editor(el, e, { suggest = false, date = '', on = '' } = {}) {
   if (!el.isConnected) return;
   const today = new Date().toLocaleDateString('en-CA');
   const canEdit = e ? e.can_edit : lists.can.edit;
+  const fullEditor = Boolean(state.me.calendarEditor); // a planner who isn't an editor edits only their batch's events, without private, notes or sign-ups
+  const planOnly = canEdit && !fullEditor;
   if (!e && !canEdit && !lists.can.suggest) throw new Error('Only calendar editors can add events. Ask one of them, or suggest an event if your account may.');
   const asSuggestion = !e ? !canEdit : e.status === 'suggested' || e.status === 'declined';
   const reviewing = Boolean(e) && e.status === 'suggested' && canEdit;
@@ -38,9 +40,10 @@ async function editor(el, e, { suggest = false, date = '', on = '' } = {}) {
   const ev = e ? structuredClone(e) : {
     title: '', description: '', image: '', location: '', address: '', campus_id: state.me.campusIds ? state.campusId || state.me.campusIds[0] : null,
     starts_at: `${date || today}T18:00`, ends_at: null, all_day: false, status: 'live', kind: 'event', private: '', people: [], notes: '', repeat: null,
-    calendar_id: null, calendars: [], teams: [],
+    calendar_id: null, calendars: [], teams: [], release_id: Number(query().get('release')) || null,
     signup: false, capacity: null, max_per: 10, signup_closes: null, price_cents: 0, questions: [],
   };
+  if (!e && planOnly && !ev.release_id) ev.release_id = lists.releases?.[0]?.id ?? null;
   if (!e) ev.calendar_id = (lists.calendars.find((c) => c.can_add && c.audience === 'public') || lists.calendars.find((c) => c.can_add) || {}).id ?? null;
   ev.team_ids = ev.teams.map((t) => t.id);
   ev.also_calendar_ids = ev.calendars.filter((c) => !c.home).map((c) => c.id);
@@ -111,11 +114,13 @@ async function editor(el, e, { suggest = false, date = '', on = '' } = {}) {
             <label class="field">Home calendar<select name="calendar_id">${options(homeOptions.map((c) => ({ value: c.id, label: `${c.name}${c.audience === 'public' ? ' (everyone)' : c.audience === 'members' ? ' (signed-in people)' : ''}` })), ev.calendar_id, { blank: asSuggestion ? 'Editors will choose' : undefined })}</select></label>
             ${canEdit ? html`${plain.length > 1 ? html`<div class="field"><span>Also show on</span>${plain.filter((c) => c.id !== ev.calendar_id).map((c) => html`<label class="check"><input type="checkbox" data-also="${c.id}" ${ev.also_calendar_ids.includes(c.id) ? 'checked' : ''}> ${c.name}</label>`)}</div>` : ''}
               ${lists.teams.length ? html`<div class="field"><span>Teams</span><span class="muted small">Tagging a team puts it on that team’s calendar.</span>${lists.teams.map((t) => html`<label class="check"><input type="checkbox" data-team="${t.id}" ${ev.team_ids.includes(t.id) ? 'checked' : ''}> ${t.name}</label>`)}</div>` : ''}
+              ${lists.releases?.length || ev.release_id ? html`<label class="field">Release<select name="release_id">${options((lists.releases || []).map((r) => ({ value: r.id, label: `${r.name}: hidden until ${r.release_at.replace('T', ' ')}` })), ev.release_id, planOnly ? {} : { blank: 'None: shows by the normal rules' })}</select>
+                <span class="muted small">${planOnly ? 'Only the release’s planning group sees it until then.' : 'An event in a release is hidden from everyone but its planning group until the release goes out.'}</span></label>` : ''}
               <label class="field">Status<select name="status">${options([{ value: 'live', label: 'Live: shows to the people who can see its calendars' }, { value: 'draft', label: 'Draft: only calendar editors see it' }], ev.status === 'cancelled' ? 'live' : ev.status)}</select></label>
               ${ev.status === 'cancelled' ? html`<p class="muted small" style="margin:0"><b>This event is cancelled.</b> It stays on the calendar, struck through.</p>` : ''}` : ''}
           </div>
           <div class="card stack"><h2 style="margin:0">Repeat</h2>${repeatBlock()}</div>
-          ${canEdit ? html`<div class="card stack"><h2 style="margin:0">More</h2>
+          ${canEdit && fullEditor ? html`<div class="card stack"><h2 style="margin:0">More</h2>
             <label class="field">Kind<select name="kind">${options([{ value: 'event', label: 'Event' }, { value: 'closure', label: 'Closure (office or building closed)' }, { value: 'away', label: 'Away (someone is out)' }, { value: 'rental', label: 'Rental' }], ev.kind)}</select></label>
             <label class="field">Private<select name="private">${options([{ value: '', label: 'No: everyone who sees the calendar sees the details' }, { value: 'busy', label: 'Show others as “Busy”' }, { value: 'hidden', label: 'Hide it from everyone else' }], ev.private)}</select></label>
             ${ev.private ? html`<div class="field"><span>People who can see the details</span><span class="muted small">You and church-wide admins always can.</span>
@@ -161,6 +166,7 @@ async function editor(el, e, { suggest = false, date = '', on = '' } = {}) {
     });
     if ('calendar_id' in d) ev.calendar_id = d.calendar_id ? Number(d.calendar_id) : null;
     if ('status' in d) ev.status = d.status;
+    if ('release_id' in d) ev.release_id = d.release_id ? Number(d.release_id) : null;
     if ('kind' in d) ev.kind = d.kind;
     if ('private' in d) ev.private = d.private;
     if ('notes' in d) ev.notes = d.notes;
@@ -199,9 +205,10 @@ async function editor(el, e, { suggest = false, date = '', on = '' } = {}) {
       title: ev.title, description: ev.description, image: ev.image, location: ev.location, address: ev.address, campus_id: ev.campus_id, all_day: ev.all_day,
       starts_at: ev.starts_at, ends_at: ev.ends_at, repeat: ev.repeat || null, calendar_id: ev.calendar_id,
     };
-    if (!mineOnly && canEdit) {
+    if (canEdit && !mineOnly) Object.assign(b, { release_id: ev.release_id ?? null, also_calendar_ids: ev.also_calendar_ids, team_ids: ev.team_ids, status: ev.status === 'cancelled' ? undefined : ev.status });
+    if (!mineOnly && canEdit && fullEditor) {
       Object.assign(b, {
-        also_calendar_ids: ev.also_calendar_ids, team_ids: ev.team_ids, status: ev.status === 'cancelled' ? undefined : ev.status, kind: ev.kind, private: ev.private, notes: ev.notes,
+        kind: ev.kind, private: ev.private, notes: ev.notes,
         people: ev.people.map((p) => p.id), signup: ev.repeat ? false : ev.signup, capacity: ev.capacity, max_per: ev.max_per, signup_closes: ev.signup_closes, questions: ev.questions,
         price: ev.signup && !ev.repeat ? (ev.price_cents / 100).toFixed(2) : undefined,
       });

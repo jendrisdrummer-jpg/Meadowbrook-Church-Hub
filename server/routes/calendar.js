@@ -117,6 +117,7 @@ export default function calendarRoutes(db, { now = () => new Date(), fetching = 
       from, to, today: t, zone: zoneFor(db, campusId), events, truncated,
       calendars: access.visibleCalendars().map((c) => ({ id: c.id, name: c.name, color: c.color, kind: c.kind, audience: c.audience, campus_id: c.campus_id, team_id: c.team_id, can_add: access.addableCalendar(c) })),
       can: { edit: editor, suggest: canSuggest(db, req.user), open: canOpenCalendar(db, req.user), google: canSeeGoogle(db, req.user) },
+      planning: access.plannedReleaseIds().length > 0,
       suggestions_waiting: editor ? suggestionRows(req, access).filter((e) => e.status === 'suggested').length : 0,
     });
   });
@@ -124,9 +125,12 @@ export default function calendarRoutes(db, { now = () => new Date(), fetching = 
   // What the editor form needs: calendars this person may add to, teams to tag, and campuses.
   r.get('/calendar/calendars', signedIn, (req, res) => {
     const access = calendarAccess(db, req.user);
-    const cals = access.visibleCalendars().map((c) => ({ id: c.id, name: c.name, color: c.color, kind: c.kind, audience: c.audience, campus_id: c.campus_id, team_id: c.team_id, can_add: access.addableCalendar(c) }));
+    const planning = db.prepare('SELECT 1 FROM calendar_releases WHERE released_at IS NULL').all().length > 0 && access.plannedReleaseIds().length > 0;
+    // A planner who isn't an editor may put a batch's events on any calendar they can see.
+    const cals = access.visibleCalendars().map((c) => ({ id: c.id, name: c.name, color: c.color, kind: c.kind, audience: c.audience, campus_id: c.campus_id, team_id: c.team_id, can_add: access.addableCalendar(c) || (planning && !access.editor) }));
     const teams = access.editor ? db.prepare('SELECT id, name, color, campus_id FROM teams WHERE archived = 0 ORDER BY name LIMIT 500').all() : [];
-    res.json({ calendars: cals, teams, can: { edit: access.editor, suggest: canSuggest(db, req.user) } });
+    const releases = db.prepare('SELECT id, name, release_at FROM calendar_releases WHERE released_at IS NULL ORDER BY release_at, id').all().filter((x) => access.planner(x.id));
+    res.json({ calendars: cals, teams, releases, can: { edit: access.editor || releases.length > 0, suggest: canSuggest(db, req.user) } });
   });
 
   r.get('/calendar/events/:id', signedIn, (req, res) => {
@@ -138,8 +142,11 @@ export default function calendarRoutes(db, { now = () => new Date(), fetching = 
   // New event. Calendar editors; and, for an event inside a release batch they plan, that batch's planning group.
   r.post('/calendar/events', signedIn, (req, res) => {
     const access = calendarAccess(db, req.user);
-    if (!access.editor) throw noEdit();
-    const prepared = prepare(db, req, access, req.body || {}, null, 'edit');
+    const b = req.body || {};
+    // Editors add events anywhere; the planning group of a batch that hasn't gone out adds events to that batch only.
+    const rid = b.release_id != null ? int(b.release_id) : null;
+    if (!access.editor && !(rid != null && access.planner(rid))) throw noEdit();
+    const prepared = prepare(db, req, access, b, null, 'edit', { planner: !access.editor });
     const id = insertEvent(db, req, prepared);
     audit(db, req, 'calendar.event.create', { id, title: prepared.fields.title });
     res.status(201).json(eventDetail(db, access, eventRow(id)));

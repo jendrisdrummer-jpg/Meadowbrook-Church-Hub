@@ -678,6 +678,44 @@ async function main() {
             const code = await page.evaluate(() => fetch('/api/calendar/admin/calendars').then((r) => r.status));
             if (code !== 403) problems.push(`the calendars route answered ${code} to a non-editor (want 403)`);
           }
+          // Releases: events planned in private. The editor makes a batch and puts an event in it; the Releases page shows it; a leader never sees the event.
+          if (who === 'admin') {
+            const info = (await send('GET', '/calendar/releases')).data;
+            let rel = info.releases.find((r) => r.name === 'Smoke 2099 calendar');
+            if (!rel) {
+              const cals = (await send('GET', '/calendar/calendars')).data.calendars;
+              // Two years ahead: the server refuses release times more than five years away.
+              const year = Number((await day(0)).slice(0, 4)) + 2;
+              const made = await send('POST', '/calendar/releases', { name: 'Smoke 2099 calendar', release_at: `${year}-12-15T10:00`, team_ids: [] });
+              if (!made.data?.id) problems.push(`making a release failed (${made.status}: ${made.data?.error || ''})`);
+              rel = made.data;
+              if (rel?.id) await send('POST', '/calendar/events', { title: 'Smoke hidden Easter', starts_at: `${await day(10)}T09:00`, status: 'live', calendar_id: cals.find((c) => c.name === 'Church events')?.id, release_id: rel.id });
+            }
+            await page.goto(`${base}/#/calendar/releases`);
+            await page.waitForSelector('[data-rel]', { timeout: 8000 }).catch(() => problems.push('the Releases page did not draw'));
+            const rp = await page.evaluate(() => ({ text: document.querySelector('[data-content]').innerText, overflow: document.documentElement.scrollWidth - innerWidth, buttons: ['data-new', 'data-change', 'data-now', 'data-del'].map((a) => document.querySelectorAll(`[${a}]`).length) }));
+            if (!/Smoke 2099 calendar/.test(rp.text) || !/Hidden until/.test(rp.text)) problems.push('the Releases page does not show the hidden batch');
+            if (rp.buttons.some((n) => !n)) problems.push(`Releases buttons missing: ${rp.buttons}`);
+            if (size === 'phone' && rp.overflow > 2) problems.push(`Releases scrolls sideways by ${rp.overflow}px on a phone`);
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-releases.png`), fullPage: true });
+            await page.click('[data-new]');
+            await page.waitForSelector('dialog[open] input[name=name]');
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-release-dialog.png`) });
+            await page.keyboard.press('Escape');
+            await page.locator('[data-look]').first().click().catch(() => {});
+            await page.waitForSelector('dialog[open]', { timeout: 4000 }).catch(() => problems.push('"What becomes visible" did not open'));
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-release-preview.png`) });
+            await page.keyboard.press('Escape');
+            await page.emulateMedia({ colorScheme: 'dark' });
+            await page.waitForTimeout(200);
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-releases-dark.png`), fullPage: true });
+            await page.emulateMedia({ colorScheme: 'light' });
+          } else {
+            const win = await send('GET', `/calendar?from=${await day(0)}&to=${await day(30)}`);
+            if ((win.data.events || []).some((e) => /Smoke hidden/.test(e.title))) problems.push('an unreleased event reached a person outside its planning group');
+            const rl = await send('GET', '/calendar/releases');
+            if ((rl.data.releases || []).length) problems.push('a person outside every planning group is shown a release');
+          }
           results.push({ area: 'hub', page: '/calendar (Hub events: month, list, sheet, form, suggestions, calendars)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-calendar-hub-month.png` });
         }
         if (who === 'admin' && only !== 'app') {
@@ -1215,19 +1253,22 @@ async function main() {
               await page.mouse.move(viewport.width / 2, sb.y + 3, { steps: 6 });
               await page.waitForSelector('.se-plusw[data-kind=section] .se-plus', { state: 'visible', timeout: 3000 }).catch(() => problems.push('R5: no “+” appeared between two sections'));
               await page.click('.se-plus', { timeout: 3000 }).catch(() => {});
-              await page.waitForSelector('dialog.se-gallery[open] [data-tpl="invitation"]', { timeout: 3000 }).catch(() => problems.push('R5: “+” between sections did not open the Sections gallery'));
-              const n0 = (await labels()).length;
-              await page.click('dialog[open] [data-tpl="invitation"]');
-              await page.waitForTimeout(500);
-              const after = await labels();
-              if (after.length !== n0 + 1 || after[1] === before[1] && after[2] !== before[1]) problems.push(`R5: a section added from “+” did not go between sections 1 and 2 (${after.join(' | ')})`);
-              await page.keyboard.press('Escape'); // the gallery (still open: it closes on Done, or Escape)
-              await page.waitForTimeout(200);
-              if (await page.locator('dialog.se-gallery[open]').count()) await page.click('dialog.se-gallery [data-close]:not(.icon-btn)').catch(() => {});
-              await page.evaluate(() => document.querySelector('[data-frame]').focus());
-              await page.keyboard.press('Control+z');
-              await page.waitForTimeout(400);
-              if ((await labels()).length !== n0) problems.push('R5: Ctrl+Z did not take back the section added from “+”');
+              const galleryOpen = await page.waitForSelector('dialog.se-gallery[open] [data-tpl="invitation"]', { timeout: 3000 }).then(() => true, () => { problems.push('R5: “+” between sections did not open the Sections gallery'); return false; });
+              // Only try the gallery if it opened (the miss is recorded above), so one slow dialog can't stop the whole run.
+              if (galleryOpen) {
+                const n0 = (await labels()).length;
+                await page.click('dialog[open] [data-tpl="invitation"]');
+                await page.waitForTimeout(500);
+                const after = await labels();
+                if (after.length !== n0 + 1 || after[1] === before[1] && after[2] !== before[1]) problems.push(`R5: a section added from “+” did not go between sections 1 and 2 (${after.join(' | ')})`);
+                await page.keyboard.press('Escape'); // the gallery (still open: it closes on Done, or Escape)
+                await page.waitForTimeout(200);
+                if (await page.locator('dialog.se-gallery[open]').count()) await page.click('dialog.se-gallery [data-close]:not(.icon-btn)').catch(() => {});
+                await page.evaluate(() => document.querySelector('[data-frame]').focus());
+                await page.keyboard.press('Control+z');
+                await page.waitForTimeout(400);
+                if ((await labels()).length !== n0) problems.push('R5: Ctrl+Z did not take back the section added from “+”');
+              }
               // 5. Typing in place: words, a bold word, a paste of HTML; one Esc finishes; it saves and survives a reload.
               const body = fr.locator('.b-text').first();
               await body.scrollIntoViewIfNeeded();

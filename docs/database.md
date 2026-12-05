@@ -159,6 +159,9 @@ Inserts and added columns only. Release batches are created here so the "not rel
 
 `events.published` and `events.visibility` stay as honest legacy flags: `published = 1` only while the event is live, not private, released, and on a public or members calendar, so an older version can never show a team-only, private or unreleased event. Existing events were put on Church events or Members to match their old visibility. Merge list: `event_people.person_id` moves to the kept person when two people are merged. 
 
+### Calendar releases (migration 58)
+`calendar_releases.reminded_at`: when the day-before reminder went out (once per batch; cleared when the time changes). The batch tables came with 57. Settings keys (per church, in `settings`, not `SETTINGS`): `calendar_planning_teams` (team ids the planning group starts as), `calendar_timezone` (release-time zone; default the first campus's), `calendar_suggest_roles`. Unreleased = `events.release_id` set and that batch's `released_at` NULL. A batch with events can't be deleted by accident (`release_id` is RESTRICT; the route moves or deletes the events first).
+
 ### Events
 | Table | Purpose |
 |---|---|
