@@ -555,7 +555,7 @@ document.addEventListener('click', (e) => {
 const PAGE_RULES = {
   // The same minimums the server's guards use for each page's own data (the server still decides; this just shows the kind refusal first).
   people: () => can('leader'), person: () => can('leader'), team: () => can('leader'), connect: () => can('leader'), schedule: () => can('leader'), attendance: () => can('leader'),
-  templates: () => can('leader'), template: () => can('leader'), events: () => can('staff'), event: () => can('staff'), forms: () => can('staff'), stations: () => can('staff'),
+  templates: () => can('leader'), template: () => can('leader'), events: () => can('staff'), event: (me) => can('staff') || me.calendarEditor || me.canSuggestEvent, forms: () => can('staff'), stations: () => can('staff'),
   calendar: (me) => me.canCalendar, away: () => can('leader'), studies: (me) => me.studies || can('staff') || state.teachesStudies, 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, website: (me) => me.siteEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
 
 // The one "No access" screen, used for every page someone may not open (a typed address, an old link, or the server saying no).
