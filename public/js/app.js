@@ -101,7 +101,7 @@ const ROUTES = [
   [/^\/schedule$/, 'schedule'],
   [/^\/away$/, 'away'],
   [/^\/songs$/, 'songs'],
-  [/^\/calendar(?:\/(suggestions|settings))?$/, 'calendar'],
+  [/^\/calendar(?:\/(suggestions|settings|releases))?$/, 'calendar'],
   [/^\/events$/, 'events'],
   [/^\/events\/(new|\d+)(?:\/(signups))?$/, 'event'],
   [/^\/templates$/, 'templates'],

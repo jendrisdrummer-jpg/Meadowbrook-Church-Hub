@@ -216,7 +216,7 @@ export function hubOccurrences(db, access, from, to, { campusId = null, calendar
         repeats: Boolean(e.rrule), repeats_words: e.rrule && !busy ? ruleWords(e.rrule) : '',
         campus_id: e.campus_id, campus_name: e.campus_short || e.campus_name || '', calendar_id: e.calendar_id, calendars: shown,
         color: colour(e.calendar_id), signup: busy ? false : Boolean(e.signup), release_id: e.release_id,
-        can_edit: !busy && access.canEdit(e),
+        can_edit: !busy && access.canEdit(e), unreleased: access.unreleased(e),
       };
       if (!busy) base.description = str(e.description, 2000);
       out.push(base);
@@ -243,7 +243,8 @@ export function eventDetail(db, access, e, onDate = '') {
     // Only the calendars this viewer can see (F13), and the teams among them.
     calendars: cal.filter((c) => !c.team_id).map((c) => ({ id: c.id, name: c.name, color: c.color, home: c.id === e.calendar_id })),
     teams: cal.filter((c) => c.team_id).map((c) => ({ id: c.team_id, name: c.name, calendar_id: c.id })),
-    signup: Boolean(e.signup), price_cents: e.price_cents, can_edit: editor, on_date: onDate,
+    signup: Boolean(e.signup), price_cents: e.price_cents, can_edit: editor, on_date: onDate, unreleased: access.unreleased(e),
+    release: e.release_id != null && access.planner(e.release_id) ? db.prepare('SELECT id, name, release_at, released_at FROM calendar_releases WHERE id = ?').get(e.release_id) || null : null,
     calendar_id: access.calendar(e.calendar_id) && (access.seesCalendar(access.calendar(e.calendar_id)) || access.wideEditor) ? e.calendar_id : null,
   };
   if (!full) return { id: null, title: 'Busy', starts_at: e.starts_at, ends_at: e.ends_at, all_day: Boolean(e.all_day), busy: true, status: e.status };
@@ -322,20 +323,22 @@ export function prepare(db, req, access, b, old = null, mode = 'edit', { planner
   if (suggest) {
     f.private = ''; f.notes = ''; f.signup = 0; f.capacity = null; f.max_per = 10; f.signup_closes = null; f.price_cents = 0; f.questions = '[]';
   } else {
-    f.private = oneOf(b.private ?? old?.private, ['', 'busy', 'hidden'], '');
-    f.notes = str(b.notes ?? old?.notes, 2000);
-    f.signup = (b.signup ?? old?.signup) ? 1 : 0;
-    const cap = b.capacity !== undefined ? int(b.capacity, 'Spots') : old?.capacity ?? null;
+    // A planner of a batch who is not a Calendar editor can't change private, notes, sign-ups or price (they keep what they were).
+    const bb = planner ? {} : b;
+    f.private = oneOf(bb.private ?? old?.private, ['', 'busy', 'hidden'], '');
+    f.notes = str(bb.notes ?? old?.notes, 2000);
+    f.signup = (bb.signup ?? old?.signup) ? 1 : 0;
+    const cap = bb.capacity !== undefined ? int(bb.capacity, 'Spots') : old?.capacity ?? null;
     if (cap !== null && cap < 1) throw bad('Spots must be at least 1, or blank for no limit.');
     f.capacity = cap;
-    f.max_per = Math.min(50, Math.max(1, int(b.max_per ?? old?.max_per ?? 10, 'People per sign-up') || 1));
-    f.signup_closes = (b.signup_closes !== undefined ? b.signup_closes : old?.signup_closes) || null;
+    f.max_per = Math.min(50, Math.max(1, int(bb.max_per ?? old?.max_per ?? 10, 'People per sign-up') || 1));
+    f.signup_closes = (bb.signup_closes !== undefined ? bb.signup_closes : old?.signup_closes) || null;
     if (f.signup_closes && !isDateTime(f.signup_closes)) throw bad('Pick when sign-ups close.');
-    const price = b.price !== undefined ? Math.round(Number(String(b.price || 0).replace(/[$,\s]/g, '')) * 100) : old?.price_cents ?? 0;
+    const price = bb.price !== undefined ? Math.round(Number(String(bb.price || 0).replace(/[$,\s]/g, '')) * 100) : old?.price_cents ?? 0;
     if (!Number.isFinite(price) || price < 0 || price > 1_000_000) throw bad('Check the price.');
     if (price && price < 100) throw bad('Paid events cost at least $1.');
     f.price_cents = price;
-    f.questions = JSON.stringify(cleanQuestions(b.questions ?? (old?.questions ? JSON.parse(old.questions) : []), EVENT_TYPES));
+    f.questions = JSON.stringify(cleanQuestions(bb.questions ?? (old?.questions ? JSON.parse(old.questions) : []), EVENT_TYPES));
     if (f.signup && f.rrule) throw bad('Sign-ups are for single events. Turn off repeating, or make each date its own event.');
     if (f.signup && f.private) throw bad('A private event can’t take sign-ups.');
   }
@@ -371,6 +374,17 @@ export function prepare(db, req, access, b, old = null, mode = 'edit', { planner
     also.delete(home);
   }
   f.calendar_id = home;
+  // The release batch: planners put an event in a batch that hasn't gone out; taking it out (live early) is for editors.
+  let releaseId = suggest ? old?.release_id ?? null : b.release_id !== undefined ? int(b.release_id) : old?.release_id ?? null;
+  if (releaseId !== (old?.release_id ?? null)) {
+    if (releaseId != null) {
+      const rel = db.prepare('SELECT id, released_at FROM calendar_releases WHERE id = ?').get(releaseId);
+      if (!rel || rel.released_at) throw bad('That release has already gone out, or wasn’t found. Add the event to the calendar directly.');
+      if (!access.planner(releaseId)) throw new HttpError(404, 'That release wasn’t found.');
+    }
+    if (old?.release_id != null && access.unreleased(old) && releaseId == null && !access.editor) throw new HttpError(403, 'Only calendar editors can make an event live before its release.');
+  }
+  f.release_id = releaseId;
   const people = suggest || !f.private ? [] : [...new Set((Array.isArray(b.people) ? b.people : old ? db.prepare('SELECT person_id FROM event_people WHERE event_id = ?').all(old.id).map((r) => r.person_id) : []).map(Number).filter(Number.isInteger))].slice(0, 50);
   for (const pid of people) if (!db.prepare('SELECT 1 FROM people WHERE id = ?').get(pid)) throw bad('One of the people named wasn’t found.');
   return { fields: f, also: [...also], people };

@@ -2,7 +2,7 @@
 // them (Phase 0; staff and up by default). Month and list views. Calendar editors add and change events; everyone else who
 // may suggests one, and editors review the suggestions here. All text (Hub or Google) only ever goes through the html
 // template (escaped).
-import { get, post, patch, html, mount, icon, fmtDate, fmtTime, addDays, dialog, confirm, formData, options, toast, fail, today as deviceToday } from '../lib.js';
+import { get, post, patch, put, del, html, mount, icon, fmtDate, fmtTime, addDays, dialog, confirm, formData, options, toast, fail, today as deviceToday } from '../lib.js';
 import { setTitle, go, state } from '../app.js';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -37,7 +37,7 @@ function when(e) {
 function hubRow(e, { showDate = false } = {}) {
   const head = html`<span class="gev-when">${showDate ? `${fmtDate(e.starts_at.slice(0, 10))} · ` : ''}${when(e)}</span>
     <span class="gev-title ${e.cancelled ? 'struck' : ''}"><i class="gev-dot" style="background:${e.color || 'var(--accent)'}" aria-hidden="true"></i>${e.title}</span>
-    ${e.cancelled ? html` <span class="pill bad">Cancelled</span>` : ''}${e.status === 'draft' ? html` <span class="pill">Draft</span>` : ''}${e.release_id && e.status !== 'cancelled' ? html` <span class="pill info">Not released</span>` : ''}${e.repeats ? html` <span class="gev-rep">${icon('clock', 'ic small-ic')}<span class="sr-only">${e.repeats_words}</span></span>` : ''}`;
+    ${e.cancelled ? html` <span class="pill bad">Cancelled</span>` : ''}${e.status === 'draft' ? html` <span class="pill">Draft</span>` : ''}${e.unreleased ? html` <span class="pill info">Not released</span>` : ''}${e.repeats ? html` <span class="gev-rep">${icon('clock', 'ic small-ic')}<span class="sr-only">${e.repeats_words}</span></span>` : ''}`;
   if (e.busy) return html`<div class="gev busy"><div class="gev-line">${head}</div></div>`;
   return html`<div class="gev ${e.cancelled ? 'cancelled' : ''}"><button type="button" class="gev-open" data-open="${e.event_id}" data-on="${e.on_date}"><span class="gev-line">${head}</span></button></div>`;
 }
@@ -61,6 +61,7 @@ function eventRow(e, opts = {}) {
 export default async function calendar(el, sub) {
   if (sub === 'suggestions') return suggestions(el);
   if (sub === 'settings') return settings(el);
+  if (sub === 'releases') return releases(el);
   return main(el);
 }
 
@@ -133,6 +134,7 @@ async function main(el) {
         ${can.edit ? html`<a class="btn primary" href="#/events/new">${icon('plus')} Add an event</a>` : can.suggest ? html`<a class="btn primary" href="#/events/new?suggest=1">${icon('plus')} Suggest an event</a>` : ''}
         ${can.edit || hub.suggestions_waiting || can.suggest ? html`<a class="btn" href="#/calendar/suggestions">Suggestions${hub.suggestions_waiting ? html` <span class="pill warn">${hub.suggestions_waiting}</span>` : ''}</a>` : ''}
         ${can.edit ? html`<a class="btn ghost" href="#/calendar/settings">${icon('settings')} Calendars</a>` : ''}
+        ${can.edit || hub.planning ? html`<a class="btn ghost" href="#/calendar/releases">Releases</a>` : ''}
       </div>
       ${filters.length > 1 ? html`<div class="cal-filter" role="group" aria-label="Calendars to show">${filters.map((f) => html`<button type="button" class="chip link" data-filter="${f.id}" aria-pressed="${on(f)}">
         ${f.color ? html`<i class="gev-dot" style="background:${f.color}" aria-hidden="true"></i>` : ''}${f.name}</button>`)}</div>` : ''}
@@ -374,4 +376,77 @@ async function settings(el) {
   };
   document.querySelector('[data-actions] [data-new]').onclick = () => edit(null);
   el.onclick = (e) => { const b = e.target.closest('[data-edit]'); if (b) edit(d.calendars.find((c) => c.id === Number(b.dataset.edit))); };
+}
+
+// ---------------------------------------------------------------- releases
+// Events planned in private and released together. Editors who cover every campus make and change them; the planning
+// group sees and edits the events inside until the release goes out.
+async function releases(el) {
+  setTitle('Releases', html`<a class="btn" href="#/calendar">${icon('calendar')} Calendar</a>`);
+  const d = await get('/calendar/releases');
+  if (!el.isConnected) return;
+  const at = (t) => `${fmtDate(t.slice(0, 10), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at ${timeOf(t)}`;
+  const names = (ids) => ids.map((id) => d.teams.find((t) => t.id === id)?.name).filter(Boolean).join(', ') || 'only whoever made it and church-wide admins';
+  const zoneName = d.zone.replace(/_/g, ' ');
+  mount(el, html`<p class="muted" style="margin-top:-6px">Enter next year’s events now, hidden. They stay out of sight, in the Hub, the app, search and everywhere else, except for the planning group, until the release time (${zoneName} time). Then they appear by the normal rules, all at once.</p>
+    ${d.can.manage ? html`<div><button class="btn primary" data-new>${icon('plus')} New release</button></div>` : ''}
+    ${d.releases.length ? html`<div class="stack">${d.releases.map((r) => html`<div class="card stack" data-rel="${r.id}">
+      <div class="row" style="gap:8px;flex-wrap:wrap"><b>${r.name}</b>${r.released_at ? html`<span class="pill good">Released</span>` : html`<span class="pill warn">Hidden until ${at(r.release_at)}</span>`}${r.announce ? html`<span class="pill info">Announcement${r.announcement_status === 'sent' ? ' sent' : ''}</span>` : ''}</div>
+      <div class="small muted">Planning group: ${names(r.team_ids)}${r.event_count != null ? ` · ${r.event_count} ${r.event_count === 1 ? 'event' : 'events'}` : r.released_at ? '' : ' · you’re not in the planning group, so its events are hidden from you'}</div>
+      ${r.released_at ? '' : html`<div class="row" style="gap:8px;flex-wrap:wrap">
+        ${r.planner ? html`<a class="btn small primary" href="#/events/new?release=${r.id}">${icon('plus')} Add an event</a><button class="btn small" data-look="${r.id}">What becomes visible</button>` : ''}
+        ${d.can.manage ? html`<button class="btn small" data-change="${r.id}">Change time or group</button><button class="btn small" data-now="${r.id}">Release now</button><button class="btn small ghost danger" data-del="${r.id}">Delete</button>` : ''}</div>`}
+    </div>`)}</div>` : html`<div class="card empty">No releases yet.${d.can.manage ? ' Make one for next year’s events, with a date and time and the teams who plan it.' : ''}</div>`}
+    ${d.can.manage ? html`<div class="card stack"><h2 style="margin:0">Defaults for new releases</h2>
+      <p class="muted small" style="margin:0">The planning group starts with these teams (each release can change them).</p>
+      <div class="row" style="gap:10px;flex-wrap:wrap">${d.teams.map((t) => html`<label class="check"><input type="checkbox" data-default="${t.id}" ${d.defaults.planning_team_ids.includes(t.id) ? 'checked' : ''}> ${t.name}</label>`)}</div>
+      <div><button class="btn small" data-save-defaults>Save</button></div></div>` : ''}`);
+
+  const form = (r) => {
+    const sel = r ? r.team_ids : d.defaults.planning_team_ids;
+    const [dt, tm] = (r?.release_at || '').split('T');
+    return html`<div class="form">
+      <label class="field wide">Name<input name="name" value="${r?.name || ''}" maxlength="60" required placeholder="2027 calendar"></label>
+      <label class="field">Goes out on<input type="date" name="rd" value="${dt || ''}" required></label>
+      <label class="field">at<input type="time" name="rt" value="${tm || '10:00'}" required></label>
+      <p class="muted small wide" style="margin:0">${zoneName} time.</p>
+      <div class="field wide"><span>Planning group: these teams see and edit it until then</span>
+        <div class="row" style="gap:10px;flex-wrap:wrap">${d.teams.map((t) => html`<label class="check"><input type="checkbox" data-t="${t.id}" ${sel.includes(t.id) ? 'checked' : ''}> ${t.name}</label>`)}</div></div>
+      <label class="check wide"><input type="checkbox" name="announce" ${r?.announce ? 'checked' : ''} ${d.defaults.can_announce ? '' : 'disabled'}> <span>Send one announcement when it goes out${d.defaults.can_announce ? '' : ' (needs the Announcements permission)'}</span></label>
+      <label class="field wide">Announcement title<input name="at" value="${r?.announce_title || ''}" maxlength="80" placeholder="The 2027 calendar is now available"></label>
+      <label class="field wide">Announcement message (optional)<textarea name="ab" rows="2" maxlength="400">${r?.announce_body || ''}</textarea></label></div>`;
+  };
+  const bodyOf = (f) => { const v = formData(f); return { name: v.name, release_at: `${v.rd}T${v.rt}`, team_ids: [...f.querySelectorAll('[data-t]:checked')].map((x) => Number(x.dataset.t)), announce: Boolean(v.announce), announce_title: v.at, announce_body: v.ab }; };
+
+  el.onclick = async (e) => {
+    const btn = e.target.closest('[data-change],[data-now],[data-del],[data-look]');
+    const id = Number(btn?.dataset.change ?? btn?.dataset.now ?? btn?.dataset.del ?? btn?.dataset.look);
+    const r = d.releases.find((x) => x.id === id);
+    if (e.target.closest('[data-new]')) {
+      if (await dialog({ title: 'New release', submit: 'Create', body: form(null), onSubmit: (f) => post('/calendar/releases', bodyOf(f)) })) { toast('Created. Add its events from here.'); releases(el); }
+    } else if (e.target.closest('[data-change]') && r) {
+      if (await dialog({ title: r.name, submit: 'Save', body: form(r), onSubmit: (f) => patch(`/calendar/releases/${r.id}`, bodyOf(f)) })) { toast('Saved.'); releases(el); }
+    } else if (e.target.closest('[data-now]') && r) {
+      if (!(await confirm('Release now?', `Everything in “${r.name}” becomes visible to the people who can see its calendars, straight away${r.announce ? ', and the announcement goes out' : ''}. This can’t be undone.`, 'Release now'))) return;
+      try { const x = await post(`/calendar/releases/${r.id}/release`, {}); toast(`Released ${x.events} ${x.events === 1 ? 'event' : 'events'}.`); releases(el); } catch (err) { fail(err); }
+    } else if (e.target.closest('[data-del]') && r) {
+      const others = d.releases.filter((x) => x.id !== r.id && !x.released_at && x.planner);
+      const has = r.event_count == null ? 0 : r.event_count;
+      if (has) {
+        const ok = await dialog({ title: `Delete “${r.name}”?`, submit: 'Delete', danger: true,
+          body: html`<p>It holds ${has} ${has === 1 ? 'event' : 'events'}. They never become visible by accident.</p><label class="field">What should happen to them?<select name="what">
+            <option value="delete">Delete them</option>${others.map((o) => html`<option value="move:${o.id}">Move them to “${o.name}”</option>`)}</select></label>`,
+          onSubmit: (f) => { const w = formData(f).what; return del(`/calendar/releases/${r.id}`, w.startsWith('move:') ? { events: 'move', move_to: Number(w.slice(5)) } : { events: 'delete' }); } });
+        if (ok) { toast('Deleted.'); releases(el); }
+      } else if (await confirm(`Delete “${r.name}”?`, 'It has no events in it.', 'Delete')) { try { await del(`/calendar/releases/${r.id}`, {}); toast('Deleted.'); releases(el); } catch (err) { fail(err); } }
+    } else if (e.target.closest('[data-look]') && r) {
+      const p = await get(`/calendar/releases/${r.id}`);
+      await dialog({ title: `${r.name}: what becomes visible`, submit: '', cancel: 'Close', body: html`<div class="stack"><p style="margin:0"><b>${p.preview.events}</b> ${p.preview.events === 1 ? 'event' : 'events'}: ${p.preview.by_audience.public} to everyone, ${p.preview.by_audience.members} to signed-in people, ${p.preview.by_audience.rules} to chosen teams${p.preview.by_audience.nobody ? `, ${p.preview.by_audience.nobody} to nobody yet (drafts)` : ''}.</p>
+        ${p.preview.by_calendar.map((c) => html`<div class="small">${c.name}: ${c.count}</div>`)}
+        ${p.events.slice(0, 30).map((x) => html`<div class="small"><a href="#/events/${x.id}">${x.title}</a> <span class="muted">${fmtDate(x.starts_at.slice(0, 10))}${x.status === 'draft' ? ' · draft' : ''}</span></div>`)}</div>` });
+    } else if (e.target.closest('[data-save-defaults]')) {
+      try { await fetchPut(); toast('Saved.'); } catch (err) { fail(err); }
+    }
+  };
+  const fetchPut = () => put('/calendar/admin/settings', { planning_team_ids: [...el.querySelectorAll('[data-default]:checked')].map((x) => Number(x.dataset.default)) });
 }
