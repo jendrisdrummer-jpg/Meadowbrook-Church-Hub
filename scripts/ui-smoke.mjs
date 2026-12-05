@@ -1249,19 +1249,22 @@ async function main() {
               await page.mouse.move(viewport.width / 2, sb.y + 3, { steps: 6 });
               await page.waitForSelector('.se-plusw[data-kind=section] .se-plus', { state: 'visible', timeout: 3000 }).catch(() => problems.push('R5: no “+” appeared between two sections'));
               await page.click('.se-plus', { timeout: 3000 }).catch(() => {});
-              await page.waitForSelector('dialog.se-gallery[open] [data-tpl="invitation"]', { timeout: 3000 }).catch(() => problems.push('R5: “+” between sections did not open the Sections gallery'));
-              const n0 = (await labels()).length;
-              await page.click('dialog[open] [data-tpl="invitation"]');
-              await page.waitForTimeout(500);
-              const after = await labels();
-              if (after.length !== n0 + 1 || after[1] === before[1] && after[2] !== before[1]) problems.push(`R5: a section added from “+” did not go between sections 1 and 2 (${after.join(' | ')})`);
-              await page.keyboard.press('Escape'); // the gallery (still open: it closes on Done, or Escape)
-              await page.waitForTimeout(200);
-              if (await page.locator('dialog.se-gallery[open]').count()) await page.click('dialog.se-gallery [data-close]:not(.icon-btn)').catch(() => {});
-              await page.evaluate(() => document.querySelector('[data-frame]').focus());
-              await page.keyboard.press('Control+z');
-              await page.waitForTimeout(400);
-              if ((await labels()).length !== n0) problems.push('R5: Ctrl+Z did not take back the section added from “+”');
+              const galleryOpen = await page.waitForSelector('dialog.se-gallery[open] [data-tpl="invitation"]', { timeout: 3000 }).then(() => true, () => { problems.push('R5: “+” between sections did not open the Sections gallery'); return false; });
+              // Only try the gallery if it opened (the miss is recorded above), so one slow dialog can't stop the whole run.
+              if (galleryOpen) {
+                const n0 = (await labels()).length;
+                await page.click('dialog[open] [data-tpl="invitation"]');
+                await page.waitForTimeout(500);
+                const after = await labels();
+                if (after.length !== n0 + 1 || after[1] === before[1] && after[2] !== before[1]) problems.push(`R5: a section added from “+” did not go between sections 1 and 2 (${after.join(' | ')})`);
+                await page.keyboard.press('Escape'); // the gallery (still open: it closes on Done, or Escape)
+                await page.waitForTimeout(200);
+                if (await page.locator('dialog.se-gallery[open]').count()) await page.click('dialog.se-gallery [data-close]:not(.icon-btn)').catch(() => {});
+                await page.evaluate(() => document.querySelector('[data-frame]').focus());
+                await page.keyboard.press('Control+z');
+                await page.waitForTimeout(400);
+                if ((await labels()).length !== n0) problems.push('R5: Ctrl+Z did not take back the section added from “+”');
+              }
               // 5. Typing in place: words, a bold word, a paste of HTML; one Esc finishes; it saves and survives a reload.
               const body = fr.locator('.b-text').first();
               await body.scrollIntoViewIfNeeded();
