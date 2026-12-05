@@ -7,6 +7,7 @@ import { HttpError, audit, bad, notFound, int, str, oneOf } from '../http.js';
 import { getSetting, setSetting, tx } from '../db.js';
 import { validZone } from '../tz.js';
 import { calendarAccess, isCalendarEditor } from '../calendar-access.js';
+import { deleteEvent } from '../calendar-events.js';
 import { releaseBatch, releaseInstant, utcStamp, preview, churchZone } from '../calendar-releases.js';
 
 const AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -47,7 +48,9 @@ export default function calendarReleaseRoutes(db, { now = () => new Date() } = {
     const access = calendarAccess(db, req.user);
     const rel = row(int(req.params.id));
     if (!rel || !access.planner(rel.id)) throw notFound('Release');
-    const events = db.prepare('SELECT id, title, starts_at, status FROM events WHERE release_id = ? AND archived = 0 ORDER BY starts_at LIMIT 500').all(rel.id);
+    // Only the events this person may see; a private one that isn't theirs shows as Busy, with no id and no details.
+    const events = access.filterEvents(db.prepare('SELECT * FROM events WHERE release_id = ? AND archived = 0 ORDER BY starts_at LIMIT 500').all(rel.id))
+      .map((e) => (access.presentation(e) === 'full' ? { id: e.id, title: e.title, starts_at: e.starts_at, status: e.status } : { id: null, title: 'Busy', starts_at: e.starts_at }));
     res.json({ ...shape(rel, access), preview: preview(db, rel.id), events });
   });
 
@@ -119,6 +122,11 @@ export default function calendarReleaseRoutes(db, { now = () => new Date() } = {
     const b = req.body || {};
     const c = clean(b, rel);
     const teams = b.team_ids !== undefined ? teamsFrom(b, rel) : null;
+    // Choosing who plans a batch is for its planners (or an admin); an editor outside the group can't add their own team (M1).
+    if (teams && !(req.user.role === 'admin' || calendarAccess(db, req.user).planner(rel.id))) {
+      const now_ = teamIds(rel.id);
+      if (teams.length !== now_.length || teams.some((t) => !now_.includes(t))) throw new HttpError(403, 'Only the planning group (or a church-wide admin) can change who plans this release.');
+    }
     tx(db, () => {
       const ann = syncAnnouncement(req, rel, c);
       db.prepare('UPDATE calendar_releases SET name = ?, release_at = ?, announce = ?, announce_title = ?, announce_body = ?, announcement_id = ?, reminded_at = ?, updated_at = ? WHERE id = ?')
@@ -153,6 +161,15 @@ export default function calendarReleaseRoutes(db, { now = () => new Date() } = {
     if (!rel) throw notFound('Release');
     const b = req.body || {};
     const n = db.prepare('SELECT COUNT(*) n FROM events WHERE release_id = ?').get(rel.id).n;
+    // A batch that has gone out holds live events. Deleting it only removes the batch; the events stay as they are (M2).
+    if (rel.released_at) {
+      tx(db, () => {
+        db.prepare('UPDATE events SET release_id = NULL WHERE release_id = ?').run(rel.id);
+        db.prepare('DELETE FROM calendar_releases WHERE id = ?').run(rel.id);
+      });
+      audit(db, req, 'calendar.release.delete', { id: rel.id, name: rel.name, events: n, what: 'kept' });
+      return res.json({ ok: true });
+    }
     if (n) {
       if (!access.planner(rel.id)) throw new HttpError(403, 'Only the planning group (or a church-wide admin) can decide what happens to the events inside.');
       const what = oneOf(b.events, ['delete', 'move'], '');
@@ -164,7 +181,11 @@ export default function calendarReleaseRoutes(db, { now = () => new Date() } = {
       }
     }
     tx(db, () => {
-      if (n && b.events === 'delete') db.prepare('DELETE FROM events WHERE release_id = ?').run(rel.id);
+      if (n && b.events === 'delete') {
+        // The normal delete path: an event with paid sign-ups is archived, not removed, and leaves the batch either way.
+        for (const e of db.prepare('SELECT * FROM events WHERE release_id = ?').all(rel.id)) deleteEvent(db, e);
+        db.prepare('UPDATE events SET release_id = NULL WHERE release_id = ?').run(rel.id);
+      }
       if (rel.announcement_id) db.prepare("UPDATE announcements SET status = 'canceled' WHERE id = ? AND status = 'scheduled'").run(rel.announcement_id);
       db.prepare('DELETE FROM calendar_releases WHERE id = ?').run(rel.id);
     });
@@ -188,6 +209,8 @@ export default function calendarReleaseRoutes(db, { now = () => new Date() } = {
     }
     if (b.timezone !== undefined) {
       if (!validZone(b.timezone)) throw bad('That isn’t a time zone name the Hub knows (like America/Chicago).');
+      // A scheduled "now available" announcement keeps its old send time, so the zone can't move under a waiting batch (L2).
+      if (b.timezone !== churchZone(db) && db.prepare('SELECT 1 FROM calendar_releases WHERE released_at IS NULL LIMIT 1').get()) throw bad('A release is still waiting to go out. Release or delete it first, then change the time zone.');
       setSetting(db, 'calendar_timezone', b.timezone); changed.push('timezone');
     }
     if (b.suggest_roles !== undefined) {

@@ -474,7 +474,7 @@ export function deleteEvent(db, e) {
   else db.prepare('DELETE FROM events WHERE id = ?').run(e.id);
 }
 
-// "Duplicate": a draft copy with a new id. Never copies sign-ups, payments, import ids or a release batch (F15).
+// "Duplicate": a draft copy with a new id. Never copies sign-ups, payments or import ids (F15). The copy stays in the same release batch (and so stays hidden until it goes out), never live early.
 export function duplicateEvent(db, req, e) {
   const copy = {
     title: `${e.title} (copy)`.slice(0, 140), description: e.description, image: e.image, location: e.location, address: e.address, campus_id: e.campus_id,

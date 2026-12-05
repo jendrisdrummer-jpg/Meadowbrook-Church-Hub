@@ -100,6 +100,7 @@ export default function eventRoutes(db) {
     if (!ipAllowed(limits, 'signup', req.ip, 20, 10 * 60e3, { wide: 16 })) throw new HttpError(429, 'Too many tries. Please wait a few minutes.');
     const e = db.prepare(`${EVENT} WHERE e.id = ?`).get(int(req.params.id));
     if (!visible(req, e)) throw notFound('Event');
+    if (calendarAccess(db, req.user).unreleased(e)) throw bad('Sign-ups open once this event has been released.'); // planners can see it early, but it isn't open yet
     const ev = parse(e);
     const b = req.body || {};
     const p = req.user?.personId ? db.prepare('SELECT id, first_name, last_name, nickname, email, phone FROM people WHERE id = ?').get(req.user.personId) : null;
@@ -290,6 +291,7 @@ export default function eventRoutes(db) {
   // Staff add someone who signed up in person or by phone (paid at the door, or free).
   r.post('/admin/events/:id/signups', requireCalendarEditor, (req, res) => {
     const e = parse(getEvent(req, req.params.id));
+    if (calendarAccess(db, req.user).unreleased(e)) throw bad('Sign-ups open once this event has been released.');
     const b = req.body || {};
     const p = b.person_id ? db.prepare('SELECT id, first_name, last_name, nickname, email, phone FROM people WHERE id = ?').get(int(b.person_id)) : null;
     const nm = str(b.name, 120) || (p ? `${p.nickname || p.first_name} ${p.last_name}`.trim() : '');

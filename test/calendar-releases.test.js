@@ -281,8 +281,78 @@ test('defaults: the planning teams and the time zone are set by editors who cove
   assert.equal((await api('editor', 'PUT', '/calendar/admin/settings', { planning_team_ids: [ids.pastoral] })).status, 200);
   const r = await release('editor', { name: 'Defaulted', release_at: '2028-01-05T09:00' });
   assert.deepEqual(r.team_ids, [ids.pastoral]);
+  // L2: the zone can't move while a batch is waiting (its announcement keeps its old send time); the same zone is fine.
+  assert.equal((await api('editor', 'PUT', '/calendar/admin/settings', { timezone: 'America/Los_Angeles' })).status, 400);
+  assert.equal((await api('editor', 'PUT', '/calendar/admin/settings', { timezone: 'America/Chicago' })).status, 200);
+  db.prepare("UPDATE calendar_releases SET released_at = '2027-03-01T00:00:00.000Z' WHERE released_at IS NULL").run();
   assert.equal((await api('editor', 'PUT', '/calendar/admin/settings', { timezone: 'America/Los_Angeles' })).status, 200);
   assert.equal(new Date(releaseInstant(db, '2028-01-05T09:00')).toISOString(), '2028-01-05T17:00:00.000Z');
-  assert.equal(audits('calendar.settings').length, 2);
+  assert.equal(audits('calendar.settings').length, 3);
   await api('editor', 'PUT', '/calendar/admin/settings', { timezone: 'America/Chicago', planning_team_ids: [ids.pastoral, ids.operations, ids.strategic] });
+});
+
+test('a planner sees Busy for another person’s private event, never its title; hidden ones are not listed (H2)', async () => {
+  const rel = await release('admin', { name: 'H2', release_at: '2027-12-20T10:00', team_ids: [ids.strategic] });
+  const open = await evIn('admin', rel.id, { title: 'Open planning' });
+  const busy = await evIn('admin', rel.id, { title: 'Counselling day', private: 'busy' });
+  const hidden = await evIn('admin', rel.id, { title: 'Secret meeting', private: 'hidden' });
+  const d = (await api('plannerV', 'GET', `/calendar/releases/${rel.id}`)).data;
+  assert.deepEqual(d.events.filter((e) => e.id === null).map((e) => [e.title, e.starts_at]), [['Busy', busy.starts_at]]);
+  assert.equal(d.events.some((e) => e.id === open.id && e.title === 'Open planning'), true);
+  const text = JSON.stringify(d);
+  assert.equal(text.includes('Counselling day') || text.includes('Secret meeting'), false, 'no private title leaks');
+  assert.equal(JSON.stringify((await api('admin', 'GET', `/calendar/releases/${rel.id}`)).data.events).includes('Counselling day'), true, 'admins still see everything');
+  assert.equal(hidden.id > 0, true);
+});
+
+test('only the planning group or an admin changes who plans a batch (M1)', async () => {
+  const rel = await release('admin', { name: 'M1', release_at: '2027-12-21T10:00', team_ids: [ids.operations] });
+  assert.equal((await api('editor', 'PATCH', `/calendar/releases/${rel.id}`, { team_ids: [ids.operations, ids.youth] })).status, 403, 'an editor outside the group can’t add a team');
+  assert.deepEqual(db.prepare('SELECT team_id FROM calendar_release_teams WHERE release_id = ?').all(rel.id).map((t) => t.team_id), [ids.operations]);
+  assert.equal((await api('editor', 'PATCH', `/calendar/releases/${rel.id}`, { name: 'M1 renamed', team_ids: [ids.operations] })).status, 200, 'sending the same group back is not a change');
+  const own = await release('admin', { name: 'M1 pastoral', release_at: '2027-12-22T10:00', team_ids: [ids.pastoral] });
+  assert.equal((await api('editorP', 'PATCH', `/calendar/releases/${own.id}`, { team_ids: [ids.pastoral, ids.youth] })).status, 200, 'a planner who is an editor may');
+  assert.equal((await api('admin', 'PATCH', `/calendar/releases/${rel.id}`, { team_ids: [ids.operations, ids.youth] })).status, 200);
+});
+
+test('deleting a released batch keeps its live events; deleting a waiting one archives events with paid sign-ups (M2)', async () => {
+  const out = await release('admin', { name: 'M2 out', release_at: '2027-12-23T10:00', team_ids: [ids.operations] });
+  const live = await evIn('admin', out.id, { title: 'Goes live' });
+  assert.equal((await api('admin', 'POST', `/calendar/releases/${out.id}/release`, {})).status, 200);
+  assert.equal((await api('admin', 'DELETE', `/calendar/releases/${out.id}`, {})).status, 200, 'nothing to decide: they are live already');
+  assert.deepEqual({ ...db.prepare('SELECT release_id, archived FROM events WHERE id = ?').get(live.id) }, { release_id: null, archived: 0 });
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM calendar_releases WHERE id = ?').get(out.id).n, 0);
+  assert.equal((await api('vol', 'GET', `/events/${live.id}`)).status, 200, 'still visible');
+
+  const wait = await release('admin', { name: 'M2 wait', release_at: '2027-12-24T10:00', team_ids: [ids.operations] });
+  const paid = await evIn('admin', wait.id, { title: 'Has payments' });
+  const plain = await evIn('admin', wait.id, { title: 'No payments' });
+  db.prepare("INSERT INTO event_signups (event_id, key, name, status, amount_cents) VALUES (?, 'k', 'Payer', 'confirmed', 500)").run(paid.id);
+  assert.equal((await api('admin', 'DELETE', `/calendar/releases/${wait.id}`, { events: 'delete' })).status, 200);
+  assert.deepEqual({ ...db.prepare('SELECT archived, published, release_id FROM events WHERE id = ?').get(paid.id) }, { archived: 1, published: 0, release_id: null }, 'kept, hidden, out of the batch');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM event_signups WHERE event_id = ?').get(paid.id).n, 1, 'the payment record stays');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM events WHERE id = ?').get(plain.id).n, 0);
+});
+
+test('nobody signs up for an event that is still waiting for its release, planners included (M3)', async () => {
+  const rel = await release('admin', { name: 'M3', release_at: '2027-12-25T10:00', team_ids: [ids.strategic] });
+  const e = await evIn('admin', rel.id, { title: 'Early bird', signup: true });
+  assert.equal(db.prepare('SELECT signup FROM events WHERE id = ?').get(e.id).signup, 1);
+  const person = { name: 'Pat', email: 'pat@example.org', count: 1 };
+  assert.equal((await api('plannerV', 'POST', `/events/${e.id}/signups`, person)).status, 400);
+  assert.equal((await api('admin', 'POST', `/events/${e.id}/signups`, person)).status, 400);
+  assert.equal((await api('admin', 'POST', `/admin/events/${e.id}/signups`, { name: 'Pat', count: 1 })).status, 400);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM event_signups WHERE event_id = ?').get(e.id).n, 0);
+  assert.equal((await api('admin', 'POST', `/calendar/releases/${rel.id}/release`, {})).status, 200);
+  assert.equal((await api('admin', 'POST', `/admin/events/${e.id}/signups`, { name: 'Pat', count: 1 })).status, 201, 'open once released');
+});
+
+test('a duplicate stays in the same batch, so it stays hidden until the batch goes out (L1)', async () => {
+  const rel = await release('admin', { name: 'L1', release_at: '2027-12-26T10:00', team_ids: [ids.operations] });
+  const e = await evIn('admin', rel.id, { title: 'Original' });
+  const dup = await api('admin', 'POST', `/calendar/events/${e.id}/duplicate`, {});
+  assert.equal(dup.status, 201, JSON.stringify(dup.data));
+  const id = dup.data.id ?? dup.data.event_id;
+  assert.equal(db.prepare('SELECT release_id FROM events WHERE id = ?').get(id).release_id, rel.id);
+  assert.equal((await api('vol', 'GET', `/events/${id}`)).status, 404);
 });
