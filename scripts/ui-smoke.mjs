@@ -678,6 +678,40 @@ async function main() {
             const code = await page.evaluate(() => fetch('/api/calendar/admin/calendars').then((r) => r.status));
             if (code !== 403) problems.push(`the calendars route answered ${code} to a non-editor (want 403)`);
           }
+          // Releases: events planned in private. The editor makes a batch and puts an event in it; the Releases page shows it; a leader never sees the event.
+          if (who === 'admin') {
+            const info = (await send('GET', '/calendar/releases')).data;
+            let rel = info.releases.find((r) => r.name === 'Smoke 2099 calendar');
+            if (!rel) {
+              const cals = (await send('GET', '/calendar/calendars')).data.calendars;
+              rel = (await send('POST', '/calendar/releases', { name: 'Smoke 2099 calendar', release_at: '2099-12-15T10:00', team_ids: [] })).data;
+              await send('POST', '/calendar/events', { title: 'Smoke hidden Easter', starts_at: `${await day(10)}T09:00`, status: 'live', calendar_id: cals.find((c) => c.name === 'Church events')?.id, release_id: rel.id });
+            }
+            await page.goto(`${base}/#/calendar/releases`);
+            await page.waitForSelector('[data-rel]', { timeout: 8000 }).catch(() => problems.push('the Releases page did not draw'));
+            const rp = await page.evaluate(() => ({ text: document.querySelector('[data-content]').innerText, overflow: document.documentElement.scrollWidth - innerWidth, buttons: ['data-new', 'data-change', 'data-now', 'data-del'].map((a) => document.querySelectorAll(`[${a}]`).length) }));
+            if (!/Smoke 2099 calendar/.test(rp.text) || !/Hidden until/.test(rp.text)) problems.push('the Releases page does not show the hidden batch');
+            if (rp.buttons.some((n) => !n)) problems.push(`Releases buttons missing: ${rp.buttons}`);
+            if (size === 'phone' && rp.overflow > 2) problems.push(`Releases scrolls sideways by ${rp.overflow}px on a phone`);
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-releases.png`), fullPage: true });
+            await page.click('[data-new]');
+            await page.waitForSelector('dialog[open] input[name=name]');
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-release-dialog.png`) });
+            await page.keyboard.press('Escape');
+            await page.locator('[data-look]').first().click().catch(() => {});
+            await page.waitForSelector('dialog[open]', { timeout: 4000 }).catch(() => problems.push('"What becomes visible" did not open'));
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-release-preview.png`) });
+            await page.keyboard.press('Escape');
+            await page.emulateMedia({ colorScheme: 'dark' });
+            await page.waitForTimeout(200);
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-releases-dark.png`), fullPage: true });
+            await page.emulateMedia({ colorScheme: 'light' });
+          } else {
+            const win = await send('GET', `/calendar?from=${await day(0)}&to=${await day(30)}`);
+            if ((win.data.events || []).some((e) => /Smoke hidden/.test(e.title))) problems.push('an unreleased event reached a person outside its planning group');
+            const rl = await send('GET', '/calendar/releases');
+            if ((rl.data.releases || []).length) problems.push('a person outside every planning group is shown a release');
+          }
           results.push({ area: 'hub', page: '/calendar (Hub events: month, list, sheet, form, suggestions, calendars)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-calendar-hub-month.png` });
         }
         if (who === 'admin' && only !== 'app') {
