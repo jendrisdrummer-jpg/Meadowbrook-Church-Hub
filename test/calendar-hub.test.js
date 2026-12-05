@@ -479,3 +479,19 @@ test('the events the app already shows still work: the app list, sign-ups on liv
   assert.equal((await api('editor', 'PATCH', `/admin/events/${e.id}`, { published: false })).data.published, false);
   assert.equal((await api(null, 'GET', `/events/${e.id}`)).status, 404);
 });
+
+test('a Busy event never opens through the sign-up routes: staff get a 404, the maker and admins still get the list', async () => {
+  const e = await make('editor', { title: 'Counselling circle', starts_at: '2027-07-02T14:00', signup: true, description: 'secret', location: 'Study' });
+  db.prepare("UPDATE events SET private = 'busy' WHERE id = ?").run(e.id); // sign-ups can't be set on a private event through the API, so the row is made this way
+  for (const who of ['staff', 'editorV']) {
+    assert.equal((await api(who, 'GET', `/admin/events/${e.id}/signups`)).status, 404, who);
+    assert.equal((await api(who, 'GET', `/admin/events/${e.id}/signups.csv`)).status, 404, who);
+    assert.equal((await api(who, 'POST', `/admin/events/${e.id}/signups`, { name: 'Phil', count: 1 })).status, who === 'staff' ? 403 : 404, who);
+  }
+  for (const who of ['editor', 'admin']) {
+    const r = await api(who, 'GET', `/admin/events/${e.id}/signups`);
+    assert.equal(r.status, 200, who);
+    assert.equal(r.data.event.title, 'Counselling circle');
+    assert.equal((await api(who, 'GET', `/admin/events/${e.id}/signups.csv`)).status, 200, who);
+  }
+});

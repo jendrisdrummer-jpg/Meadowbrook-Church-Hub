@@ -217,7 +217,7 @@ export default function eventRoutes(db) {
     const e = db.prepare(`${EVENT} WHERE e.id = ?`).get(int(id));
     if (!e || e.archived) throw notFound('Event');
     const access = calendarAccess(db, req.user);
-    if (!access.eventVisible(e)) throw notFound('Event');
+    if (!access.eventVisible(e) || access.presentation(e) !== 'full') throw notFound('Event'); // a Busy event shows no details anywhere, sign-ups included
     if (!canCampus(req.user, e.campus_id)) throw forbidden();
     return e;
   };
