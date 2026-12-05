@@ -684,8 +684,12 @@ async function main() {
             let rel = info.releases.find((r) => r.name === 'Smoke 2099 calendar');
             if (!rel) {
               const cals = (await send('GET', '/calendar/calendars')).data.calendars;
-              rel = (await send('POST', '/calendar/releases', { name: 'Smoke 2099 calendar', release_at: '2099-12-15T10:00', team_ids: [] })).data;
-              await send('POST', '/calendar/events', { title: 'Smoke hidden Easter', starts_at: `${await day(10)}T09:00`, status: 'live', calendar_id: cals.find((c) => c.name === 'Church events')?.id, release_id: rel.id });
+              // Two years ahead: the server refuses release times more than five years away.
+              const year = Number((await day(0)).slice(0, 4)) + 2;
+              const made = await send('POST', '/calendar/releases', { name: 'Smoke 2099 calendar', release_at: `${year}-12-15T10:00`, team_ids: [] });
+              if (!made.data?.id) problems.push(`making a release failed (${made.status}: ${made.data?.error || ''})`);
+              rel = made.data;
+              if (rel?.id) await send('POST', '/calendar/events', { title: 'Smoke hidden Easter', starts_at: `${await day(10)}T09:00`, status: 'live', calendar_id: cals.find((c) => c.name === 'Church events')?.id, release_id: rel.id });
             }
             await page.goto(`${base}/#/calendar/releases`);
             await page.waitForSelector('[data-rel]', { timeout: 8000 }).catch(() => problems.push('the Releases page did not draw'));
