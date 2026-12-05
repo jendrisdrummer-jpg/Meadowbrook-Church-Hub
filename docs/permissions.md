@@ -220,8 +220,17 @@ YouTube, so a class video is only as private as an Unlisted link (anyone with th
 leaders and up (`calendar_sources.visible_to`, `PATCH /calendar/google/settings`, admins covering every campus). Volunteers (whatever
 switches they hold), waiting accounts, guests and the member app never see it, and it is not in search. **Campus limits do not apply**: Google
 events carry no campus, so a campus-limited staff member sees all of them (the page says so). **Refresh now:** any admin. **Confirm an empty
-answer, change who sees it or its name:** admins who cover every campus. The Calendar editor switch and the rest of the see-order come with
-the calendar PRs that follow. Every route checks `calendarAccess` after `requireRole`; the menu follows `canCalendar` in `GET /me`.
+answer, change who sees it or its name:** admins who cover every campus. The Calendar editor switch and the see-order for the Hub's own events are in the section below. Every route checks `calendarAccess` after `requireRole`; the menu follows `canCalendar` in `GET /me`.
+
+## Calendar: the Hub's events (V1 PR 1)
+
+**One function decides:** `calendarAccess(db, user)` in `server/calendar-access.js`. Every route that returns events (`/calendar*`, `/events*`, `/admin/events*`, search, Home counts) asks it; a hidden event is a 404 and absent from lists.
+
+**See order for an event (first answer wins):** 0. **not released yet** (a release batch with no `released_at`): gone for everyone except that batch's planners, before any other rule. 1. Signed out or a waiting account: live, non-private events on `public` calendars only. 2. Admin or Calendar editor with no campus limit: every calendar. 5. A `public` or `members` calendar. 6. See-rules (role, team, team leaders, families of a team, campus) on a `rules` calendar. 9. Campus step: a campus-limited account loses a `rules` calendar that belongs to another campus. (People's allow/deny and levels, steps 3, 4 and 7, come with the levels PR; until then staff without the switch see only public and members calendars and their own teams'.) An event is shown if its status allows (drafts only to editors in reach, suggestions only to editors and whoever suggested them) and any calendar it is on is shown. **Private:** `busy` shows others only the time and "Busy"; `hidden` shows nothing; details go only to the editor who made it, the people named on it and church-wide admins (other editors, even admins with a campus limit, see "Busy" and cannot open or change it). Notes go only to people who can edit the event.
+
+**Add, change, cancel, delete, duplicate:** only **Calendar editors**: every admin, plus any account a church-wide admin gave the switch (`users.calendar_editor`, set in Settings → Accounts, audited as `user.calendar_editor`; a campus-limited admin cannot grant it; accounts holding it are out of a campus-limited admin's reach, and an account holding it is not "waiting"). A campus-limited editor works only on events at their campuses (church-wide events and other campuses are 403) and on calendars of their campuses or a church-wide public or members calendar. Sign-ups, questions, price, and adding or cancelling a sign-up are part of editing. **Seeing an event's sign-up list:** staff and up, and editors. **Suggest:** the roles in `calendar_suggest_roles` (default leader, staff); a suggestion is private to the suggester and the editors, carries no private/notes/sign-ups/price, is limited to 20 a day, and an editor in reach approves or declines it. **Open the Calendar page:** leaders and up, and editors (`canCalendar`); volunteers use the app's Events tab, which follows the same access function.
+
+**Calendars:** Calendar editors make and change calendars; a campus-limited editor only for their own campuses.
 
 ## Settings → Checks
 

@@ -10,6 +10,7 @@ import { manages as managesForm } from './routes/forms.js';
 import { attendanceSummary } from './routes/checkin.js';
 import { reviewCount } from './media.js';
 import { dailyViews } from './media-views.js';
+import { calendarAccess } from './calendar-access.js';
 
 export const WINDOW_DAYS = 30; // "Last 30 days": today and the 29 days before it
 const WEEKS = 8;               // length of the little weekly charts
@@ -150,8 +151,10 @@ export function buildGlance(db, user, { campusId, today, at, spots }) {
       // Same list as Events → Upcoming (staff): not archived, at their campuses or church-wide, not yet over.
       const ef = campusFilter(user, 'e.campus_id');
       const epick = wide('e.campus_id');
-      const upcoming = db.prepare(`SELECT e.title, e.starts_at FROM events e WHERE e.archived = 0 AND (${ef.sql} OR e.campus_id IS NULL)${epick.sql}
-        AND substr(COALESCE(e.ends_at, e.starts_at), 1, 10) >= ? ORDER BY e.starts_at LIMIT 200`).all(...ef.args, ...epick.args, today);
+      // Through the one calendar access check, so an event waiting for its release is not counted or named here.
+      const access = calendarAccess(db, user);
+      const upcoming = access.filterEvents(db.prepare(`SELECT e.* FROM events e WHERE e.archived = 0 AND e.status IN ('live', 'cancelled', 'draft') AND (${ef.sql} OR e.campus_id IS NULL)${epick.sql}
+        AND substr(COALESCE(e.ends_at, e.starts_at), 1, 10) >= ? ORDER BY e.starts_at LIMIT 200`).all(...ef.args, ...epick.args, today)).filter((e) => access.presentation(e) === 'full');
       const cards_30 = cardsIn(since, end);
       const forms_30 = formsIn(since, end);
       const prev = cardsIn(before, since) + formsIn(before, since);

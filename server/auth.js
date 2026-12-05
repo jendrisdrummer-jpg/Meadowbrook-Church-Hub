@@ -76,7 +76,7 @@ export function loadUser(db) {
 export const CONFIRMED_STATUSES = ['regular', 'member'];
 // The same rule as `limited` in toUser, for counting and listing in SQL (u = users, p = people).
 export const WAITING_SQL = `u.active = 1 AND u.role = 'volunteer' AND u.finance = 0 AND u.attendance = 0 AND u.studies = 0 AND u.life_groups = 0
-  AND u.courses = 0 AND u.announce = 0 AND u.app_editor = 0 AND u.site_editor = 0
+  AND u.courses = 0 AND u.announce = 0 AND u.app_editor = 0 AND u.site_editor = 0 AND u.calendar_editor = 0
   AND (u.person_id IS NULL OR (p.signed_up_at IS NOT NULL AND p.status NOT IN (${CONFIRMED_STATUSES.map((s) => `'${s}'`).join(', ')})))`;
 
 export function toUser(row) {
@@ -98,6 +98,9 @@ export function toUser(row) {
     appEditor: Boolean(row.app_editor) || row.role === 'admin',
     // Admins who cover every campus always can; a campus-limited admin needs the switch like anyone else (owner decision, 29 Nov 2026).
     siteEditor: Boolean(row.site_editor) || (row.role === 'admin' && !row.campus_ids),
+    // Calendar editor (calendar plan, 2 Dec 2026): the exclusive switch to add and edit events and run calendar settings. Every admin has it
+    // (a campus-limited admin only at their campuses); anyone else only if a church-wide admin gave it.
+    calendarEditor: Boolean(row.calendar_editor) || row.role === 'admin',
     homeLayout: parseLayout(row.home_layout),
     appLayout: parseLayout(row.app_layout), // the member app's own Home choice (a different set of cards from the hub's)
     // Waiting (audit M4, owner decision 1 Dec 2026): a plain volunteer account with no admin-given switch
@@ -106,7 +109,7 @@ export function toUser(row) {
     // the status) or an admin links it, it sees only what a visitor sees. A guest staff added by hand has no
     // signed_up_at and is not waiting. welcomed_at is not used: leaders set it and it only means "we said hi".
     limited: row.role === 'volunteer'
-      && !(row.finance || row.attendance || row.studies || row.life_groups || row.courses || row.announce || row.app_editor || row.site_editor)
+      && !(row.finance || row.attendance || row.studies || row.life_groups || row.courses || row.announce || row.app_editor || row.site_editor || row.calendar_editor)
       && (!row.person_id || (Boolean(row.person_signed_up_at) && !CONFIRMED_STATUSES.includes(row.person_status))),
   };
 }
@@ -283,8 +286,8 @@ export function requireAllCampuses(req, res, next) {
 export function accountInReach(user, t) {
   if (!user.campusIds) return true;
   if (t.id === user.id || t.role === 'admin') return false;
-  // Finance, Announcements, Edit the app, Edit the website and Bible studies are church-wide, so accounts holding them are for unrestricted admins.
-  if (t.finance || t.announce || t.app_editor || t.site_editor || t.studies) return false;
+  // Finance, Announcements, Edit the app, Edit the website, Calendar editor and Bible studies are church-wide, so accounts holding them are for unrestricted admins.
+  if (t.finance || t.announce || t.app_editor || t.site_editor || t.calendar_editor || t.studies) return false;
   // Volunteers: unlinked, or linked to someone at their campuses or with no campus yet (as canCampus treats
   // unassigned people); giving them more access still needs campus_ids inside the admin's campuses.
   // A volunteer's own campus list, if set (e.g. staff who stepped down), must also sit inside theirs.
@@ -574,7 +577,7 @@ export function authRoutes(app, db) {
       if (!user) return res.status(503).json({ error: 'The demo is being refreshed. Try again in a minute.' });
       // A visitor playing admin may have changed these accounts; put role, switches and campuses back as seeded before signing in.
       db.prepare(`UPDATE users SET role = ?, active = 1, campus_ids = NULL, role_auto = 0, finance = 0, announce = 0, attendance = 0, app_editor = 0,
-        studies = ?, courses = 0, life_groups = 0, site_editor = 0 WHERE id = ?`).run(account.role, account.studies ? 1 : 0, user.id);
+        studies = ?, courses = 0, life_groups = 0, site_editor = 0, calendar_editor = 0 WHERE id = ?`).run(account.role, account.studies ? 1 : 0, user.id);
       // The waiting account is put back to waiting: linked to its made-up self sign-up, still a guest, so a staff "confirm"
       // (status Regular or Member) or a link to someone else lasts only until the next click. If that person was removed it
       // is left unlinked, which is waiting too.

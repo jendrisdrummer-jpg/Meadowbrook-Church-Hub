@@ -87,7 +87,7 @@ before(async () => {
   const form = (slug, campus) => Number(db.prepare("INSERT INTO forms (slug, title, campus_id) VALUES (?, ?, ?)").run(slug, slug, campus).lastInsertRowid);
   const fn = form('north-form', 1); const fs2 = form('south-form', 2);
   for (const [f, at] of [[fn, '2026-03-07 10:00:00'], [fn, '2026-03-08 10:00:00'], [fs2, '2026-03-09 10:00:00']]) db.prepare("INSERT INTO form_responses (form_id, name, answers, created_at) VALUES (?, 'n', '{}', ?)").run(f, at);
-  const ev = (title, campus, at) => db.prepare('INSERT INTO events (title, campus_id, starts_at) VALUES (?, ?, ?)').run(title, campus, at);
+  const ev = (title, campus, at) => db.prepare("INSERT INTO events (title, campus_id, starts_at, calendar_id) VALUES (?, ?, ?, (SELECT id FROM calendars WHERE name = 'Members'))").run(title, campus, at);
   ev('North picnic', 1, '2026-03-28T12:00'); ev('South picnic', 2, '2026-03-29T12:00'); ev('Old', 1, '2026-03-01T12:00');
 
   // Giving: 5000 in the window, 2000 before it.

@@ -203,6 +203,28 @@ Background job: every 15 minutes (first run 45 seconds after start), `refreshSou
 Failure codes (all that is ever stored, logged or shown): `not_configured`, `bad_address` (not an `https://calendar.google.com` address), `http_NNN`, `network`, `timeout` (30 s), `too_big` (5 MB), `redirect_refused` (any redirect off the host), `parse_failed`, `too_many_events` (5,000), `held_empty`, `offline`.
 Reader limits (`server/ics.js`): 6 MB of text, 5,000 events, 200 properties per event, 8 KB per unfolded line, 75 folded lines per property, title 200 / place 300 / notes 2,000 characters; one unreadable event (unknown time zone, impossible date, over a limit) is skipped and counted, the rest load. Repeat rules (`server/recur.js`): INTERVAL 1 to 366, COUNT up to 3,660, UNTIL clamped to 2100, a loop ceiling per series; anything outside the supported subset shows its first date and "Repeats: see Google".
 
+
+### Hub calendar (`routes/calendar.js`, V1 PR 1 of the calendar plan)
+
+Every route that returns events asks `calendarAccess` (`server/calendar-access.js`); an event the person may not see is the same 404 as a missing one. Non-GET routes need `x-mb: 1`.
+Waiting accounts are refused on `/calendar/*` by `limitUnlinked` (403) and treated as signed out on `/events*`.
+
+| Route | Guard | Does |
+|---|---|---|
+| `GET /calendar?from&to&calendars=1,2&campus=` | signed in (not waiting) | A window (at most 400 days) of the Hub's events as this person may see them: repeats worked out, times in the campus's zone, private ones as `busy`, `can_edit` per event, the visible calendars, `can` (edit, suggest, google) and `suggestions_waiting` for editors |
+| `GET /calendar/calendars` | signed in | Calendars this person sees with `can_add`; for editors also the teams to tag |
+| `GET /calendar/events/:id?on=YYYY-MM-DD` | signed in; `calendarAccess` | One event: only the calendars this person can see (F13); `notes`, sign-up settings and questions only when they can edit it (F14); `people` only when they may see a private event's details |
+| `POST /calendar/events` | Calendar editor (campus-limited editors only at their campuses; church-wide needs no campus limit) | New event. Body: title, description, image, location, address, campus_id, all_day, starts_at, ends_at, `calendar_id` (home), `also_calendar_ids`, `team_ids`, `status` (`live` or `draft`, default draft), `kind`, `private` (`''`, `busy`, `hidden`), `people`, `notes`, `repeat` `{freq, interval, days, by, end, until, count}`, and the sign-up fields (not on a repeat or a private event). Audited `calendar.event.create` |
+| `PATCH /calendar/events/:id` `{scope: all\|this\|following, on_date}` | Calendar editor in reach; for an unreleased event, a planner of its batch | `this` changes one date (title, place, time); `following` ends the old series the day before and starts a new one (`series_of`); a repeat that ends after N times can't be split. Audited `calendar.event.update` |
+| `DELETE /calendar/events/:id` | same | Events with paid sign-ups are hidden instead (kept for the payments). Audited |
+| `POST /calendar/events/:id/duplicate` | same | A draft copy; never copies sign-ups, payments or `import_uid` (F15) |
+| `POST /calendar/events/:id/cancel` `{scope: all\|this, on_date}` | same | Cancelled, not deleted; refused for an unreleased event and for a suggestion. `POST …/reinstate` brings it back. No notice is sent (that is a later PR) |
+| `GET /calendar/suggestions` | signed in | Editors: every waiting (and recently declined) suggestion in their reach. Everyone else: only their own |
+| `POST /calendar/suggestions` | roles in the setting `calendar_suggest_roles` (default leader, staff); editors don't suggest | Saved as `suggested`, with no private, notes, sign-ups or price; 20 a day per account (429); editors are notified; audited |
+| `POST /calendar/suggestions/:id/approve` (body may carry edits and `calendar_id`), `…/decline` `{note}` | Calendar editor in reach | Goes live on the chosen calendar, or is declined (note up to 280 characters); the suggester is notified either way (`notify` kind `calendar`) |
+| `GET/POST/PATCH /calendar/admin/calendars` | Calendar editor | Calendars: name, colour, campus, audience (`public`, `members`, `rules`), see-rules (a minimum role and teams), archive. A campus-limited editor only for their own campuses. Audited `calendar.create/update/archive/rule`; changing an audience re-checks every event's legacy `published` flag |
+
+The older `GET /events`, `GET /events/:id` and sign-up routes keep their shape (a repeating event comes once per date with `on_date`; cancelled ones carry `cancelled: true` and close sign-ups). `GET /admin/events*` is staff or Calendar editor (sign-up lists), `POST/PATCH/DELETE /admin/events` and adding or cancelling a sign-up need the Calendar editor switch. `GET /me` adds `calendarEditor`, `canCalendar` (leaders and up, Calendar editors, or whoever may see Google) and `canSuggestEvent`. `GET /attention` adds `calendar_suggestions` for editors.
 ### Delete my account (`routes/setup.js`)
 
 | Route | Guard | What it does |

@@ -144,6 +144,20 @@ No new table. A church whose `settings.app_config` already has a saved Home layo
 | `calendar_source_events` → calendar_sources | The copy, replaced whole in one transaction on each good fetch (and kept as it was on a failed or held one). One row per event; a repeating event is one row with its `rrule` and `exdates`, expanded when read. `starts_at`/`ends_at` are `YYYY-MM-DD` (all day, the end is the day after) or the wall-clock `YYYY-MM-DDTHH:MM:SS` in `tzid`; `recurrence_id` marks a changed copy of one date of a series (with the same `uid`); `private` events are stored as "Busy" with no place or description. Kept whole so the later "Bring these into the Hub" import can read it. |
 
 Numbering note: 53 (account deletion) and 54 (member-app Home redesign) were already taken when this was built, so the calendar tables are number 55.
+### Hub calendar (migration 57)
+Inserts and added columns only. Release batches are created here so the "not released yet" check exists from the start; their screens come in the next PR.
+| Table | Purpose |
+|---|---|
+| `calendars` | The church's own calendars: `name`, `color`, `campus_id` (NULL = church-wide), `team_id` (the team this is the calendar of, unique), `kind`, `audience` (`public` anyone incl. signed out, `members` signed in and not waiting, `rules` only the see-rules), `sensitive`, `archived`. Seeded: Church events (public), Members (members), one per team |
+| `calendar_rules` → calendars | See-rules (`action` `see`, `subject` role / team / team_leaders / team_families / campus / level, `value`). Team calendars get `team = id` |
+| `event_calendars` → events, calendars | The other calendars an event also shows on (a tagged team's calendar is one) |
+| `event_people` → events, people | Who sees a private event's details |
+| `event_exceptions` → events | One date of a repeating event: skipped, cancelled, or changed (time, title, place) |
+| `calendar_releases`, `calendar_release_teams` | Release batches and their planning-group teams (used by the releases PR) |
+| `events` (new columns) | `calendar_id` (home), `status` (`live`, `draft`, `suggested`, `declined`, `cancelled`), `suggested_by`, `review_note`, `private`, `kind`, `rrule`, `recur_until`, `copy_rule`, `easter_offset`, `notes` (editors only), `source`, `import_uid`, `seq`, `updated_at`, `series_of`, `release_id` (RESTRICT) |
+| `users.calendar_editor` | The Calendar editor switch (admins always have it) |
+
+`events.published` and `events.visibility` stay as honest legacy flags: `published = 1` only while the event is live, not private, released, and on a public or members calendar, so an older version can never show a team-only, private or unreleased event. Existing events were put on Church events or Members to match their old visibility. Merge list: `event_people.person_id` moves to the kept person when two people are merged. 
 
 ### Events
 | Table | Purpose |

@@ -76,7 +76,7 @@ const NAV_PAGES = {
   groupsteam: [GROUPS, 'Services'],
   // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
   siteeditor: [GROUPS, 'Services', 'Website'],
-  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards'], // no Kids check-in: a leader needs an admin's tick for it
+  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Calendar', 'Connect cards'], // leaders see the leaders' calendar; no Kids check-in: a leader needs an admin's tick for it
   staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Calendar', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids check-in', 'Check-in iPads'],
   admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Calendar', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids check-in', 'Check-in iPads'],
 };
@@ -488,7 +488,12 @@ async function main() {
           await page.goto(`${base}/#/calendar`);
           await page.waitForTimeout(700);
           if (['leader', 'volunteer'].includes(who)) {
-            if (!(await page.locator('.no-access').count())) problems.push('a leader or volunteer should see the kind "no access" screen on Calendar');
+            // A volunteer is refused; a leader opens the Hub's own calendar but never the Google copy.
+            if (who === 'volunteer' && !(await page.locator('.no-access').count())) problems.push('a volunteer should see the kind "no access" screen on Calendar');
+            if (who === 'leader') {
+              await page.waitForSelector('.cal-day.pick', { timeout: 8000 }).catch(() => problems.push('a leader’s Calendar month did not draw'));
+              if (/Google is still the place to add or change events/.test(await page.locator('[data-content]').innerText())) problems.push('a leader sees the Google copy');
+            }
             const code = await page.evaluate(() => fetch('/api/calendar/google').then((r) => r.status));
             if (code !== 403) problems.push(`the calendar route answered ${code} to a ${'leader/volunteer'} (want 403)`);
           } else {
@@ -560,6 +565,120 @@ async function main() {
             }
           }
           results.push({ area: 'hub', page: '/calendar (Google copy: month, list, settings, access)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-calendar-month.png` });
+        }
+        // Calendar (V1): the Hub's own events. The editor adds (month and list show them, a sheet opens, the editor page saves);
+        // a leader or staff member only suggests, and sees their own suggestion.
+        if (['admin', 'staff', 'leader'].includes(who) && only !== 'app') {
+          problems = [];
+          // Dates a few days ahead of the real clock, so the list view (which starts today) always has them.
+          const day = (n) => page.evaluate((k) => new Date(Date.now() + k * 864e5).toLocaleDateString('en-CA'), n);
+          const potluckDay = await day(3);
+          const send = (method, url, body) => page.evaluate(async ([m, u, b]) => { const r = await fetch(`/api${u}`, { method: m, headers: { 'x-mb': '1', 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, data: await r.json().catch(() => ({})) }; }, [method, url, body]);
+          if (who === 'admin') {
+            const have = await send('GET', `/calendar?from=${await day(0)}&to=${await day(30)}`);
+            const cals = (await send('GET', '/calendar/calendars')).data.calendars;
+            const church = cals.find((c) => c.name === 'Church events')?.id;
+            const members = cals.find((c) => c.name === 'Members')?.id;
+            if (!have.data.events.some((e) => e.title === 'Smoke potluck')) {
+              await send('POST', '/calendar/events', { title: 'Smoke potluck', starts_at: `${potluckDay}T18:00`, ends_at: `${potluckDay}T20:00`, location: 'Fellowship hall', status: 'live', calendar_id: church, description: 'Bring a dish to share.' });
+              await send('POST', '/calendar/events', { title: 'Smoke team meeting', starts_at: `${await day(1)}T19:00`, ends_at: `${await day(1)}T20:30`, status: 'live', calendar_id: members, repeat: { freq: 'weekly', end: 'never' } });
+              const rain = (await send('POST', '/calendar/events', { title: 'Smoke picnic', starts_at: `${await day(5)}T11:00`, status: 'live', calendar_id: church })).data;
+              await send('POST', `/calendar/events/${rain.id}/cancel`, {});
+              await send('POST', '/calendar/events', { title: 'Smoke retreat', all_day: true, starts_at: `${await day(7)}T00:00`, ends_at: `${await day(9)}T23:59`, status: 'live', calendar_id: church });
+              await send('POST', '/calendar/events', { title: 'Smoke <img src=x onerror=alert(1)>', starts_at: `${await day(4)}T09:00`, status: 'live', calendar_id: church });
+              await send('POST', '/calendar/events', { title: 'Smoke counselling', starts_at: `${await day(6)}T14:00`, private: 'busy', status: 'live', calendar_id: members });
+            }
+          }
+          await page.goto(`${base}/#/calendar`);
+          await page.waitForSelector('.cal-bar', { timeout: 8000 }).catch(() => problems.push('the Calendar toolbar did not draw'));
+          const bar = await page.evaluate(() => ({ add: document.querySelectorAll('.cal-bar a[href="#/events/new"]').length, suggest: document.querySelectorAll('.cal-bar a[href="#/events/new?suggest=1"]').length, calendars: document.querySelectorAll('.cal-bar a[href="#/calendar/settings"]').length }));
+          if (who === 'admin' ? !(bar.add && !bar.suggest && bar.calendars) : (bar.add || !bar.suggest || bar.calendars)) problems.push(`Add / Suggest / Calendars buttons: ${JSON.stringify(bar)} (editors add, others suggest)`);
+          await page.click('[data-view="list"]');
+          await page.waitForSelector('.gday', { timeout: 5000 }).catch(() => problems.push('the list view did not draw'));
+          const body = await page.locator('[data-content]').innerText();
+          if (who !== 'staff') {
+            // The editor and leader see the potluck (public calendar); the strike-through and Busy rules hold for the people who may not open it.
+            if (!/Smoke potluck/.test(body)) problems.push('the Hub’s event is not on the list');
+            if (await page.locator('[data-content] img, [data-content] script').count()) problems.push('markup in an event title became a real element');
+          }
+          if (who === 'admin') {
+            if (!(await page.locator('.gev.cancelled .struck').count())) problems.push('a cancelled event is not struck through');
+            if (!/Cancelled/.test(body)) problems.push('a cancelled event does not say Cancelled');
+          }
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-hub-list.png`), fullPage: true });
+          await page.click('[data-view="month"]');
+          await page.waitForSelector('.cal-day.pick');
+          if (who === 'admin') {
+            if (await page.locator(`.cal-day.pick[data-day="${potluckDay}"]`).count()) await page.click(`.cal-day.pick[data-day="${potluckDay}"]`);
+            else { await page.click('[data-view="list"]'); await page.waitForSelector('.gday'); }
+            await page.waitForSelector('[data-open]', { timeout: 5000 }).catch(() => problems.push('picking a day did not list the Hub event'));
+            await page.locator('[data-open]', { hasText: 'Smoke potluck' }).first().click();
+            await page.waitForSelector('dialog[open]', { timeout: 5000 }).catch(() => problems.push('the event sheet did not open'));
+            const sheet = await page.locator('dialog[open]').innerText().catch(() => '');
+            if (!/Smoke potluck/.test(sheet) || !/Fellowship hall/.test(sheet) || !/Edit/.test(sheet)) problems.push('the event sheet is missing its title, place or Edit button');
+            const sheetBox = await page.evaluate(() => { const b = document.querySelector('dialog[open]').getBoundingClientRect(); return { right: b.right, left: b.left, vw: innerWidth }; });
+            if (sheetBox.right > sheetBox.vw + 1 || sheetBox.left < -1) problems.push('the event sheet runs off the screen');
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-sheet.png`) });
+            await page.keyboard.press('Escape');
+            // A filter chip switches a calendar off and its events leave the month.
+            const chips = await page.locator('.cal-filter .chip').count();
+            if (chips < 2) problems.push('the calendar filter has fewer than two choices');
+          }
+          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+          if (size === 'phone' && overflow > 2) problems.push(`Calendar scrolls sideways by ${overflow}px on a phone`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-hub-month.png`), fullPage: true });
+          // The event form: the editor's full one, or the leader's "Suggest an event".
+          await page.goto(`${base}/#/events/new${who === 'admin' ? '' : '?suggest=1'}`);
+          await page.waitForSelector('[data-form]', { timeout: 8000 }).catch(() => problems.push('the event form did not open'));
+          const form = await page.evaluate(() => ({ priv: document.querySelectorAll('select[name=private]').length, notes: document.querySelectorAll('textarea[name=notes]').length, cal: document.querySelectorAll('select[name=calendar_id]').length, repeat: document.querySelectorAll('select[name=rp_freq]').length,
+            save: document.querySelector('[data-actions] [data-save]')?.textContent.trim(), title: document.querySelector('[data-title]').textContent.trim(), overflow: document.documentElement.scrollWidth - innerWidth }));
+          if (who === 'admin' ? !(form.priv && form.notes && form.cal && form.repeat) : (form.priv || form.notes || form.cal || !form.repeat)) problems.push(`event form fields: ${JSON.stringify(form)}`);
+          if (who !== 'admin' && (form.save !== 'Send to the calendar editors' || form.title !== 'Suggest an event')) problems.push(`the suggestion form says "${form.title}" / "${form.save}"`);
+          if (size === 'phone' && form.overflow > 2) problems.push(`the event form scrolls sideways by ${form.overflow}px on a phone`);
+          if (who === 'admin') {
+            await page.selectOption('select[name=rp_freq]', 'weekly');
+            await page.waitForSelector('[data-rpday]');
+            await page.selectOption('select[name=private]', 'busy');
+            await page.waitForSelector('[data-person]');
+          }
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-form.png`), fullPage: true });
+          if (who === 'admin') {
+            await page.emulateMedia({ colorScheme: 'dark' });
+            await page.waitForTimeout(250);
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-form-dark.png`), fullPage: true });
+            await page.goto(`${base}/#/calendar`);
+            await page.waitForSelector('.cal-day.pick');
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-hub-month-dark.png`), fullPage: true });
+            await page.emulateMedia({ colorScheme: 'light' });
+          }
+          if (who === 'leader' && size === 'desktop') {
+            await page.fill('input[name=title]', 'Smoke women’s tea');
+            await page.click('[data-actions] [data-save]');
+            await page.waitForFunction(() => location.hash === '#/calendar', null, { timeout: 8000 }).catch(() => problems.push('sending a suggestion did not return to the Calendar'));
+          }
+          // The suggestions page and, for editors, the calendars page.
+          await page.goto(`${base}/#/calendar/suggestions`);
+          await page.waitForSelector('[data-content] .card', { timeout: 8000 }).catch(() => problems.push('the suggestions page did not draw'));
+          const sug = await page.evaluate(() => ({ text: document.querySelector('[data-content]').innerText, overflow: document.documentElement.scrollWidth - innerWidth }));
+          if (who === 'leader' && size === 'desktop' && !/Smoke women/.test(sug.text)) problems.push('a leader does not see their own suggestion');
+          if (size === 'phone' && sug.overflow > 2) problems.push(`Suggestions scrolls sideways by ${sug.overflow}px on a phone`);
+          await page.screenshot({ path: path.join(out, `hub-${who}-${size}-calendar-suggestions.png`), fullPage: true });
+          if (who === 'admin') {
+            await page.goto(`${base}/#/calendar/settings`);
+            await page.waitForSelector('table.list', { timeout: 8000 }).catch(() => problems.push('the calendars page did not draw'));
+            const cs = await page.evaluate(() => ({ rows: document.querySelectorAll('table.list tbody tr').length, overflow: document.documentElement.scrollWidth - innerWidth }));
+            if (cs.rows < 2) problems.push(`the calendars page lists ${cs.rows} calendars`);
+            if (size === 'phone' && cs.overflow > 2) problems.push(`Calendars scrolls sideways by ${cs.overflow}px on a phone`);
+            await page.click('[data-edit]');
+            await page.waitForSelector('dialog[open] input[name=name]');
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-settings-dialog.png`) });
+            await page.keyboard.press('Escape');
+            await page.screenshot({ path: path.join(out, `hub-admin-${size}-calendar-settings.png`), fullPage: true });
+          } else {
+            const code = await page.evaluate(() => fetch('/api/calendar/admin/calendars').then((r) => r.status));
+            if (code !== 403) problems.push(`the calendars route answered ${code} to a non-editor (want 403)`);
+          }
+          results.push({ area: 'hub', page: '/calendar (Hub events: month, list, sheet, form, suggestions, calendars)', who, size, ok: !problems.length, problems, screenshot: `hub-${who}-${size}-calendar-hub-month.png` });
         }
         if (who === 'admin' && only !== 'app') {
           problems = [];

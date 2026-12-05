@@ -5,15 +5,17 @@
 import { Router } from 'express';
 import { createLimiter, ipAllowed } from '../ratelimit.js';
 import crypto from 'node:crypto';
-import { requireRole, canCampus, campusFilter, siteOrigin, rank } from '../auth.js';
+import { canCampus, campusFilter, siteOrigin, rank } from '../auth.js';
 import { getSetting, tx } from '../db.js';
-import { HttpError, bad, notFound, forbidden, int, str, required, oneOf, isDateTime, audit, localNow } from '../http.js';
+import { HttpError, bad, notFound, forbidden, int, str, audit, localNow } from '../http.js';
+import { calendarAccess, isCalendarEditor, requireCalendarEditor } from '../calendar-access.js';
+import { EVENT, hubRows, expandRows, prepare, insertEvent, updateEvent, deleteEvent } from '../calendar-events.js';
+import { parseDay, dayText } from '../recur.js';
 import { stripe, stripeConfigured, publishableKey } from '../stripe.js';
 import { sendMail, canSendMail } from '../mail.js';
 import { notify } from '../notify.js';
 import { toCsv } from '../csv.js';
-import { isAppImage } from '../../public/js/app-widgets.js';
-import { cleanQuestions, cleanAnswers, answerOf, EVENT_TYPES } from '../questions.js';
+import { cleanAnswers, answerOf } from '../questions.js';
 
 const money = (c) => `$${(c / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 const HOLD_MIN = 35; // a spot is held this long while someone pays (Stripe's checkout lasts 30)
@@ -34,7 +36,12 @@ export default function eventRoutes(db) {
   const nowLocal = () => { const n = localNow(tz()); return `${n.date}T${n.time}`; };
 
   const parse = (e) => ({ ...e, all_day: Boolean(e.all_day), published: Boolean(e.published), signup: Boolean(e.signup), questions: JSON.parse(e.questions || '[]') });
-  const EVENT = `SELECT e.*, c.name campus_name, c.short_name campus_short FROM events e LEFT JOIN campuses c ON c.id = e.campus_id`;
+  // Staff, and anyone with the Calendar editor switch, may see an event's sign-up list.
+  const staffOrEditor = (req, res, next) => {
+    if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
+    if (rank(req.user.role) < rank('staff') && !isCalendarEditor(req.user)) return res.status(403).json({ error: 'You don’t have access to that.' });
+    next();
+  };
 
   // People counted against the cap: confirmed, plus anyone still paying.
   const taken = (eventId) => db.prepare(`SELECT COALESCE(SUM(count), 0) n FROM event_signups WHERE event_id = ?
@@ -46,26 +53,40 @@ export default function eventRoutes(db) {
     const used = taken(e.id);
     const left = e.capacity ? Math.max(0, e.capacity - used) : null;
     const closes = e.signup_closes || e.starts_at;
-    const closed = closes <= nowLocal() ? 'Sign-ups have closed.' : left === 0 ? 'This event is full.' : '';
+    const closed = e.status === 'cancelled' ? 'This event has been cancelled.' : closes <= nowLocal() ? 'Sign-ups have closed.' : left === 0 ? 'This event is full.' : '';
     return { open: !closed, closed, spots_left: left, taken: used, closes };
   }
 
-  const visible = (req, e) => e && !e.archived && e.published && (e.visibility === 'public' || req.user);
+  // What the app and guests may see of an event: it must be live (or cancelled, shown as such) and pass the one calendar
+  // access check (released, on a calendar this viewer sees, not private to them). Anything else is the same 404 as a missing one.
+  const visible = (req, e) => {
+    if (!e || e.archived || !['live', 'cancelled'].includes(e.status)) return false;
+    const access = calendarAccess(db, req.user);
+    return access.eventVisible(e) && access.presentation(e) === 'full';
+  };
   const forPublic = (req, e) => {
-    const { created_by: _c, archived: _a, ...rest } = parse(e);
+    const { created_by: _c, archived: _a, notes: _n, suggested_by: _s, review_note: _r, import_uid: _i, source: _so, copy_rule: _cr, easter_offset: _eo, seq: _q, series_of: _so2, also_calendar_ids: _ac, ...rest } = parse(e);
     const mine = req.user ? db.prepare("SELECT id, key, count, status, amount_cents FROM event_signups WHERE event_id = ? AND user_id = ? AND status IN ('confirmed', 'pending') ORDER BY id DESC LIMIT 1").get(e.id, req.user.id) : null;
-    return { ...rest, sign_ups: signupState(e), mine: mine || null };
+    return { ...rest, cancelled: e.status === 'cancelled', repeats: Boolean(e.rrule), sign_ups: signupState(e), mine: mine || null };
   };
 
   // ---------------------------------------------------------------- the app's calendar
-  // ?from=YYYY-MM-DD&to=YYYY-MM-DD, or upcoming (from today). ?limit for the home screen.
+  // ?from=YYYY-MM-DD&to=YYYY-MM-DD, or upcoming (from today). ?limit for the home screen. A repeating event comes once per date.
   r.get('/events', (req, res) => {
     const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : localNow(tz()).date;
     const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to) ? req.query.to : '9999-12-31';
     const limit = Math.min(int(req.query.limit) || 200, 200);
-    const rows = db.prepare(`${EVENT} WHERE e.archived = 0 AND e.published = 1 ${req.user ? '' : "AND e.visibility = 'public'"}
-      AND substr(COALESCE(e.ends_at, e.starts_at), 1, 10) >= ? AND substr(e.starts_at, 1, 10) <= ? ORDER BY e.starts_at LIMIT ?`).all(from, to, limit);
-    res.json(rows.map((e) => forPublic(req, e)));
+    const access = calendarAccess(db, req.user);
+    const rows = access.filterEvents(hubRows(db, to, from, "'live', 'cancelled'")).filter((e) => access.presentation(e) === 'full');
+    // Single events as they are; repeating ones are worked out inside a window of about a year.
+    const winTo = to > dayText(parseDay(from) + 400) ? dayText(parseDay(from) + 400) : to;
+    const out = rows.filter((e) => !e.rrule).map((e) => ({ ...forPublic(req, e), on_date: e.starts_at.slice(0, 10) }));
+    for (const { e, o } of expandRows(db, rows.filter((x) => x.rrule), from, winTo)) {
+      const allDay = Boolean(e.all_day);
+      out.push({ ...forPublic(req, e), starts_at: allDay ? `${o.starts_at.slice(0, 10)}T00:00` : o.starts_at, ends_at: allDay ? `${o.end_date}T23:59` : o.ends_at === o.starts_at && !e.ends_at ? null : o.ends_at, on_date: o.on_date, cancelled: o.cancelled });
+    }
+    out.sort((a, b) => a.starts_at.localeCompare(b.starts_at) || a.id - b.id);
+    res.json(out.slice(0, limit));
   });
 
   r.get('/events/:id', (req, res) => {
@@ -188,85 +209,63 @@ export default function eventRoutes(db) {
   hooks.refunded = (pi) => db.prepare("UPDATE event_signups SET status = 'refunded', canceled_at = COALESCE(canceled_at, datetime('now')) WHERE stripe_pi = ?").run(pi);
 
   // ---------------------------------------------------------------- the hub
+  // An event this account may open here: its campus is theirs, and it passes the same access check as everything else (an
+  // unreleased event is a plain 404 for anyone who doesn't plan its batch).
+  // Notes are for the people who can edit an event (F14); staff who only look never get them.
+  const forStaff = (access, e) => { const { also_calendar_ids: _a, ...rest } = parse(e); const can = access.canEdit(e); if (!can) rest.notes = ''; return { ...rest, can_edit: can }; };
   const getEvent = (req, id) => {
     const e = db.prepare(`${EVENT} WHERE e.id = ?`).get(int(id));
     if (!e || e.archived) throw notFound('Event');
+    const access = calendarAccess(db, req.user);
+    if (!access.eventVisible(e) || access.presentation(e) !== 'full') throw notFound('Event'); // a Busy event shows no details anywhere, sign-ups included
     if (!canCampus(req.user, e.campus_id)) throw forbidden();
     return e;
   };
 
-  r.get('/admin/events', requireRole('staff'), (req, res) => {
+  r.get('/admin/events', staffOrEditor, (req, res) => {
     const past = req.query.scope === 'past';
+    const access = calendarAccess(db, req.user);
     const cf = campusFilter(req.user, 'e.campus_id');
     const today = localNow(tz()).date;
-    const rows = db.prepare(`${EVENT} WHERE e.archived = 0 AND (${cf.sql} OR e.campus_id IS NULL)
-      AND substr(COALESCE(e.ends_at, e.starts_at), 1, 10) ${past ? '<' : '>='} ? ORDER BY e.starts_at ${past ? 'DESC' : 'ASC'} LIMIT 300`).all(...cf.args, today);
+    const rows = access.filterEvents(db.prepare(`${EVENT} WHERE e.archived = 0 AND e.status IN ('live', 'cancelled', 'draft') AND (${cf.sql} OR e.campus_id IS NULL)
+      AND substr(COALESCE(e.ends_at, e.starts_at), 1, 10) ${past ? '<' : '>='} ? ORDER BY e.starts_at ${past ? 'DESC' : 'ASC'} LIMIT 600`).all(...cf.args, today)).slice(0, 300);
     const counts = db.prepare(`SELECT COALESCE(SUM(CASE WHEN status = 'confirmed' THEN count END), 0) people, COUNT(CASE WHEN status = 'confirmed' THEN 1 END) signups,
       COALESCE(SUM(CASE WHEN status = 'confirmed' THEN amount_cents END), 0) paid FROM event_signups WHERE event_id = ?`);
-    res.json(rows.map((e) => ({ ...parse(e), ...counts.get(e.id) })));
+    res.json(rows.filter((e) => access.presentation(e) === 'full').map((e) => ({ ...forStaff(access, e), ...counts.get(e.id) })));
   });
 
-  r.get('/admin/events/:id', requireRole('staff'), (req, res) => res.json({ ...parse(getEvent(req, req.params.id)), sign_ups: signupState(getEvent(req, req.params.id)) }));
+  r.get('/admin/events/:id', staffOrEditor, (req, res) => {
+    const e = getEvent(req, req.params.id);
+    const access = calendarAccess(db, req.user);
+    if (access.presentation(e) !== 'full') throw notFound('Event');
+    res.json({ ...forStaff(access, e), sign_ups: signupState(e) });
+  });
 
-  function clean(b, old = {}) {
-    const e = {};
-    e.title = required(b.title ?? old.title, 'Title').slice(0, 140);
-    e.description = str(b.description ?? old.description, 8000);
-    const image = b.image ?? old.image ?? '';
-    if (image && !isAppImage(image)) throw bad('Pictures are uploaded here in the hub.');
-    e.image = image;
-    e.location = str(b.location ?? old.location, 140);
-    e.address = str(b.address ?? old.address, 240);
-    e.campus_id = b.campus_id !== undefined ? int(b.campus_id) : old.campus_id ?? null;
-    if (e.campus_id && !db.prepare('SELECT 1 FROM campuses WHERE id = ?').get(e.campus_id)) throw bad('Unknown campus.');
-    e.all_day = (b.all_day ?? old.all_day) ? 1 : 0;
-    e.starts_at = b.starts_at ?? old.starts_at;
-    if (!isDateTime(e.starts_at)) throw bad('Pick when the event starts.');
-    e.ends_at = (b.ends_at !== undefined ? b.ends_at : old.ends_at) || null;
-    if (e.ends_at && (!isDateTime(e.ends_at) || e.ends_at < e.starts_at)) throw bad('The end has to be after the start.');
-    e.visibility = oneOf(b.visibility ?? old.visibility, ['public', 'members'], 'public');
-    e.published = (b.published ?? old.published) ? 1 : 0;
-    e.signup = (b.signup ?? old.signup) ? 1 : 0;
-    const cap = b.capacity !== undefined ? int(b.capacity, 'Spots') : old.capacity ?? null;
-    if (cap !== null && cap < 1) throw bad('Spots must be at least 1, or blank for no limit.');
-    e.capacity = cap;
-    e.max_per = Math.min(50, Math.max(1, int(b.max_per ?? old.max_per ?? 10, 'People per sign-up') || 1));
-    e.signup_closes = (b.signup_closes !== undefined ? b.signup_closes : old.signup_closes) || null;
-    if (e.signup_closes && !isDateTime(e.signup_closes)) throw bad('Pick when sign-ups close.');
-    const price = b.price !== undefined ? Math.round(Number(String(b.price || 0).replace(/[$,\s]/g, '')) * 100) : old.price_cents ?? 0;
-    if (!Number.isFinite(price) || price < 0 || price > 1_000_000) throw bad('Check the price.');
-    if (price && price < 100) throw bad('Paid events cost at least $1.');
-    e.price_cents = price;
-    const qs = b.questions ?? (old.questions ? JSON.parse(old.questions) : []);
-    e.questions = JSON.stringify(cleanQuestions(qs, EVENT_TYPES));
-    return e;
-  }
-
-  r.post('/admin/events', requireRole('staff'), (req, res) => {
-    const e = clean(req.body || {});
-    if (!canCampus(req.user, e.campus_id) || (e.campus_id === null && req.user.campusIds)) throw forbidden();
-    const keys = Object.keys(e);
-    const id = db.prepare(`INSERT INTO events (${keys.join(', ')}, created_by) VALUES (${keys.map(() => '?').join(', ')}, ?)`).run(...Object.values(e), req.user.id).lastInsertRowid;
-    audit(db, req, 'event.create', e.title);
+  // Adding, changing and deleting events is the Calendar editor's job (the calendar's own editor does the same through /calendar/events).
+  r.post('/admin/events', requireCalendarEditor, (req, res) => {
+    const access = calendarAccess(db, req.user);
+    const prepared = prepare(db, req, access, req.body || {}, null, 'edit');
+    const id = insertEvent(db, req, prepared);
+    audit(db, req, 'event.create', prepared.fields.title);
     res.status(201).json(parse(db.prepare(`${EVENT} WHERE e.id = ?`).get(id)));
   });
 
-  r.patch('/admin/events/:id', requireRole('staff'), (req, res) => {
+  r.patch('/admin/events/:id', requireCalendarEditor, (req, res) => {
     const old = getEvent(req, req.params.id);
-    const e = clean(req.body || {}, old);
-    if (!canCampus(req.user, e.campus_id) || (e.campus_id === null && req.user.campusIds && old.campus_id !== null)) throw forbidden();
-    if (e.price_cents !== old.price_cents && db.prepare("SELECT 1 FROM event_signups WHERE event_id = ? AND amount_cents > 0 AND status IN ('confirmed', 'pending')").get(old.id)) {
+    const access = calendarAccess(db, req.user);
+    if (!access.canEdit(old)) throw forbidden();
+    const price = Math.round(Number(String(req.body?.price ?? '0').replace(/[$,\s]/g, '')) * 100);
+    if (req.body?.price !== undefined && price !== old.price_cents && db.prepare("SELECT 1 FROM event_signups WHERE event_id = ? AND amount_cents > 0 AND status IN ('confirmed', 'pending')").get(old.id)) {
       throw bad('People have already paid for this event, so its price can’t change.');
     }
-    db.prepare(`UPDATE events SET ${Object.keys(e).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(e), old.id);
+    updateEvent(db, req, access, old, req.body || {});
     res.json(parse(db.prepare(`${EVENT} WHERE e.id = ?`).get(old.id)));
   });
 
-  // Events with paid sign-ups are hidden instead of deleted, so the payments stay on record.
-  r.delete('/admin/events/:id', requireRole('staff'), (req, res) => {
+  r.delete('/admin/events/:id', requireCalendarEditor, (req, res) => {
     const e = getEvent(req, req.params.id);
-    if (db.prepare('SELECT 1 FROM event_signups WHERE event_id = ? AND amount_cents > 0 LIMIT 1').get(e.id)) db.prepare('UPDATE events SET archived = 1 WHERE id = ?').run(e.id);
-    else db.prepare('DELETE FROM events WHERE id = ?').run(e.id);
+    if (!calendarAccess(db, req.user).canEdit(e)) throw forbidden();
+    deleteEvent(db, e);
     audit(db, req, 'event.delete', e.title);
     res.json({ ok: true });
   });
@@ -275,12 +274,12 @@ export default function eventRoutes(db) {
     WHERE s.event_id = ? AND NOT (s.status = 'pending' AND s.created_at <= datetime('now', '-${HOLD_MIN} minutes')) AND NOT (s.status = 'canceled' AND s.amount_cents > 0 AND s.stripe_pi IS NULL)
     ORDER BY s.status != 'confirmed', s.created_at`).all(eventId).map(({ key: _k, ...s }) => ({ ...s, answers: JSON.parse(s.answers || '{}') }));
 
-  r.get('/admin/events/:id/signups', requireRole('staff'), (req, res) => {
+  r.get('/admin/events/:id/signups', staffOrEditor, (req, res) => {
     const e = getEvent(req, req.params.id);
-    res.json({ event: parse(e), sign_ups: signupState(e), rows: signupRows(e.id) });
+    res.json({ event: forStaff(calendarAccess(db, req.user), e), sign_ups: signupState(e), rows: signupRows(e.id) });
   });
 
-  r.get('/admin/events/:id/signups.csv', requireRole('staff'), (req, res) => {
+  r.get('/admin/events/:id/signups.csv', staffOrEditor, (req, res) => {
     const e = parse(getEvent(req, req.params.id));
     const rows = signupRows(e.id).filter((s) => s.status === 'confirmed').map((s) => [s.name, s.email, s.phone, s.count, ...e.questions.map((q) => answerOf(s.answers, q.id) || ''), (s.amount_cents / 100).toFixed(2), s.created_at]);
     audit(db, req, 'event.signups_export', { event: e.id, rows: rows.length }); // who took a list of names out, never the names
@@ -289,7 +288,7 @@ export default function eventRoutes(db) {
   });
 
   // Staff add someone who signed up in person or by phone (paid at the door, or free).
-  r.post('/admin/events/:id/signups', requireRole('staff'), (req, res) => {
+  r.post('/admin/events/:id/signups', requireCalendarEditor, (req, res) => {
     const e = parse(getEvent(req, req.params.id));
     const b = req.body || {};
     const p = b.person_id ? db.prepare('SELECT id, first_name, last_name, nickname, email, phone FROM people WHERE id = ?').get(int(b.person_id)) : null;
@@ -305,7 +304,7 @@ export default function eventRoutes(db) {
   });
 
   // Cancel a sign-up; a paid one can be refunded through Stripe at the same time.
-  r.post('/admin/event-signups/:id/cancel', requireRole('staff'), async (req, res) => {
+  r.post('/admin/event-signups/:id/cancel', requireCalendarEditor, async (req, res) => {
     const s = db.prepare('SELECT * FROM event_signups WHERE id = ?').get(int(req.params.id));
     if (!s) throw notFound('Sign-up');
     getEvent(req, s.event_id);

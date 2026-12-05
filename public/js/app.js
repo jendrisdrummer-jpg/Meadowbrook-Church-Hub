@@ -46,7 +46,7 @@ const NAV = [
   ] },
   { group: 'Outreach', key: 'outreach', icon: 'megaphone', items: [
     // The read-only Google calendar copy. Shown to whoever the server says may see it (staff and up unless an admin changed it); /me carries canCalendar.
-    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'leader', calendar: true },
+    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'volunteer', calendar: true, badge: 'calendar' },
     { path: '/events', label: 'Events', icon: 'event', min: 'staff' },
     { path: '/announcements', label: 'Announcements', icon: 'bell', min: 'volunteer', announce: true },
     { path: '/forms', label: 'Forms', icon: 'file', min: 'staff', badge: 'forms' },
@@ -101,7 +101,7 @@ const ROUTES = [
   [/^\/schedule$/, 'schedule'],
   [/^\/away$/, 'away'],
   [/^\/songs$/, 'songs'],
-  [/^\/calendar$/, 'calendar'],
+  [/^\/calendar(?:\/(suggestions|settings))?$/, 'calendar'],
   [/^\/events$/, 'events'],
   [/^\/events\/(new|\d+)(?:\/(signups))?$/, 'event'],
   [/^\/templates$/, 'templates'],
@@ -274,6 +274,7 @@ export async function refreshAttentionBadges(force = false) {
     setBadge('connect', a.connect_cards + a.signups);
     setBadge('forms', a.forms_new);
     setBadge('media', a.media_review || 0);
+    setBadge('calendar', a.calendar_suggestions || 0);
   } catch { /* try again later */ }
 }
 
@@ -554,7 +555,7 @@ document.addEventListener('click', (e) => {
 const PAGE_RULES = {
   // The same minimums the server's guards use for each page's own data (the server still decides; this just shows the kind refusal first).
   people: () => can('leader'), person: () => can('leader'), team: () => can('leader'), connect: () => can('leader'), schedule: () => can('leader'), attendance: () => can('leader'),
-  templates: () => can('leader'), template: () => can('leader'), events: () => can('staff'), event: () => can('staff'), forms: () => can('staff'), stations: () => can('staff'),
+  templates: () => can('leader'), template: () => can('leader'), events: () => can('staff'), event: (me) => can('staff') || me.calendarEditor || me.canSuggestEvent, forms: () => can('staff'), stations: () => can('staff'),
   calendar: (me) => me.canCalendar, away: () => can('leader'), studies: (me) => me.studies || can('staff') || state.teachesStudies, 'take-attendance': (me) => me.attendance || can('leader'), giving: (me) => me.finance, media: () => can('staff'), 'media-item': () => can('staff'), settings: () => can('admin'), appbuilder: (me) => me.appEditor, website: (me) => me.siteEditor, announcements: (me) => me.announce || can('admin'), classes: (me) => can('staff') || me.courses || state.managesClasses };
 
 // The one "No access" screen, used for every page someone may not open (a typed address, an old link, or the server saying no).

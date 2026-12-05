@@ -139,7 +139,7 @@ export default function peopleRoutes(db, { uploadDir }) {
   // The account linked to a person, as shown on their page. For an admin it says whether they may
   // change it (`editable`): a campus-limited admin can't touch their own, an admin's or another campus's.
   function accountFor(req, personId) {
-    const u = db.prepare(`SELECT u.id, u.role, u.email, u.active, u.last_login, u.campus_ids, u.role_auto, u.finance, u.announce, u.attendance, u.app_editor, u.site_editor, u.studies, u.courses, u.life_groups, u.person_id,
+    const u = db.prepare(`SELECT u.id, u.role, u.email, u.active, u.last_login, u.campus_ids, u.role_auto, u.finance, u.announce, u.attendance, u.app_editor, u.site_editor, u.calendar_editor, u.studies, u.courses, u.life_groups, u.person_id,
         u.password_hash IS NOT NULL has_password, p.campus_id person_campus_id FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE u.person_id = ?`).get(personId);
     if (!u) return null;
     const { person_id: _p, person_campus_id: campusId, ...account } = u;
@@ -403,6 +403,9 @@ export default function peopleRoutes(db, { uploadDir }) {
       // Group chats: a chat both were in keeps the kept person's membership.
       db.prepare('UPDATE OR IGNORE chat_members SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
       db.prepare('DELETE FROM chat_members WHERE person_id = ?').run(dup.id);
+      // Private calendar events: the people named to see the details follow the kept person.
+      db.prepare('UPDATE OR IGNORE event_people SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
+      db.prepare('DELETE FROM event_people WHERE person_id = ?').run(dup.id);
       // One Stripe customer per person (person_id is the key): move theirs only if the kept person has none.
       if (db.prepare('SELECT 1 FROM giving_customers WHERE person_id = ?').get(dup.id)) {
         if (db.prepare('SELECT 1 FROM giving_customers WHERE person_id = ?').get(keep.id)) keptCustomer = true;

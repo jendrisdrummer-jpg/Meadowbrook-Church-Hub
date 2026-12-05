@@ -1,0 +1,9 @@
+// Migration 57 (the Hub's own calendar) undone, for tests that put a database back to an older version and let the later
+// migrations run again. Used as a prefix: UNDO_57 + '; ' + the older undo script.
+export const UNDO_57 = [
+  'DROP INDEX events_calendar', 'DROP INDEX events_import_uid', 'DROP INDEX events_recur_until', 'DROP INDEX events_release',
+  ...['release_id', 'series_of', 'updated_at', 'seq', 'import_uid', 'source', 'notes', 'easter_offset', 'copy_rule', 'recur_until', 'rrule', 'kind', 'private',
+    'review_note', 'suggested_by', 'status', 'calendar_id'].map((c) => `ALTER TABLE events DROP COLUMN ${c}`),
+  'DROP TABLE event_exceptions', 'DROP TABLE event_people', 'DROP TABLE event_calendars', 'ALTER TABLE users DROP COLUMN calendar_editor',
+  'DROP TABLE calendar_rules', 'DROP TABLE calendars', 'DROP TABLE calendar_release_teams', 'DROP TABLE calendar_releases',
+].join('; ');
