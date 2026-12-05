@@ -76,7 +76,7 @@ const NAV_PAGES = {
   groupsteam: [GROUPS, 'Services'],
   // A volunteer-level account with the Edit the website switch: the Website page, and nothing else extra.
   siteeditor: [GROUPS, 'Services', 'Website'],
-  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Connect cards'], // no Kids check-in: a leader needs an admin's tick for it
+  leader: ['People', 'Teams', GROUPS, 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Calendar', 'Connect cards'], // leaders see the leaders' calendar; no Kids check-in: a leader needs an admin's tick for it
   staff: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Calendar', 'Events', 'Forms', 'Connect cards', 'Media', 'Kids check-in', 'Check-in iPads'],
   admin: ['People', 'Teams', GROUPS, 'Bible studies', 'Courses', 'Services', 'Attendance', 'Volunteer schedule', 'Songs', 'Templates', 'Calendar', 'Events', 'Announcements', 'Forms', 'Connect cards', 'Media', 'App', 'Website', 'Kids check-in', 'Check-in iPads'],
 };
