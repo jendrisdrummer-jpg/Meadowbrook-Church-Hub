@@ -403,6 +403,9 @@ export default function peopleRoutes(db, { uploadDir }) {
       // Group chats: a chat both were in keeps the kept person's membership.
       db.prepare('UPDATE OR IGNORE chat_members SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
       db.prepare('DELETE FROM chat_members WHERE person_id = ?').run(dup.id);
+      // Private calendar events: the people named to see the details follow the kept person.
+      db.prepare('UPDATE OR IGNORE event_people SET person_id = ? WHERE person_id = ?').run(keep.id, dup.id);
+      db.prepare('DELETE FROM event_people WHERE person_id = ?').run(dup.id);
       // One Stripe customer per person (person_id is the key): move theirs only if the kept person has none.
       if (db.prepare('SELECT 1 FROM giving_customers WHERE person_id = ?').get(dup.id)) {
         if (db.prepare('SELECT 1 FROM giving_customers WHERE person_id = ?').get(keep.id)) keptCustomer = true;
