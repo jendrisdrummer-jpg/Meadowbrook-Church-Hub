@@ -234,6 +234,22 @@ answer, change who sees it or its name:** admins who cover every campus. The Cal
 
 **Calendars:** Calendar editors make and change calendars; a campus-limited editor only for their own campuses.
 
+## Two-step sign-in (owner decision, 14 Dec 2026)
+
+Admins and anyone with the Finance switch must use an authenticator-app code as a second step after signing in. The rule is
+`role = admin` or `finance`, computed on every request: granting either later applies on the person's next request, and taking
+it away ends it. Nobody else is asked (staff, leaders and volunteers without Finance are unaffected). Until the second step is done,
+a session reaches only `/auth/mfa/*`, sign-out and `/api/me` (answered 401 `{needs_mfa:true}`); every other `/api` route answers the
+same 401. Exempt: test sign-in (laptop only) and the public demo. Not enforced, and not possible to set up, until `MB_MFA_KEY` is set on the server.
+
+| Who | May |
+|---|---|
+| The person | Set it up, enter a code or a backup code, and use “Use a new phone” (needs a current code from a signed-in session) |
+| An admin covering every campus | Reset anyone's two-step (audited `mfa.reset`); they set it up again on their next request |
+| A campus-limited admin | Cannot reset an admin or a Finance holder (outside their reach, `accountInReach`), so effectively nobody; cannot reset themselves |
+| Anyone | Cannot reset their own two-step without first passing the second step |
+| Whoever runs the server shell | `node scripts/reset-two-step.js <email>`: the last-admin escape hatch (see [development.md](development.md#two-step-sign-in-reset-last-admin-escape-hatch)) |
+
 ## Settings → Checks
 
 Admins only (`GET /admin/production-checks`). Shows whether this server is set up safely for real use; never
@@ -241,6 +257,7 @@ shows a secret, only yes/no and non-secret values such as `MB_TRUST_PROXY`. It a
 address as the server sees it (so they can compare it with a “what is my IP” site); that is returned only to that admin and isn't stored.
 **Empty families** (`GET /households/empty`, `POST /households/empty/remove`, admins only, campus-limited admins only for households at their own campuses, not church-wide ones): lists and removes households with no people at all (archived people count), no pickup people, no notes and no other table pointing at them. Removal is explicit (confirm naming the count), skips any family that gained a member since the list, runs in one transaction and is audited as `household.remove_empty` (ids and count).
 It also has a **Google calendar copy** row: not added yet (info), or set with the last good fetch time and the last error code (warn when the last try failed, an empty answer is held, the copy is over two hours old, or the test override is set on a live server). Never the address.
+It has a **Two-step sign-in** row: whether `MB_MFA_KEY` is set (warn when it isn't or is under 32 characters) and how many admins and Finance holders haven't set it up yet (info; the key itself is never shown).
 It warns for an hour after the sign-in code limit for new accounts (`max_code_emails_per_hour`) was reached.
 
 **Sign-in policy in production:** use `invited` (or `directory`). Under `anyone`, sending a code to a new

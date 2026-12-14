@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb, getSetting, SCHEMA_VERSION, purgeStale } from './db.js';
 import { authRoutes, loadUser, requireAppHeader, requireRole, requireLinked, limitUnlinked } from './auth.js';
 import { errorHandler } from './http.js';
+import mfaRoutes, { mfaGate } from './mfa-routes.js';
 import { devLoginAllowed, devLoginRequested } from './devlogin.js';
 import { publicDemoOn, demoGuard } from './demo-profile.js';
 import setupRoutes from './routes/setup.js';
@@ -112,8 +113,11 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
     }
   });
   const auth = authRoutes(app, db);
+  mfaRoutes(app, db, { now });
 
   const api = express.Router();
+  // A session that has signed in but not done its second step (admins and Finance holders) reaches nothing here.
+  api.use(mfaGate);
   // Paired iPads (no one signed in) may use check-in, and nothing else.
   api.use(stationAuth(db));
   // Accounts not linked to a person yet see only what a visitor sees (audit M4).

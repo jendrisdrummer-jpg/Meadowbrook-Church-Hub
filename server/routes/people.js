@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { requireRole, requireAllCampuses, accountInReach, canCampus, campusFilter, rank } from '../auth.js';
+import { mfaRequired } from '../mfa.js';
 import { updateFields, tx } from '../db.js';
 import { closeStreams } from '../live.js';
 import { syncLeaderAccessFor } from './teams.js';
@@ -140,9 +141,11 @@ export default function peopleRoutes(db, { uploadDir }) {
   // change it (`editable`): a campus-limited admin can't touch their own, an admin's or another campus's.
   function accountFor(req, personId) {
     const u = db.prepare(`SELECT u.id, u.role, u.email, u.active, u.last_login, u.campus_ids, u.role_auto, u.finance, u.announce, u.attendance, u.app_editor, u.site_editor, u.calendar_editor, u.studies, u.courses, u.life_groups, u.person_id,
-        u.password_hash IS NOT NULL has_password, p.campus_id person_campus_id FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE u.person_id = ?`).get(personId);
+        u.password_hash IS NOT NULL has_password, EXISTS (SELECT 1 FROM user_mfa m WHERE m.user_id = u.id AND m.enabled_at IS NOT NULL) mfa_on, p.campus_id person_campus_id FROM users u LEFT JOIN people p ON p.id = u.person_id WHERE u.person_id = ?`).get(personId);
     if (!u) return null;
     const { person_id: _p, person_campus_id: campusId, ...account } = u;
+    account.mfa_on = Boolean(account.mfa_on);
+    account.mfa_required = mfaRequired(u);
     return req.user.role === 'admin' ? { ...account, editable: accountInReach(req.user, { ...u, person_campus_id: campusId }) } : account;
   }
 

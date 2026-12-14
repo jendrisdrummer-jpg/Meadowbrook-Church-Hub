@@ -13,9 +13,17 @@ export async function api(method, url, body) {
     opts.headers['content-type'] = 'application/json';
   }
   const res = await fetch('/api' + url, opts);
-  if (res.status === 401 && !url.startsWith('/me')) {
-    location.href = '/login';
-    throw new Error('Please sign in.');
+  if (res.status === 401) {
+    // Signed in, but the second step (authenticator code) isn't done yet: finish it, then come back here. Applies to /me too.
+    const body = await res.clone().json().catch(() => null);
+    if (body?.needs_mfa) {
+      location.href = `/login?mfa=1&next=${encodeURIComponent(location.pathname + location.search + location.hash)}`;
+      throw new Error('Finish signing in with your code.');
+    }
+    if (!url.startsWith('/me')) {
+      location.href = '/login';
+      throw new Error('Please sign in.');
+    }
   }
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
   if (!res.ok) {

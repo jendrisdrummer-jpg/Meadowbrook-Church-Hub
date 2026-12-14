@@ -12,6 +12,7 @@ the work you do.
 | [Look after Bible studies](bible-studies.md) | The Bible studies coordinator and staff | Materials, matching requests, starting and updating studies, undoing a finish, past history, CSV |
 | [Media and the app](media-and-the-app.md) | Staff who look after the Sunday videos | The Media library, editing a video, Setup, what members see on Watch |
 | [The phone app](the-phone-app.md) | Everyone | The member app, how it differs from the hub, how to tell members to get it |
+| [Two-step sign-in](two-step-sign-in.md) | Admins and anyone with the Finance switch | Setting up the authenticator code, backup codes, a new phone, a lost phone, resetting someone |
 | [Launch drafts](launch/README.md) | The owner | Drafts for the church-wide move: app announcement, FAQ, volunteer and staff welcomes, help desk replies |
 | [Beta checklist](beta-checklist.md) | Everyone | 15 things to try this week, and how to tell us what felt wrong |
 

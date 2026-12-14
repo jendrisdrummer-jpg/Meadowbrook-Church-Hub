@@ -1545,6 +1545,27 @@ const MIGRATIONS = [
   // 58: release batches (calendar plan, section 4a). reminded_at is when the day-before reminder went to the planning group
   // (once per batch); the batch tables themselves came with 57.
   `ALTER TABLE calendar_releases ADD COLUMN reminded_at TEXT;`,
+  // 59: two-step sign-in (authenticator codes) for admins and Finance holders. Additive only.
+  // sessions.mfa_at is when that session passed the second step (NULL: not yet). user_mfa holds one row per person: the secret
+  // encrypted with MB_MFA_KEY (never plain), the last time step used (so a code can't be replayed), and enabled_at, which stays
+  // NULL while setup is waiting for the first code. Backup codes are stored only as hashes and each is used once.
+  `
+  ALTER TABLE sessions ADD COLUMN mfa_at TEXT;
+  CREATE TABLE user_mfa (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    secret_enc TEXT NOT NULL,
+    last_step INTEGER NOT NULL DEFAULT 0,
+    enabled_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE user_mfa_backup (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    used_at TEXT
+  );
+  CREATE INDEX user_mfa_backup_user ON user_mfa_backup (user_id);
+  `,
 ];
 
 // The schema version a fully migrated database has (PRAGMA user_version).

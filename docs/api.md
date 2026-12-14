@@ -254,6 +254,22 @@ Events: `release_id` on `POST/PATCH /calendar/events`: a planner of a batch that
 `PATCH /settings` also takes `account_contact` (text, up to 200 on the form, 500 on the server): who the screen tells people to contact.
 Tests: `test/account-deletion.test.js`. Rules: [permissions.md](permissions.md#delete-my-account-a-request-an-admin-reviews-apple-511v-owner-approved-1-dec-2026).
 
+### Two-step sign-in (`mfa-routes.js`, `routes/setup.js`)
+
+All under `/auth/mfa/` (outside `/api`, so a session still waiting for its second step can reach them), JSON, `x-mb` on writes.
+
+| Route | Guard | What it does |
+|---|---|---|
+| `GET /auth/mfa/status` | any session | `{state}`: `none` (not required), `verify` or `setup` (the second step is waiting), `done`, or `unavailable` (no `MB_MFA_KEY`); 401 when signed out |
+| `POST /auth/mfa/verify` `{code}` | a session waiting for the second step | An authenticator code or a backup code. 400 wrong (same wording whichever failed), 429 after 5 wrong in 15 minutes per account or connection. `{ok, backup_left?}` |
+| `POST /auth/mfa/setup/start` | a required person, not yet set up | `{key, otpauth, qr:{size,rows}|null, issuer, account}`; a page refresh shows the same key. 503 `{key_missing}` without `MB_MFA_KEY`; 409 if already on |
+| `POST /auth/mfa/setup/confirm` `{code}` | same | First code turns it on; returns `{backup_codes:[10]}` once; the session is through. Audited `mfa.enable` |
+| `POST /auth/mfa/restart` `{code}` | a session that has passed the step | “Use a new phone”: a current code (or backup code) clears the two-step; setup starts again. Audited `mfa.reset` |
+| `POST /api/users/:id/mfa-reset` | admin, campus rules as `DELETE /users/:id` | Clears that account's two-step and puts its sessions back to waiting. 409 if it has none. Audited `mfa.reset` (ids only) |
+
+`/api/me` also returns `mfa: {required, enrolled, available}`; `GET /api/users` adds `mfa_on`, `mfa_required` per account and `mfa_key`; a person's `account` (on `GET /people/:id`) adds the same two. While the second step is waiting, **every** `/api` route (`/api/me` too) answers 401 `{needs_mfa:true}`; `public/js/lib.js` sends the person to `/login?mfa=1&next=…`. `POST /auth/password`, `POST /auth/code/verify` answer `needs_mfa`; the Google callback redirects to `/login?mfa=1`.
+Rules: [permissions.md](permissions.md#two-step-sign-in-owner-decision-14-dec-2026); design: [security.md](security.md). Tests: `test/two-step.test.js`, `test/qr.test.js`.
+
 ## Integrations
 
 Every integration is optional and off until its variables are set. Each has an override used only
@@ -274,7 +290,7 @@ without the owner's approval.**
 
 Public demo only (`MB_PUBLIC_DEMO=1`, see [public-demo.md](public-demo.md)): `POST /auth/demo` `{ who: pastor|staff|leader|volunteer }` signs into a fixed made-up account (404 when the flag is off); `/auth/options` gains `demo`; `/me` gains `demo: true`; upload and integration routes answer 403 "Not available in the demo." `MB_DEMO_DIR` moves the throwaway database folder.
 
-Other environment variables: `PORT`, `MB_DB`, `MB_UPLOADS`, `MB_BACKUP_PASSWORD`,
+Other environment variables: `PORT`, `MB_DB`, `MB_UPLOADS`, `MB_BACKUP_PASSWORD`, `MB_MFA_KEY` (two-step sign-in; 32 or more random characters),
 `MB_BACKUP_DIR`, `MB_ADMIN_EMAILS`, `MB_DEV_LOGIN` (never in production). See `.env.example`.
 
 Browser libraries loaded from a CDN at run time: YouTube's iframe API and hls.js (pinned) in

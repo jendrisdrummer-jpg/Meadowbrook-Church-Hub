@@ -16,6 +16,7 @@ import { EMPTY_PALETTE, normalisePalette, validatePalette } from '../../public/j
 import { GROUP_LABEL, GROUP_LABEL_PLURAL, GROUP_INTRO, MAX_GROUP_TYPES, MAX_GROUP_TYPE_LENGTH, MAX_GROUP_INTRO, cleanGroupTypes, cleanGroupIntro } from '../group-label.js';
 import { COURSE_DEFAULTS, cleanLabel } from '../classes.js';
 import { canSeeGoogle, canOpenCalendar, canSuggest, calendarAccess } from '../calendar-access.js';
+import { mfaRequired, mfaAvailable, isEnrolled, clearMfa } from '../mfa.js';
 
 export default function setupRoutes(db, { uploadDir } = {}) {
   const r = Router();
@@ -197,7 +198,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     // canCheckin only decides whether the menu shows Kids check-in; the check-in routes enforce it themselves.
     // A planning-group member of a release that hasn't gone out can open the Calendar to add that batch's events.
     const planner = calendarAccess(db, req.user).plannedReleaseIds().length > 0;
-    const me = { ...req.user, canCheckin: canCheckin(db, req.user), canCalendar: canOpenCalendar(db, req.user) || canSeeGoogle(db, req.user) || planner, canSuggestEvent: canSuggest(db, req.user), canPlanEvents: planner };
+    // Two-step sign-in, for the "Use a new phone" choice on My profile (nothing secret).
+    const me = { ...req.user, mfa: { required: mfaRequired(req.user), enrolled: isEnrolled(db, req.user.id), available: mfaAvailable() }, canCheckin: canCheckin(db, req.user), canCalendar: canOpenCalendar(db, req.user) || canSeeGoogle(db, req.user) || planner, canSuggestEvent: canSuggest(db, req.user), canPlanEvents: planner };
     res.json(publicDemoOn() ? { ...me, demo: true } : me); // demo: tells the pages to say "Not available in the demo"
   });
 
@@ -315,7 +317,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     const reach = (u) => !limited || accountInReach(req.user, u);
     const q = str(req.query.q, 100).toLowerCase();
     const rows = db.prepare(`SELECT u.id, u.email, u.role, u.person_id, u.campus_ids, u.active, u.last_login, u.created_at, u.finance, u.announce, u.attendance, u.app_editor, u.site_editor, u.calendar_editor, u.studies, u.courses, u.life_groups,
-        u.password_hash IS NOT NULL has_password, u.role_auto, p.first_name, p.last_name, p.campus_id person_campus_id
+        u.password_hash IS NOT NULL has_password, EXISTS (SELECT 1 FROM user_mfa m WHERE m.user_id = u.id AND m.enabled_at IS NOT NULL) mfa_on, u.role_auto, p.first_name, p.last_name, p.campus_id person_campus_id
       FROM users u LEFT JOIN people p ON p.id = u.person_id
       WHERE ${q ? "(lower(u.email) LIKE ? OR lower(p.first_name || ' ' || p.last_name) LIKE ?)" : "(u.role != 'volunteer' OR u.active = 0 OR u.finance = 1 OR u.announce = 1 OR u.attendance = 1 OR u.app_editor = 1 OR u.site_editor = 1 OR u.calendar_editor = 1 OR u.studies = 1 OR u.courses = 1 OR u.life_groups = 1)"}
       ORDER BY u.role = 'volunteer', u.email LIMIT ${limited ? 5000 : 200}`).all(...(q ? [`%${q}%`, `%${q}%`] : []));
@@ -349,7 +351,8 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     res.json({
       deletion_requests: deletionRequests,
       users: rows.filter((u) => reach({ ...u, person_campus_id: u.person_campus_id })).slice(0, 200)
-        .map(({ person_campus_id: _p, ...u }) => ({ ...u, attendance: Boolean(u.attendance), studies: Boolean(u.studies), courses: Boolean(u.courses), life_groups: Boolean(u.life_groups), has_password: Boolean(u.has_password), campus_ids: u.campus_ids ? JSON.parse(u.campus_ids) : null, checkin: checkinIds.includes(u.id) })),
+        .map(({ person_campus_id: _p, ...u }) => ({ ...u, attendance: Boolean(u.attendance), studies: Boolean(u.studies), courses: Boolean(u.courses), life_groups: Boolean(u.life_groups), has_password: Boolean(u.has_password), mfa_on: Boolean(u.mfa_on), mfa_required: mfaRequired(u), campus_ids: u.campus_ids ? JSON.parse(u.campus_ids) : null, checkin: checkinIds.includes(u.id) })),
+      mfa_key: mfaAvailable(), // false: Render has no usable MB_MFA_KEY, so two-step can't be turned on yet
       volunteers, people_with_email: withEmail, unlinked, shared_emails: shared, duplicate_links: duplicates,
     });
   });
@@ -378,6 +381,22 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     audit(db, req, action, u.email);
     ensureAccountLinkIndex(db); // a duplicate may just have been resolved
   }
+
+  // Two-step reset (lost phone, no backup codes): the person sets it up again on their next request. An admin who covers every
+  // campus can reset anyone; a campus-limited admin only accounts they could manage anyway, which never includes an admin or a
+  // Finance holder (accountInReach), so they can't reset one. This route is behind the second step like every other, so nobody
+  // can reset their own two-step without having passed it. Audited by ids only.
+  r.post('/users/:id/mfa-reset', requireRole('admin'), (req, res) => {
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+    if (!u) throw notFound('Account');
+    if (publicDemoOn() && isDemoAccount(u.email)) throw new HttpError(403, 'The demo’s own accounts can’t be changed or removed.');
+    checkReach(req, u);
+    if (!db.prepare('SELECT 1 FROM user_mfa WHERE user_id = ?').get(u.id)) throw new HttpError(409, 'That account hasn’t set up two-step sign-in, so there’s nothing to reset.');
+    clearMfa(db, u.id);
+    closeStreams({ userId: u.id }); // its open chat streams stop; the next request goes to setup
+    audit(db, req, 'mfa.reset', { id: u.id });
+    res.json({ ok: true });
+  });
 
   r.delete('/users/:id', requireRole('admin'), (req, res) => {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
