@@ -1,22 +1,30 @@
-// Two-step sign-in: authenticator-app codes (TOTP, RFC 6238) and one-time backup codes.
+// Two-step sign-in: an emailed code, or authenticator-app codes (TOTP, RFC 6238) with one-time backup codes.
 // This file holds the pieces with no web routes: the code maths, encrypting the secret at rest, backup
-// codes, and the rule for who must use it. The routes are in mfa-routes.js; auth.js asks mfaPending().
+// codes, emailed codes, and the rule for who must use it. The routes are in mfa-routes.js; auth.js asks mfaApplies().
 //
-// - The secret is encrypted (AES-256-GCM) with a key made from the MB_MFA_KEY environment variable
-//   (Render). Without that key nobody can turn two-step on, and nobody is asked for it (a person who
-//   can't set it up must never be locked out).
+// - The authenticator secret is encrypted (AES-256-GCM) with a key made from the MB_MFA_KEY environment variable
+//   (Render). Without that key nobody can choose the authenticator app, and people who use it get an emailed code
+//   instead, so nobody is let in with one step and nobody is locked out. The email method needs no key.
 // - A used time step is remembered per person, so the same code can't be used twice.
 // - Secrets and codes are never logged.
 import crypto from 'node:crypto';
 import { encodeQr } from './qr.js';
-import { churchName } from './db.js';
+import { churchName, getSetting, tx } from './db.js';
 import { sendMail } from './mail.js';
+import { publicDemoOn } from './demo-profile.js';
 
 export const MIN_KEY_LENGTH = 32; // `openssl rand -hex 32` gives 64
 
 // ---------------------------------------------------------------- who must use it, and whether it is on
 // Admins, and anyone with the Finance switch. Worked out from the account every time, so granting either later applies at once.
 export const mfaRequired = (user) => Boolean(user) && (user.role === 'admin' || Boolean(user.finance));
+
+// The church's rollout switch (Settings → Sign-in & accounts). Off until an admin turns it on, so a deploy surprises nobody.
+// While it is off nobody is held for a second step unless they chose to set it up; once they have, it applies to them.
+export const RULE_KEY = 'require_two_step';
+export const ruleOn = (db) => getSetting(db, RULE_KEY, false) === true;
+// Is the second step in force for this account right now (the sign-in must pass it)? Worked out on every request.
+export const mfaApplies = (db, user) => mfaRequired(user) && !publicDemoOn() && (isEnrolled(db, user.id) || ruleOn(db));
 
 // 'ok' | 'missing' | 'short'
 export function mfaKeyState(env = process.env) {
@@ -26,7 +34,7 @@ export function mfaKeyState(env = process.env) {
 }
 export const mfaAvailable = (env = process.env) => mfaKeyState(env) === 'ok';
 
-export const KEY_MISSING_MESSAGE = 'Two-step sign-in can’t be turned on yet, because this server has no MB_MFA_KEY. An admin needs to add one in Render (Environment), then try again.';
+export const KEY_MISSING_MESSAGE = 'Authenticator apps can’t be used yet, because this server has no MB_MFA_KEY. Choose “Email me a code” instead, or ask an admin to add the key in Render (Environment).';
 
 // ---------------------------------------------------------------- base32 (RFC 4648)
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -118,6 +126,8 @@ export function openSecret(stored, userId) {
   return Buffer.concat([d.update(Buffer.from(ct, 'base64url')), d.final()]);
 }
 
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 // Tells the account's owner by email that two-step was turned on or reset (kind: 'enable' | 'reset'), so a change they didn't make is noticed.
 // Never holds a code or key. A failure to send is logged without detail and never stops the change.
 export async function sendMfaNotice(db, userId, kind) {
@@ -131,10 +141,48 @@ export async function sendMfaNotice(db, userId, kind) {
       to: u.email,
       subject: `Two-step sign-in ${kind === 'enable' ? 'was set up' : 'was reset'} on your ${church} Hub account`,
       text: `Two-step sign-in ${what} your ${church} Hub account.\n\n${tail}`,
-      html: `<div style="font-family:system-ui,sans-serif;max-width:420px"><p>Two-step sign-in ${what} your ${church} Hub account.</p><p>${tail}</p></div>`,
+      html: `<div style="font-family:system-ui,sans-serif;max-width:420px"><p>Two-step sign-in ${what} your ${esc(church)} Hub account.</p><p>${tail}</p></div>`,
     });
   } catch { console.error('Sending the two-step notice failed.'); }
 }
+
+// ---------------------------------------------------------------- emailed codes
+export const EMAIL_CODE_MINUTES = 10;
+const emailCodeHash = (salt, userId, code) => crypto.createHash('sha256').update(`mfa-email:${salt}:${userId}:${code}`).digest('hex');
+const DUMMY_SALT = '0000000000000000';
+
+// A new 6-digit code for this person and session (any earlier one stops working). Returns the plain code, to be emailed and then forgotten.
+export function issueEmailCode(db, userId, sessionHash, at) {
+  const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+  const salt = crypto.randomBytes(8).toString('hex');
+  tx(db, () => {
+    db.prepare('UPDATE mfa_email_codes SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(at.toISOString(), userId);
+    db.prepare('INSERT INTO mfa_email_codes (user_id, session_hash, salt, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(userId, sessionHash, salt, emailCodeHash(salt, userId, code), new Date(at.getTime() + EMAIL_CODE_MINUTES * 60e3).toISOString(), at.toISOString());
+  });
+  return code;
+}
+// Is this the newest, unexpired, unused code that this session asked for? If so it is spent. The hash is compared against something
+// whether or not a code exists, in constant time, and a code can be spent only once even if two requests race.
+export function checkEmailCode(db, userId, sessionHash, given, at) {
+  const row = db.prepare('SELECT * FROM mfa_email_codes WHERE user_id = ? AND session_hash = ? AND used_at IS NULL AND expires_at > ? ORDER BY id DESC LIMIT 1').get(userId, sessionHash ?? '', at.toISOString());
+  const clean = String(given ?? '').replace(/\s/g, '');
+  const same = /^\d{6}$/.test(clean) && sameText(emailCodeHash(row?.salt ?? DUMMY_SALT, userId, clean), row?.code_hash ?? emailCodeHash(DUMMY_SALT, userId, 'x'));
+  return Boolean(row && same && db.prepare('UPDATE mfa_email_codes SET used_at = ? WHERE id = ? AND used_at IS NULL').run(at.toISOString(), row.id).changes === 1);
+}
+// The email itself. Says only what the code is, how long it lasts and what to do if it wasn't them.
+export async function mailEmailCode(db, to, code) {
+  const church = churchName(db);
+  const text = `Your ${church} Hub sign-in code is ${code}. It expires in ${EMAIL_CODE_MINUTES} minutes. If you didn’t just sign in, change your password and tell an admin.`;
+  await sendMail({
+    to,
+    subject: `${code} is your ${church} Hub sign-in code`,
+    text,
+    html: `<div style="font-family:system-ui,sans-serif;max-width:420px"><p>Your ${esc(church)} Hub sign-in code is</p><p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>It expires in ${EMAIL_CODE_MINUTES} minutes. If you didn’t just sign in, change your password and tell an admin.</p></div>`,
+  });
+}
+// "j***@example.org": enough to recognise the inbox, not enough to learn the address.
+export const maskEmail = (e) => { const [a = '', d = ''] = String(e).split('@'); return `${a.slice(0, 1)}***@${d}`; };
 
 // The link a phone opens to add the account to its authenticator app.
 export function otpauthUrl(secret, account, issuer) {
@@ -176,9 +224,18 @@ export const isEnrolled = (db, userId) => Boolean(db.prepare('SELECT 1 FROM user
 // their next request goes to setup. One place for an admin's reset, the self-service restart and the escape-hatch script.
 export function clearMfa(db, userId) {
   db.prepare('DELETE FROM user_mfa_backup WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM mfa_email_codes WHERE user_id = ?').run(userId);
   const gone = db.prepare('DELETE FROM user_mfa WHERE user_id = ?').run(userId).changes;
   db.prepare('UPDATE sessions SET mfa_at = NULL WHERE user_id = ?').run(userId);
   return gone > 0;
+}
+
+// What this person's second step is right now: 'email', 'totp', or null when they haven't set it up. A person on the authenticator app
+// is asked for an emailed code while the server can't use its key, so they are never let in with one step or locked out.
+export function secondStepMethod(db, userId) {
+  const row = db.prepare('SELECT method FROM user_mfa WHERE user_id = ? AND enabled_at IS NOT NULL').get(userId);
+  if (!row) return null;
+  return row.method === 'totp' && !mfaAvailable() ? 'email' : row.method;
 }
 
 // Required people with no two-step yet (Settings → Checks): active admins and Finance holders.

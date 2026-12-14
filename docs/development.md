@@ -81,7 +81,7 @@ It removes that one account's two-step and its backup codes, puts its sessions b
 to the audit log (ids only). They set it up again the next time they sign in. It changes nothing else. Needs no environment variable beyond
 the service's own. `MB_MFA_KEY` must stay set (and the same) or saved two-step secrets can't be read: keep a copy where two people can find it.
 Tests: `test/two-step.test.js`. For local runs, test sign-in (`npm run dev`, `npm run demo`, `npm run test:ui`) is exempt from two-step; the UI smoke
-sets a throwaway `MB_MFA_KEY` and has its own two-step walk-through.
+sets a throwaway `MB_MFA_KEY` and has its own two-step walk-through (both methods; it reads the emailed code from the server's printed email, which exists only when no `MB_SMTP_*` is set and test sign-in is on, never on a live server).
 
 ## Keeping the docs current
 

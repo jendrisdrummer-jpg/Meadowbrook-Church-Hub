@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { openDb } from '../server/db.js';
+import { openDb, setSetting } from '../server/db.js';
 import { createApp } from '../server/index.js';
 import { send } from '../server/live.js';
 import { outbox } from '../server/mail.js';
@@ -29,11 +29,12 @@ afterEach(() => {
 });
 
 // A fresh app (so each test gets fresh rate limits) with a movable clock. createApp reads the environment as it starts.
-async function start({ key = KEY, dev = false, demo = false } = {}) {
+async function start({ key = KEY, dev = false, demo = false, rule = true } = {}) {
   if (key) process.env.MB_MFA_KEY = key; else delete process.env.MB_MFA_KEY;
   if (dev) process.env.MB_DEV_LOGIN = '1'; else delete process.env.MB_DEV_LOGIN;
   if (demo) process.env.MB_PUBLIC_DEMO = '1'; else delete process.env.MB_PUBLIC_DEMO;
   const db = openDb(':memory:');
+  if (rule) setSetting(db, 'require_two_step', true); // the church has switched the rollout on (it is off by default)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mb-2fa-'));
   const clock = { t: T0 };
   const server = createApp({ db, uploadDir: dir, now: () => new Date(clock.t) }).listen(0);
@@ -71,7 +72,7 @@ async function start({ key = KEY, dev = false, demo = false } = {}) {
   // Sets up two-step for a person through the real routes. Returns their secret and backup codes.
   const enrol = async (email) => {
     const s = await signIn(email);
-    const st = await call(s.cookie, 'POST', '/auth/mfa/setup/start', {});
+    const st = await call(s.cookie, 'POST', '/auth/mfa/setup/start', { method: 'totp' });
     assert.equal(st.status, 200);
     const secret = base32Decode(st.data.key);
     const done = await call(s.cookie, 'POST', '/auth/mfa/setup/confirm', { code: totp(secret, clock.t) });
@@ -162,20 +163,20 @@ test('a required account reaches no API until the second step; staff and volunte
     assert.equal(s.data.needs_mfa, false);
     assert.equal((await t.call(s.cookie, 'GET', '/api/me')).status, 200, email);
     assert.equal((await t.call(s.cookie, 'GET', '/auth/mfa/status')).data.state, 'none');
-    assert.equal((await t.call(s.cookie, 'POST', '/auth/mfa/setup/start', {})).status, 403, 'not for them');
+    assert.equal((await t.call(s.cookie, 'POST', '/auth/mfa/setup/start', { method: 'totp' })).status, 403, 'not for them');
   }
 });
 
 test('setup: a code from the key turns it on, shows ten backup codes once, and the session is through', async () => {
   const t = await start();
   const s = await t.signIn('admin@example.org');
-  const st = await t.call(s.cookie, 'POST', '/auth/mfa/setup/start', {});
+  const st = await t.call(s.cookie, 'POST', '/auth/mfa/setup/start', { method: 'totp' });
   assert.equal(st.status, 200);
   assert.match(st.data.key, /^([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/, 'the key in groups of four');
   assert.match(st.data.otpauth, /^otpauth:\/\/totp\/.+secret=[A-Z2-7]{32}&issuer=.+&algorithm=SHA1&digits=6&period=30$/);
   assert.equal(st.data.qr.rows.length, st.data.qr.size);
   assert.ok(!JSON.stringify(t.db.prepare('SELECT * FROM user_mfa').all()).includes(st.data.key.replace(/ /g, '')), 'never stored in the clear');
-  const again = await t.call(s.cookie, 'POST', '/auth/mfa/setup/start', {});
+  const again = await t.call(s.cookie, 'POST', '/auth/mfa/setup/start', { method: 'totp' });
   assert.equal(again.data.key, st.data.key, 'a refresh shows the same key, not a new one');
   const secret = base32Decode(st.data.key);
   const wrong = await t.call(s.cookie, 'POST', '/auth/mfa/setup/confirm', { code: '000000' });
@@ -185,13 +186,13 @@ test('setup: a code from the key turns it on, shows ten backup codes once, and t
   assert.equal(ok.status, 200);
   assert.equal(ok.data.backup_codes.length, 10);
   assert.equal((await t.call(s.cookie, 'GET', '/api/me')).status, 200);
-  assert.deepEqual((await t.call(s.cookie, 'GET', '/api/me')).data.mfa, { required: true, enrolled: true, available: true });
+  assert.deepEqual((await t.call(s.cookie, 'GET', '/api/me')).data.mfa, { required: true, enrolled: true, method: 'totp', available: true });
   const stored = t.db.prepare('SELECT code_hash FROM user_mfa_backup').all();
   assert.equal(stored.length, 10);
   for (const c of ok.data.backup_codes) assert.ok(!stored.some((r) => r.code_hash.includes(c.replace('-', ''))), 'backup codes are stored hashed');
   assert.equal(audits(t.db, 'mfa.enable').length, 1);
-  assert.equal(audits(t.db, 'mfa.enable')[0].detail, JSON.stringify({ id: t.ids.admin }), 'ids only');
-  assert.equal((await t.call(s.cookie, 'POST', '/auth/mfa/setup/start', {})).status, 409, 'already on');
+  assert.equal(audits(t.db, 'mfa.enable')[0].detail, JSON.stringify({ id: t.ids.admin, method: 'totp' }), 'ids and the method only');
+  assert.equal((await t.call(s.cookie, 'POST', '/auth/mfa/setup/start', { method: 'totp' })).status, 409, 'already on');
 });
 
 test('each sign-in asks once; a used code is refused again; the plus-or-minus-one-step window holds', async () => {
@@ -306,7 +307,7 @@ test('the code sign-in and Google-style first steps are held too (any first step
 });
 
 test('a live chat stream opened before the second step was needed stops once its session is held', async () => {
-  const t = await start({ key: '' }); // no key yet: the admin signs in and opens chat as before
+  const t = await start({ rule: false }); // the rule is off: the admin signs in and opens chat as before
   let cookie;
   startSession(t.db, { secure: false }, { setHeader: (_k, v) => { cookie = v.split(';')[0]; } }, t.ids.admin);
   const ctl = new AbortController();
@@ -314,7 +315,7 @@ test('a live chat stream opened before the second step was needed stops once its
   assert.equal(res.status, 200);
   const reader = res.body.getReader();
   await reader.read(); // the retry line
-  process.env.MB_MFA_KEY = KEY; // the owner sets the key: this session now needs its second step
+  setSetting(t.db, 'require_two_step', true); // the church switches the rule on: this session now needs its second step
   const next = reader.read();
   send([t.ids.admin], null, { type: 'x' });
   const { done } = await Promise.race([next, new Promise((r) => setTimeout(() => r({ done: false, timeout: true }), 1500))]);
@@ -346,29 +347,230 @@ test('test sign-in and the public demo are exempt', async () => {
   assert.equal((await demo.call(plain, 'GET', '/api/me')).status, 200, 'the demo never asks for a code');
 });
 
-test('without MB_MFA_KEY nobody can turn it on, nobody is held, and Settings → Checks says so', async () => {
-  const t = await start({ key: '' });
+// ---------------------------------------------------------------- the emailed-code method, the key fallback, the rollout switch
+// The newest sign-in code mailed to this address since `since` (an outbox length), read from the captured outbox.
+const mailedCode = (to, since = 0) => {
+  const m = [...outbox.slice(since)].reverse().find((x) => x.to === to && /sign-in code/.test(x.subject));
+  return m && /\b(\d{6})\b/.exec(m.text)?.[1];
+};
+const post = (t, cookie, url, body = {}) => t.call(cookie, 'POST', url, body);
+
+test('email method: setup, then each sign-in, end to end (hashed, 10 minutes, single use, with the exact email)', async () => {
+  const t = await start({ key: '' }); // the email method needs no MB_MFA_KEY
+  t.db.prepare("INSERT INTO settings (key, value) VALUES ('church_name', '\"Grace Chapel\"') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
   const s = await t.signIn('admin@example.org');
-  assert.equal(s.data.needs_mfa, false);
-  assert.equal((await t.call(s.cookie, 'GET', '/api/me')).status, 200, 'an admin who can’t set it up is never locked out');
-  const st = await t.call(s.cookie, 'POST', '/auth/mfa/setup/start', {});
-  assert.equal(st.status, 503);
-  assert.equal(st.data.key_missing, true);
-  assert.match(st.data.error, /MB_MFA_KEY/);
-  assert.equal(t.db.prepare('SELECT COUNT(*) n FROM user_mfa').get().n, 0, 'nothing was created');
-  assert.equal((await t.call(s.cookie, 'POST', '/auth/mfa/setup/confirm', { code: '123456' })).status, 503);
-  assert.equal((await t.call(s.cookie, 'GET', '/auth/mfa/status')).data.state, 'unavailable');
-  assert.equal((await t.call(s.cookie, 'GET', '/api/users')).data.mfa_key, false);
+  assert.equal(s.data.needs_mfa, true);
+  const st = await t.call(s.cookie, 'GET', '/auth/mfa/status');
+  assert.equal(st.data.state, 'setup');
+  assert.deepEqual(st.data.methods, { email: true, totp: false });
+  let mark = outbox.length;
+  const start1 = await post(t, s.cookie, '/auth/mfa/setup/start', { method: 'email' });
+  assert.equal(start1.status, 200);
+  assert.equal(start1.data.to, 'a***@example.org', 'the address is masked');
+  const mail = outbox.slice(mark).find((x) => x.to === 'admin@example.org' && /sign-in code/.test(x.subject));
+  const code = mailedCode('admin@example.org', mark);
+  assert.match(code, /^\d{6}$/);
+  assert.equal(mail.text, `Your Grace Chapel Hub sign-in code is ${code}. It expires in 10 minutes. If you didn’t just sign in, change your password and tell an admin.`);
+  const row = t.db.prepare('SELECT * FROM mfa_email_codes').get();
+  assert.ok(!JSON.stringify(row).includes(code), 'the code is stored hashed, never in the clear');
+  assert.equal((await t.call(s.cookie, 'GET', '/api/me')).status, 401, 'nothing opens before the code');
+  const ok = await post(t, s.cookie, '/auth/mfa/setup/confirm', { code });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.data.backup_codes, [], 'the email method has no backup codes');
+  assert.equal(t.db.prepare('SELECT COUNT(*) n FROM user_mfa_backup').get().n, 0);
+  const me = await t.call(s.cookie, 'GET', '/api/me');
+  assert.equal(me.status, 200);
+  assert.equal(me.data.mfa.method, 'email');
+  assert.ok(outbox.slice(mark).some((x) => /was just set up/.test(x.text)), 'the notice goes out');
+  assert.equal(audits(t.db, 'mfa.enable')[0].detail, JSON.stringify({ id: t.ids.admin, method: 'email' }));
+
+  // The next sign-in: the code is sent, works once, and is refused after that.
+  const s2 = await t.signIn('admin@example.org');
+  assert.equal(s2.data.needs_mfa, true);
+  assert.deepEqual((await t.call(s2.cookie, 'GET', '/auth/mfa/status')).data.method, 'email');
+  mark = outbox.length;
+  assert.equal((await post(t, s2.cookie, '/auth/mfa/email/send')).status, 200);
+  const c2 = mailedCode('admin@example.org', mark);
+  assert.equal((await post(t, s2.cookie, '/auth/mfa/verify', { code: c2 })).status, 200);
+  assert.equal((await t.call(s2.cookie, 'GET', '/api/me')).status, 200);
+  // The same code can't open a second session (it was spent, and it was never that session's).
+  const s3 = await t.signIn('admin@example.org');
+  assert.equal((await post(t, s3.cookie, '/auth/mfa/verify', { code: c2 })).status, 400);
+
+  // A code works only in the session that asked for it, and only for 10 minutes (another account, as sends are limited per account).
+  await signInEmail(t, 'admin2@example.org');
+  const w3 = await t.signIn('admin2@example.org');
+  const w4 = await t.signIn('admin2@example.org');
+  mark = outbox.length;
+  await post(t, w3.cookie, '/auth/mfa/email/send');
+  const c3 = mailedCode('admin2@example.org', mark);
+  assert.equal((await post(t, w4.cookie, '/auth/mfa/verify', { code: c3 })).status, 400, 'another session can’t use it');
+  t.clock.t += 10 * 60e3 + 1000;
+  assert.equal((await post(t, w3.cookie, '/auth/mfa/verify', { code: c3 })).status, 400, 'expired');
+  mark = outbox.length;
+  await post(t, w3.cookie, '/auth/mfa/email/send');
+  const c4 = mailedCode('admin2@example.org', mark);
+  t.clock.t += 9 * 60e3;
+  assert.equal((await post(t, w3.cookie, '/auth/mfa/verify', { code: c4 })).status, 200, 'still good at nine minutes');
+  // A new code makes the old one worthless.
+  await signInEmail(t, 'limited@example.org');
+  const s5 = await t.signIn('limited@example.org');
+  mark = outbox.length; await post(t, s5.cookie, '/auth/mfa/email/send');
+  const old = mailedCode('limited@example.org', mark);
+  mark = outbox.length; await post(t, s5.cookie, '/auth/mfa/email/send');
+  const fresh = mailedCode('limited@example.org', mark);
+  assert.notEqual(old, fresh);
+  assert.equal((await post(t, s5.cookie, '/auth/mfa/verify', { code: old })).status, 400, 'the older code is replaced');
+  assert.equal((await post(t, s5.cookie, '/auth/mfa/verify', { code: fresh })).status, 200);
+});
+
+test('email method: five wrong tries lock the account, and sends are limited to three in 15 minutes', async () => {
+  const t = await start({ key: '' });
+  await t.signIn('admin@example.org'); // (no setup needed to test the limits below: enrol the second admin by hand)
+  const e = await signInEmail(t, 'admin2@example.org');
+  const s = await t.signIn('admin2@example.org');
+  let mark = outbox.length;
+  assert.equal((await post(t, s.cookie, '/auth/mfa/email/send')).status, 200);
+  const real = mailedCode('admin2@example.org', mark);
+  const wrong = real === '123456' ? '654321' : '123456';
+  for (let i = 0; i < 5; i++) assert.equal((await post(t, s.cookie, '/auth/mfa/verify', { code: wrong })).status, 400);
+  assert.equal((await post(t, s.cookie, '/auth/mfa/verify', { code: real })).status, 429, 'locked, even for the right code');
+  assert.equal(audits(t.db, 'mfa.fail_lockout').length, 1);
+  assert.ok(e);
+  // Sends: two more are fine (three in all), the fourth is refused.
+  const u = await t.signIn('finance@example.org');
+  const codes = [];
+  for (let i = 0; i < 3; i++) { mark = outbox.length; assert.equal((await post(t, u.cookie, '/auth/mfa/email/send')).status, 200); codes.push(mailedCode('finance@example.org', mark)); }
+  const fourth = await post(t, u.cookie, '/auth/mfa/email/send');
+  assert.equal(fourth.status, 429);
+  assert.match(fourth.data.error, /already sent a few codes/);
+});
+// Turns on the email method for an account straight through the routes.
+async function signInEmail(t, email) {
+  const s = await t.signIn(email);
+  const mark = outbox.length;
+  assert.equal((await post(t, s.cookie, '/auth/mfa/setup/start', { method: 'email' })).status, 200);
+  assert.equal((await post(t, s.cookie, '/auth/mfa/setup/confirm', { code: mailedCode(email, mark) })).status, 200);
+  return s;
+}
+
+test('an authenticator-app person gets an emailed code while the key is unusable; the app can’t be chosen; nobody is held at one step or locked out', async () => {
+  const t = await start();
+  const f = await t.enrol('finance@example.org'); // on the authenticator app, with the key in place
+  delete process.env.MB_MFA_KEY; // the key goes missing (a bad deploy)
+  const s = await t.signIn('finance@example.org');
+  assert.equal(s.data.needs_mfa, true, 'still held: nobody is let in with one step');
+  const st = (await t.call(s.cookie, 'GET', '/auth/mfa/status')).data;
+  assert.equal(st.state, 'verify');
+  assert.equal(st.method, 'email');
+  assert.equal(st.fallback, true);
+  assert.equal((await t.call(s.cookie, 'GET', '/api/me')).status, 401);
+  assert.equal((await post(t, s.cookie, '/auth/mfa/verify', { code: totp(f.secret, t.clock.t) })).status, 400, 'an app code isn’t accepted as the second step now');
+  const backup = await post(t, s.cookie, '/auth/mfa/verify', { code: f.codes[0] });
+  assert.equal(backup.status, 400);
+  assert.match(backup.data.error, /emailed you/, 'backup codes can’t be checked: it says to use the emailed code');
+  const mark = outbox.length;
+  assert.equal((await post(t, s.cookie, '/auth/mfa/email/send')).status, 200);
+  assert.equal((await post(t, s.cookie, '/auth/mfa/verify', { code: mailedCode('finance@example.org', mark) })).status, 200, 'never locked out');
+  assert.equal((await t.call(s.cookie, 'GET', '/api/me')).status, 200);
+  // Choosing the authenticator app is refused without the key, with a clear message; the email method is offered.
+  const other = await t.signIn('admin@example.org');
+  const refused = await post(t, other.cookie, '/auth/mfa/setup/start', { method: 'totp' });
+  assert.equal(refused.status, 503);
+  assert.match(refused.data.error, /MB_MFA_KEY/);
+  assert.equal((await t.call(other.cookie, 'GET', '/auth/mfa/status')).data.methods.totp, false);
+  assert.equal(t.db.prepare('SELECT COUNT(*) n FROM user_mfa WHERE user_id = ?').get(t.ids.admin).n, 0, 'nothing was created');
+  assert.equal((await post(t, other.cookie, '/auth/mfa/setup/start', { method: 'email' })).status, 200);
+  // Settings → Checks warns, and nothing leaks.
   const row = productionChecks(t.db, {}).checks.find((c) => c.id === 'two_step');
   assert.equal(row.status, 'warn');
   assert.match(row.detail, /MB_MFA_KEY isn’t set/);
   assert.equal(productionChecks(t.db, { MB_MFA_KEY: 'short' }).checks.find((c) => c.id === 'two_step').status, 'warn');
+  assert.equal(productionChecks(t.db, { MB_MFA_KEY: KEY }).checks.find((c) => c.id === 'two_step').status, 'ok');
+  // The key comes back: they're on the app again.
+  process.env.MB_MFA_KEY = KEY;
+  const back = await t.signIn('finance@example.org');
+  assert.equal((await t.call(back.cookie, 'GET', '/auth/mfa/status')).data.method, 'totp');
+  assert.equal((await post(t, back.cookie, '/auth/mfa/verify', { code: totp(f.secret, t.clock.t + 30e3) })).status, 200);
+});
+
+test('the rollout switch: off by default (nobody held, setup is voluntary), on holds required people, admin-only, audited', async () => {
+  const t = await start({ rule: false });
+  assert.equal(t.db.prepare("SELECT 1 FROM settings WHERE key = 'require_two_step'").get(), undefined, 'a fresh database has the switch off');
+  const a = await t.signIn('admin@example.org');
+  assert.equal(a.data.needs_mfa, false, 'off: nobody is held');
+  assert.equal((await t.call(a.cookie, 'GET', '/api/me')).status, 200);
+  assert.equal((await t.call(a.cookie, 'GET', '/auth/mfa/status')).data.state, 'setup', 'but they can set it up from the menu');
+  assert.equal(productionChecks(t.db, { MB_MFA_KEY: KEY }).checks.find((c) => c.id === 'two_step_rule').status, 'info');
+  assert.match(productionChecks(t.db, { MB_MFA_KEY: KEY }).checks.find((c) => c.id === 'two_step_rule').detail, /Off for now.*4 of 4/);
+  // Voluntary setup (email) from a signed-in session, then it applies to that person on every sign-in.
+  const mark = outbox.length;
+  assert.equal((await post(t, a.cookie, '/auth/mfa/setup/start', { method: 'email' })).status, 200);
+  assert.equal((await post(t, a.cookie, '/auth/mfa/setup/confirm', { code: mailedCode('admin@example.org', mark) })).status, 200);
+  const again = await t.signIn('admin@example.org');
+  assert.equal(again.data.needs_mfa, true, 'once set up, it applies to them');
+  assert.equal((await t.call(again.cookie, 'GET', '/api/me')).status, 401);
+  assert.equal((await t.signIn('admin2@example.org')).data.needs_mfa, false, 'others who haven’t set it up are still not held');
+  // The switch: not for staff, not from a session that hasn't passed the second step, on and off by an admin.
+  const staff = await t.signIn('staff@example.org');
+  assert.equal((await t.call(staff.cookie, 'PUT', '/api/two-step/rule', { on: true })).status, 403);
+  assert.equal((await t.call(again.cookie, 'PUT', '/api/two-step/rule', { on: true })).status, 401, 'a held session can’t change it');
+  const boss = t.passed(t.ids.admin);
+  assert.equal((await t.call(boss, 'PUT', '/api/two-step/rule', { on: 'yes' })).status, 400);
+  const on = await t.call(boss, 'PUT', '/api/two-step/rule', { on: true });
+  assert.equal(on.status, 200);
+  assert.equal(on.data.required, 4);
+  assert.equal(audits(t.db, 'mfa.rule')[0].detail, JSON.stringify({ on: true }));
+  assert.equal((await t.call(boss, 'GET', '/api/settings')).data.require_two_step, true);
+  assert.equal((await t.signIn('admin2@example.org')).data.needs_mfa, true, 'on: required people are held');
+  assert.equal((await t.signIn('finance@example.org')).data.needs_mfa, true);
+  assert.equal((await t.signIn('staff@example.org')).data.needs_mfa, false, 'staff and volunteers are never held');
+  assert.equal(productionChecks(t.db, { MB_MFA_KEY: KEY }).checks.find((c) => c.id === 'two_step_rule').detail.startsWith('On for admins'), true);
+  // A campus-limited admin may turn it on but not off (like other settings that apply to everyone).
+  const lim = t.passed(t.ids.limited);
+  assert.equal((await t.call(lim, 'PUT', '/api/two-step/rule', { on: false })).status, 403);
+  assert.equal((await t.call(boss, 'PUT', '/api/two-step/rule', { on: false })).status, 200);
+  assert.equal((await t.call(lim, 'PUT', '/api/two-step/rule', { on: true })).status, 200);
+  assert.equal(audits(t.db, 'mfa.rule').length, 3);
+  assert.equal((await t.call(boss, 'PATCH', '/api/settings', { require_two_step: false })).status, 200, 'the generic settings route ignores it');
+  assert.equal((await t.call(boss, 'GET', '/api/settings')).data.require_two_step, true);
+});
+
+test('change how I get my code: needs the current second step, then setup again; notices go out; email to app and back', async () => {
+  const t = await start();
+  const a = await signInEmail(t, 'admin@example.org'); // on the email method
+  assert.equal((await post(t, a.cookie, '/auth/mfa/restart', { code: '123456' })).status, 400, 'a wrong code changes nothing');
+  assert.equal(t.db.prepare('SELECT COUNT(*) n FROM user_mfa WHERE enabled_at IS NOT NULL').get().n, 1);
+  let mark = outbox.length;
+  await post(t, a.cookie, '/auth/mfa/email/send');
+  const code = mailedCode('admin@example.org', mark);
+  assert.equal((await post(t, a.cookie, '/auth/mfa/restart', { code })).status, 200);
+  assert.ok(outbox.slice(mark).some((x) => x.to === 'admin@example.org' && /was just reset/.test(x.text)), 'the reset notice');
+  assert.equal((await t.call(a.cookie, 'GET', '/api/me')).status, 401, 'back to setup');
+  // Now they choose the authenticator app.
+  const st = await post(t, a.cookie, '/auth/mfa/setup/start', { method: 'totp' });
+  assert.equal(st.status, 200);
+  const done = await post(t, a.cookie, '/auth/mfa/setup/confirm', { code: totp(base32Decode(st.data.key), t.clock.t) });
+  assert.equal(done.data.backup_codes.length, 10);
+  assert.equal(t.db.prepare('SELECT method FROM user_mfa WHERE user_id = ?').get(t.ids.admin).method, 'totp');
+  assert.equal(audits(t.db, 'mfa.enable').length, 2);
+  // And a held session can't change it.
+  const held = await t.signIn('admin@example.org');
+  assert.equal((await post(t, held.cookie, '/auth/mfa/restart', { code: '123456' })).status, 401);
+});
+
+test('the setup screen can tell a Google sign-in (for the 2-Step Verification note)', async () => {
+  const t = await start();
+  const s = await t.signIn('admin@example.org');
+  assert.equal((await t.call(s.cookie, 'GET', '/auth/mfa/status')).data.google, false);
+  t.db.prepare('UPDATE sessions SET via = ?').run('google');
+  assert.equal((await t.call(s.cookie, 'GET', '/auth/mfa/status')).data.google, true);
 });
 
 test('Settings → Checks counts the required people who haven’t set it up', async () => {
   const t = await start();
-  const row = () => productionChecks(t.db, { MB_MFA_KEY: KEY }).checks.find((c) => c.id === 'two_step');
-  assert.match(row().detail, /4 of 4 accounts/, 'two admins, the limited admin and the Finance holder');
+  const row = () => productionChecks(t.db, { MB_MFA_KEY: KEY }).checks.find((c) => c.id === 'two_step_rule');
+  assert.match(row().detail, /4 of 4/, 'two admins, the limited admin and the Finance holder');
   assert.equal(row().status, 'info');
   await t.enrol('admin@example.org');
   assert.match(row().detail, /3 of 4/);
@@ -474,9 +676,9 @@ test('H1: a waiting setup key is shown only to the session that started it', asy
   const t = await start();
   const a = await t.signIn('admin@example.org');
   const b = await t.signIn('admin@example.org'); // a second sign-in (another browser)
-  const ka = (await t.call(a.cookie, 'POST', '/auth/mfa/setup/start', {})).data.key;
-  assert.equal((await t.call(a.cookie, 'POST', '/auth/mfa/setup/start', {})).data.key, ka, 'the same session keeps its key on refresh');
-  const kb = (await t.call(b.cookie, 'POST', '/auth/mfa/setup/start', {})).data.key;
+  const ka = (await t.call(a.cookie, 'POST', '/auth/mfa/setup/start', { method: 'totp' })).data.key;
+  assert.equal((await t.call(a.cookie, 'POST', '/auth/mfa/setup/start', { method: 'totp' })).data.key, ka, 'the same session keeps its key on refresh');
+  const kb = (await t.call(b.cookie, 'POST', '/auth/mfa/setup/start', { method: 'totp' })).data.key;
   assert.notEqual(kb, ka, 'another session gets a fresh key, never A’s');
   // A's key no longer works from B, and A can't finish with a key that was replaced.
   const codeA = totp(base32Decode(ka), t.clock.t);

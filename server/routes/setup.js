@@ -2,7 +2,7 @@
 import express, { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { requireRole, requireAllCampuses, accountInReach, canCampus, rank, ROLES, SIGN_IN_POLICIES, wouldBeAdmin } from '../auth.js';
+import { requireRole, requireAllCampuses, ALL_CAMPUSES_MESSAGE, accountInReach, canCampus, rank, ROLES, SIGN_IN_POLICIES, wouldBeAdmin } from '../auth.js';
 import { getSetting, churchName, setSetting, updateFields, ensureAccountLinkIndex, duplicateAccountLinks } from '../db.js';
 import { bad, notFound, forbidden, int, str, required, oneOf, audit, HttpError } from '../http.js';
 import { notify } from '../notify.js';
@@ -16,7 +16,7 @@ import { EMPTY_PALETTE, normalisePalette, validatePalette } from '../../public/j
 import { GROUP_LABEL, GROUP_LABEL_PLURAL, GROUP_INTRO, MAX_GROUP_TYPES, MAX_GROUP_TYPE_LENGTH, MAX_GROUP_INTRO, cleanGroupTypes, cleanGroupIntro } from '../group-label.js';
 import { COURSE_DEFAULTS, cleanLabel } from '../classes.js';
 import { canSeeGoogle, canOpenCalendar, canSuggest, calendarAccess } from '../calendar-access.js';
-import { mfaRequired, mfaAvailable, isEnrolled, clearMfa, sendMfaNotice } from '../mfa.js';
+import { mfaRequired, mfaAvailable, isEnrolled, secondStepMethod, clearMfa, sendMfaNotice, ruleOn, RULE_KEY, requiredWithoutMfa } from '../mfa.js';
 
 export default function setupRoutes(db, { uploadDir } = {}) {
   const r = Router();
@@ -139,6 +139,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
       church_name: churchName(db),
       app_icon_version: getSetting(db, 'app_icon_version', 0),
       custom_app_icon: fs.existsSync(path.join(uploadDir, 'app-icon', '512.png')),
+      require_two_step: ruleOn(db), // the rollout switch for two-step sign-in (changed through /two-step/rule, not here)
       app_url: `${(process.env.MB_APP_URL || '').trim().replace(/\/+$/, '')}/app/`,
     });
   });
@@ -199,7 +200,7 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     // A planning-group member of a release that hasn't gone out can open the Calendar to add that batch's events.
     const planner = calendarAccess(db, req.user).plannedReleaseIds().length > 0;
     // Two-step sign-in, for the "Use a new phone" choice on My profile (nothing secret).
-    const me = { ...req.user, mfa: { required: mfaRequired(req.user), enrolled: isEnrolled(db, req.user.id), available: mfaAvailable() }, canCheckin: canCheckin(db, req.user), canCalendar: canOpenCalendar(db, req.user) || canSeeGoogle(db, req.user) || planner, canSuggestEvent: canSuggest(db, req.user), canPlanEvents: planner };
+    const me = { ...req.user, mfa: { required: mfaRequired(req.user), enrolled: isEnrolled(db, req.user.id), method: secondStepMethod(db, req.user.id), available: mfaAvailable() }, canCheckin: canCheckin(db, req.user), canCalendar: canOpenCalendar(db, req.user) || canSeeGoogle(db, req.user) || planner, canSuggestEvent: canSuggest(db, req.user), canPlanEvents: planner };
     res.json(publicDemoOn() ? { ...me, demo: true } : me); // demo: tells the pages to say "Not available in the demo"
   });
 
@@ -381,6 +382,18 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     audit(db, req, action, u.email);
     ensureAccountLinkIndex(db); // a duplicate may just have been resolved
   }
+
+  // The rollout switch: require two-step sign-in for admins and people with the Finance switch. Off until an admin turns it on.
+  // Admin-only and audited. This route is behind the second step like every other, so an admin who has two-step set up can only
+  // change it from a session that has passed it. Turning it off also needs an admin who covers every campus (a limited admin may turn it on).
+  r.put('/two-step/rule', requireRole('admin'), (req, res) => {
+    if (typeof req.body?.on !== 'boolean') throw bad('Say whether two-step sign-in is required.');
+    if (!req.body.on && req.user.campusIds) throw new HttpError(403, ALL_CAMPUSES_MESSAGE);
+    if (publicDemoOn()) throw new HttpError(403, NOT_IN_DEMO);
+    setSetting(db, RULE_KEY, req.body.on);
+    audit(db, req, 'mfa.rule', { on: req.body.on });
+    res.json({ ok: true, on: req.body.on, ...requiredWithoutMfa(db) });
+  });
 
   // Two-step reset (lost phone, no backup codes): the person sets it up again on their next request. An admin who covers every
   // campus can reset anyone; a campus-limited admin only accounts they could manage anyway, which never includes an admin or a

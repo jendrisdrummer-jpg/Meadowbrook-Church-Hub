@@ -1545,15 +1545,17 @@ const MIGRATIONS = [
   // 58: release batches (calendar plan, section 4a). reminded_at is when the day-before reminder went to the planning group
   // (once per batch); the batch tables themselves came with 57.
   `ALTER TABLE calendar_releases ADD COLUMN reminded_at TEXT;`,
-  // 59: two-step sign-in (authenticator codes) for admins and Finance holders. Additive only.
+  // 59: two-step sign-in (an emailed code or authenticator codes) for admins and Finance holders. Additive only.
   // sessions.mfa_at is when that session passed the second step (NULL: not yet). user_mfa holds one row per person: the secret
   // encrypted with MB_MFA_KEY (never plain), the last time step used (so a code can't be replayed), and enabled_at, which stays
   // NULL while setup is waiting for the first code. Backup codes are stored only as hashes and each is used once.
   `
   ALTER TABLE sessions ADD COLUMN mfa_at TEXT;
+  ALTER TABLE sessions ADD COLUMN via TEXT;                   -- how the first step was done ('google' for Google), so setup can say what suits
   CREATE TABLE user_mfa (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    secret_enc TEXT NOT NULL,
+    method TEXT NOT NULL DEFAULT 'totp',   -- 'email' (a code emailed each sign-in) or 'totp' (an authenticator app)
+    secret_enc TEXT,                       -- the app's secret, encrypted; NULL for the email method
     last_step INTEGER NOT NULL DEFAULT 0,
     enabled_at TEXT,
     pending_session TEXT,            -- hash of the session that started setup: a waiting secret is shown only to that session
@@ -1566,6 +1568,18 @@ const MIGRATIONS = [
     used_at TEXT
   );
   CREATE INDEX user_mfa_backup_user ON user_mfa_backup (user_id);
+  -- Emailed second-step codes: stored salted and hashed, tied to the session that asked, good for 10 minutes, used once.
+  CREATE TABLE mfa_email_codes (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX mfa_email_codes_user ON mfa_email_codes (user_id, id);
   `,
 ];
 
@@ -1640,6 +1654,7 @@ export function purgeStale(db, now = new Date(), { uploadDir } = {}) {
   const sessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now.toISOString()).changes;
   const dayAgo = new Date(now.getTime() - 864e5).toISOString().slice(0, 19).replace('T', ' '); // the format datetime('now') stores
   const codes = db.prepare('DELETE FROM login_codes WHERE created_at < ? AND id < (SELECT MAX(id) FROM login_codes)').run(dayAgo).changes;
+  db.prepare('DELETE FROM mfa_email_codes WHERE created_at < ?').run(new Date(now.getTime() - 864e5).toISOString());
   const ninetyAgo = new Date(now.getTime() - 90 * 864e5).toISOString().slice(0, 19).replace('T', ' ');
   db.prepare('DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?').run(ninetyAgo);
   // Chat files uploaded but never attached to a message (the person gave up) go after a day, with their files.

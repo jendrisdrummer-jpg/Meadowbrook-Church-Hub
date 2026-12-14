@@ -12,7 +12,7 @@ import { groupLabels, lower } from '../group-label.js';
 import { bad, notFound, forbidden, int, str, required, chatText, audit, HttpError } from '../http.js';
 import { createLimiter } from '../ratelimit.js';
 import { publicDemoOn, NOT_IN_DEMO } from '../demo-profile.js';
-import { mfaRequired, mfaAvailable } from '../mfa.js';
+import { mfaApplies } from '../mfa.js';
 import { pushOnly } from '../notify.js';
 import { streams, send, hooks, closeStreams } from '../live.js';
 import { dailyConfigured } from '../daily.js';
@@ -33,9 +33,9 @@ export default function chatRoutes(db, { uploadDir }) {
   // Each open chat page holds a stream; `viewing` is the chat on screen (they get no push for it).
   const viewers = (chatId) => new Set([...streams].filter((s) => s.viewing === chatId).map((s) => s.userId));
 
-  const stillIn = db.prepare('SELECT s.mfa_at, u.role, u.finance FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ? AND u.active = 1');
+  const stillIn = db.prepare('SELECT s.mfa_at, u.id, u.role, u.finance FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ? AND u.active = 1');
   // A stream opened before the person had to do the second step (two-step sign-in) stops with its session being held: same rule as loadUser.
-  const heldForSecondStep = (row) => !row.mfa_at && mfaAvailable() && !publicDemoOn() && mfaRequired({ role: row.role, finance: row.finance });
+  const heldForSecondStep = (row) => !row.mfa_at && mfaApplies(db, { id: row.id, role: row.role, finance: row.finance });
   r.get('/chats/stream', requireRole('volunteer'), (req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
     res.write('retry: 4000\n\n');

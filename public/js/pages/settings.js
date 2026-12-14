@@ -422,7 +422,12 @@ async function accounts(panel, q = '') {
   };
   const limited = limitedAdmin();
   const mine = state.me.campusIds || [];
-  mount(panel, html`${list.mfa_key === false && !state.me.demo ? html`<div class="alert warn small" data-mfa-key>Two-step sign-in is off for now. The server has no <code>MB_MFA_KEY</code> (or it’s too short). Add a long random value in Render → Environment so admins and people with the Finance switch can set it up. Settings → Checks shows more.</div>` : ''}${limited ? html`<div class="alert small" data-scope-note>${SCOPE_NOTE} You can manage accounts for your own campuses.</div>` : html`<form class="card stack" style="max-width:820px" data-signin>
+  mount(panel, html`${list.mfa_key === false && !state.me.demo ? html`<div class="alert warn small" data-mfa-key>The authenticator app can’t be used for now: the server has no <code>MB_MFA_KEY</code> (or it’s too short). Emailed codes still work, and anyone already on the app is sent an emailed code instead. Add a long random value in Render → Environment to turn the app back on. Settings → Checks shows more.</div>` : ''}${html`<div class="card stack" style="max-width:820px" data-two-step-rule>
+    <h2>Two-step sign-in</h2>
+    <label class="check"><input type="checkbox" name="require_two_step" ${s.require_two_step ? 'checked' : ''}> Require two-step sign-in for admins and people with the Finance switch</label>
+    <p class="muted small" style="margin:0">They sign in as usual, then type a code we email them or one from an authenticator app. While this is off, nobody is held up; anyone who sets it up from their menu is still asked for it. Before turning it on, make sure the admins can get email at the address on their account.${limited ? ' A campus-limited admin can turn this on but not off.' : ''}</p>
+    <p class="small" style="margin:0" data-two-step-count aria-live="polite"></p>
+  </div>`}${limited ? html`<div class="alert small" data-scope-note>${SCOPE_NOTE} You can manage accounts for your own campuses.</div>` : html`<form class="card stack" style="max-width:820px" data-signin>
     <h2>Who can sign in</h2>
     ${auth.email === false && !state.me.demo ? html`<div class="alert warn small">Email sign-in (codes and passwords) isn’t set up yet, so people can only use Google. Add <code>MB_SMTP_USER</code> and <code>MB_SMTP_PASS</code> in your host’s settings (see README → Email).</div>` : ''}
     <label class="field">On their own, with Google or their email<select name="sign_in_policy">${options([
@@ -489,6 +494,15 @@ async function accounts(panel, q = '') {
     ${list.shared_emails.map((g) => html`<div style="padding:8px 0;border-top:1px solid var(--line, rgba(128,128,128,.25))"><div class="small" style="overflow-wrap:anywhere"><b>${g.email}</b></div>
       ${g.people.map((p) => html`<div class="small"><a href="#/people/${p.id}">${p.name}</a>${p.campus ? html` <span class="muted">· ${p.campus}</span>` : ''}</div>`)}</div>`)}
   </details>` : ''}`);
+  const rule = panel.querySelector('[name=require_two_step]');
+  if (rule) rule.onchange = async () => {
+    const note = panel.querySelector('[data-two-step-count]');
+    try {
+      const r = await put('/two-step/rule', { on: rule.checked });
+      note.textContent = rule.checked ? (r.missing ? `On. ${r.missing} of ${r.required} admins and Finance holders haven’t set it up yet; they’ll be asked at their next sign-in.` : 'On. Everyone who needs it has set it up.') : 'Off. Nobody is held up for a second step unless they set it up themselves.';
+      toast(rule.checked ? 'Two-step sign-in is now required.' : 'Two-step sign-in is no longer required.', 'good');
+    } catch (err) { rule.checked = !rule.checked; fail(err); }
+  };
   const signin = panel.querySelector('[data-signin]');
   if (signin) signin.onsubmit = async (e) => {
     e.preventDefault();
