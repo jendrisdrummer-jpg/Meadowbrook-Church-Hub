@@ -3245,6 +3245,7 @@ async function main() {
         };
         await firstStep();
         await page.waitForSelector('[data-view="mfa-choose"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no “How would you like to get your code?” screen after the password'));
+        const sentFrom = serverLog.length;
         await page.click('#choose-totp');
         await page.waitForSelector('[data-view="mfa-setup"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no setup screen after choosing the authenticator app'));
         // Until the second step, nothing else opens: the Hub sends them back to finish.
@@ -3266,9 +3267,15 @@ async function main() {
         await shot('setup-light'); await dark(true); await shot('setup-dark'); await dark(false);
         const secret = base32Decode(key);
         // A wrong code is refused with a plain message, and nothing opens.
+        await page.fill('#mfa-setup input[name=email_code]', '000000');
         await page.fill('#mfa-setup input[name=code]', '000000');
         await page.click('#mfa-setup button.primary');
         await page.waitForSelector('#error:not(.hidden)', { timeout: 4000 }).catch(() => problems.push('a wrong setup code got no message'));
+        // A password-only session also types the code emailed to the account (the screen says so).
+        if (!(await page.locator('#mfa-email-extra:not(.hidden)').count())) problems.push('the app setup screen doesn’t ask for the emailed code');
+        const mailed = await emailedCode(email, sentFrom);
+        if (!mailed) problems.push('no setup code was emailed');
+        await page.fill('#mfa-setup input[name=email_code]', mailed || '');
         await page.fill('#mfa-setup input[name=code]', hotp(secret, totpStep(Date.now())));
         await page.click('#mfa-setup button.primary');
         await page.waitForSelector('[data-view="mfa-backup"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no backup codes after the right code'));

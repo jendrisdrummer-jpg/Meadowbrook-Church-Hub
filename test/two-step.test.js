@@ -75,7 +75,7 @@ async function start({ key = KEY, dev = false, demo = false, rule = true } = {})
     const st = await call(s.cookie, 'POST', '/auth/mfa/setup/start', { method: 'totp' });
     assert.equal(st.status, 200);
     const secret = base32Decode(st.data.key);
-    const done = await call(s.cookie, 'POST', '/auth/mfa/setup/confirm', { code: totp(secret, clock.t) });
+    const done = await call(s.cookie, 'POST', '/auth/mfa/setup/confirm', { code: totp(secret, clock.t), email_code: mailedCode(email) });
     assert.equal(done.status, 200, JSON.stringify(done.data));
     return { secret, codes: done.data.backup_codes, cookie: s.cookie };
   };
@@ -182,7 +182,7 @@ test('setup: a code from the key turns it on, shows ten backup codes once, and t
   const wrong = await t.call(s.cookie, 'POST', '/auth/mfa/setup/confirm', { code: '000000' });
   assert.equal(wrong.status, 400);
   assert.equal((await t.call(s.cookie, 'GET', '/api/me')).status, 401, 'a wrong code lets nothing through');
-  const ok = await t.call(s.cookie, 'POST', '/auth/mfa/setup/confirm', { code: totp(secret, t.clock.t) });
+  const ok = await t.call(s.cookie, 'POST', '/auth/mfa/setup/confirm', { code: totp(secret, t.clock.t), email_code: mailedCode('admin@example.org') });
   assert.equal(ok.status, 200);
   assert.equal(ok.data.backup_codes.length, 10);
   assert.equal((await t.call(s.cookie, 'GET', '/api/me')).status, 200);
@@ -259,9 +259,12 @@ test('the connection limit holds across accounts', async () => {
   t.clock.t += 30000;
   const sa = await t.signIn('admin@example.org');
   const sf = await t.signIn('finance@example.org');
-  for (let i = 0; i < 3; i++) await t.call(sa.cookie, 'POST', '/auth/mfa/verify', { code: '111111' });
-  for (let i = 0; i < 2; i++) await t.call(sf.cookie, 'POST', '/auth/mfa/verify', { code: '222222' });
-  const r = await t.call(sa.cookie, 'POST', '/auth/mfa/verify', { code: totp(a.secret, t.clock.t) });
+  // (An IPv6 /64 is allowed five wrong tries; an IPv4 address, shared by an office, is allowed twenty: see L-a.)
+  const h = { 'x-forwarded-for': '2001:db8:1:1::1' };
+  const h2 = { 'x-forwarded-for': '2001:db8:1:1::2' };
+  for (let i = 0; i < 3; i++) await t.call(sa.cookie, 'POST', '/auth/mfa/verify', { code: '111111' }, h);
+  for (let i = 0; i < 2; i++) await t.call(sf.cookie, 'POST', '/auth/mfa/verify', { code: '222222' }, h2);
+  const r = await t.call(sa.cookie, 'POST', '/auth/mfa/verify', { code: totp(a.secret, t.clock.t) }, h);
   assert.equal(r.status, 429, 'five wrong tries from one address, whoever they were for');
   assert.ok(f);
 });
@@ -550,7 +553,7 @@ test('change how I get my code: needs the current second step, then setup again;
   // Now they choose the authenticator app.
   const st = await post(t, a.cookie, '/auth/mfa/setup/start', { method: 'totp' });
   assert.equal(st.status, 200);
-  const done = await post(t, a.cookie, '/auth/mfa/setup/confirm', { code: totp(base32Decode(st.data.key), t.clock.t) });
+  const done = await post(t, a.cookie, '/auth/mfa/setup/confirm', { code: totp(base32Decode(st.data.key), t.clock.t), email_code: mailedCode('admin@example.org') });
   assert.equal(done.data.backup_codes.length, 10);
   assert.equal(t.db.prepare('SELECT method FROM user_mfa WHERE user_id = ?').get(t.ids.admin).method, 'totp');
   assert.equal(audits(t.db, 'mfa.enable').length, 2);
@@ -685,7 +688,7 @@ test('H1: a waiting setup key is shown only to the session that started it', asy
   assert.equal((await t.call(b.cookie, 'POST', '/auth/mfa/setup/confirm', { code: codeA })).status, 400);
   assert.equal((await t.call(a.cookie, 'POST', '/auth/mfa/setup/confirm', { code: codeA })).status, 409);
   assert.equal((await t.call(b.cookie, 'GET', '/api/me')).status, 401);
-  assert.equal((await t.call(b.cookie, 'POST', '/auth/mfa/setup/confirm', { code: totp(base32Decode(kb), t.clock.t) })).status, 200);
+  assert.equal((await t.call(b.cookie, 'POST', '/auth/mfa/setup/confirm', { code: totp(base32Decode(kb), t.clock.t), email_code: mailedCode('admin@example.org') })).status, 200);
 });
 
 test('M2: an admin can’t reset their own two-step from the account screen', async () => {
@@ -703,7 +706,7 @@ test('M1: an email goes out when two-step is set up or reset, with no code or ke
   t.db.prepare("INSERT INTO settings (key, value) VALUES ('church_name', '\"Grace Church\"')").run();
   outbox.length = 0;
   const e = await t.enrol('finance@example.org');
-  const mails = () => outbox.filter((m) => m.to === 'finance@example.org');
+  const mails = () => outbox.filter((m) => m.to === 'finance@example.org' && /Two-step/.test(m.subject));
   assert.equal(mails().length, 1);
   assert.match(mails()[0].text, /Two-step sign-in was just set up on your Grace Church Hub account\./);
   assert.match(mails()[0].text, /If this wasn’t you, tell an admin straight away\./);
@@ -767,4 +770,56 @@ test('L3: backup codes are stored as an HMAC under a key from MB_MFA_KEY, not a 
   const before = backupHash(t.ids.admin, e.codes[0]);
   process.env.MB_MFA_KEY = `${KEY}-other`;
   assert.notEqual(backupHash(t.ids.admin, e.codes[0]), before, 'a different server key gives different hashes');
+});
+
+// ---------------------------------------------------------------- second review: M-A, L-a, L-b
+test('M-A: a password-only session can’t finish authenticator setup without the code emailed to the account’s own inbox', async () => {
+  const t = await start();
+  const s = await t.signIn('admin@example.org'); // first step only
+  const mark = outbox.length;
+  const st = await post(t, s.cookie, '/auth/mfa/setup/start', { method: 'totp' });
+  assert.equal(st.status, 200);
+  assert.equal(st.data.email_code, true, 'the screen is told to ask for the emailed code too');
+  const emailed = mailedCode('admin@example.org', mark);
+  assert.match(emailed, /^\d{6}$/);
+  const right = totp(base32Decode(st.data.key), t.clock.t);
+  assert.equal((await post(t, s.cookie, '/auth/mfa/setup/confirm', { code: right })).status, 400, 'the app code alone is not enough');
+  assert.equal((await post(t, s.cookie, '/auth/mfa/setup/confirm', { code: right, email_code: emailed === '000000' ? '111111' : '000000' })).status, 400);
+  assert.equal((await t.call(s.cookie, 'GET', '/api/me')).status, 401);
+  assert.equal(t.db.prepare('SELECT enabled_at FROM user_mfa WHERE user_id = ?').get(t.ids.admin).enabled_at, null, 'nothing was turned on');
+  assert.equal((await post(t, s.cookie, '/auth/mfa/setup/confirm', { code: right, email_code: emailed })).status, 200);
+  // A person already signed in (the switch is off) is not asked for it again.
+  const v = await start({ rule: false });
+  const a = await v.signIn('admin2@example.org');
+  const sv = await post(v, a.cookie, '/auth/mfa/setup/start', { method: 'totp' });
+  assert.equal(sv.data.email_code, undefined);
+  assert.equal((await post(v, a.cookie, '/auth/mfa/setup/confirm', { code: totp(base32Decode(sv.data.key), v.clock.t) })).status, 200);
+});
+
+test('L-a: five wrong tries on one account don’t lock out another on the same IPv4 address; the account itself still locks at five', async () => {
+  const t2 = await start({ key: '' });
+  const x = await signInEmail(t2, 'admin@example.org'); const y = await signInEmail(t2, 'admin2@example.org');
+  void x; void y;
+  const ax = await t2.signIn('admin@example.org');
+  const bx = await t2.signIn('admin2@example.org');
+  await post(t2, ax.cookie, '/auth/mfa/email/send'); const mark = outbox.length; await post(t2, bx.cookie, '/auth/mfa/email/send');
+  const good = mailedCode('admin2@example.org', mark);
+  for (let i = 0; i < 5; i++) assert.equal((await post(t2, ax.cookie, '/auth/mfa/verify', { code: '000001' })).status, 400);
+  assert.equal((await post(t2, ax.cookie, '/auth/mfa/verify', { code: '000001' })).status, 429, 'that account is locked at five');
+  assert.equal((await post(t2, bx.cookie, '/auth/mfa/verify', { code: good })).status, 200, 'the other account on the same address is not');
+  assert.equal(audits(t2.db, 'mfa.fail_lockout').length, 1);
+});
+
+test('L-b: one session asking for a new code doesn’t cancel another session’s code', async () => {
+  const t = await start({ key: '' });
+  await signInEmail(t, 'admin@example.org');
+  const a = await t.signIn('admin@example.org');
+  const b = await t.signIn('admin@example.org');
+  let mark = outbox.length;
+  await post(t, a.cookie, '/auth/mfa/email/send');
+  const codeA = mailedCode('admin@example.org', mark);
+  mark = outbox.length;
+  assert.equal((await post(t, b.cookie, '/auth/mfa/email/send')).status, 200);
+  assert.notEqual(mailedCode('admin@example.org', mark), codeA);
+  assert.equal((await post(t, a.cookie, '/auth/mfa/verify', { code: codeA })).status, 200, 'A’s code still works');
 });

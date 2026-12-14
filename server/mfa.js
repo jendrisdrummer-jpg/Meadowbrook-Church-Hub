@@ -151,12 +151,12 @@ export const EMAIL_CODE_MINUTES = 10;
 const emailCodeHash = (salt, userId, code) => crypto.createHash('sha256').update(`mfa-email:${salt}:${userId}:${code}`).digest('hex');
 const DUMMY_SALT = '0000000000000000';
 
-// A new 6-digit code for this person and session (any earlier one stops working). Returns the plain code, to be emailed and then forgotten.
+// A new 6-digit code for this person and session (that session's earlier ones stop working; other sessions' codes are left alone). Returns the plain code, to be emailed and then forgotten.
 export function issueEmailCode(db, userId, sessionHash, at) {
   const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
   const salt = crypto.randomBytes(8).toString('hex');
   tx(db, () => {
-    db.prepare('UPDATE mfa_email_codes SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(at.toISOString(), userId);
+    db.prepare('UPDATE mfa_email_codes SET used_at = ? WHERE user_id = ? AND session_hash = ? AND used_at IS NULL').run(at.toISOString(), userId, sessionHash);
     db.prepare('INSERT INTO mfa_email_codes (user_id, session_hash, salt, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(userId, sessionHash, salt, emailCodeHash(salt, userId, code), new Date(at.getTime() + EMAIL_CODE_MINUTES * 60e3).toISOString(), at.toISOString());
   });

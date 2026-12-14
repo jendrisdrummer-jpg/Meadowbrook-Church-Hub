@@ -155,6 +155,11 @@
         <button type="button" class="btn wide" id="mfa-copy-key" style="margin-top:8px">Copy the key</button>
       </div>
       <label class="field">The 6-digit code your app shows<input class="code-input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+      <div class="hidden" id="mfa-email-extra">
+        <p class="small" style="margin:0 0 8px" id="mfa-email-extra-help">To keep your account safe, we’ve also emailed you a code.</p>
+        <label class="field">The 6-digit code from the email<input class="code-input" type="text" name="email_code" inputmode="numeric" autocomplete="off" maxlength="7"></label>
+        <button type="button" class="btn wide" data-mfa-resend>Send a new code</button>
+      </div>
       <button class="btn primary wide">Turn on two-step sign-in</button>
       <div class="links"><button type="button" data-go-choose>Choose another way</button><button type="button" data-mfa-signout id="totp-out">Not now, sign out</button></div>
     </form>
@@ -396,6 +401,10 @@
         d.qr.rows.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === '1') path += `M${x + margin} ${y + margin}h1v1h-1z`; });
         qr.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + margin * 2} ${n + margin * 2}" shape-rendering="crispEdges" aria-hidden="true"><rect width="100%" height="100%" fill="#fff"/><path d="${path}" fill="#000"/></svg>`;
       }
+      const extra = Boolean(d.email_code);
+      $('#mfa-email-extra').classList.toggle('hidden', !extra);
+      $('#mfa-setup').email_code.required = extra;
+      if (extra) $('#mfa-email-extra-help').textContent = `To keep your account safe, we’ve also emailed a code to ${d.to}. It lasts ${d.minutes} minutes.`;
       error(''); view('mfa-setup');
     }
     async function startEmailSetup() {
@@ -444,7 +453,7 @@
     });
     $('#mfa-setup').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const r = await post('/auth/mfa/setup/confirm', { code: e.target.code.value });
+      const r = await post('/auth/mfa/setup/confirm', { code: e.target.code.value, email_code: e.target.email_code.value });
       if (!r.ok) { error(r.data.error || 'That code didn’t work. Please try again.'); e.target.code.select(); return; }
       error('');
       const list = $('#backup-list');

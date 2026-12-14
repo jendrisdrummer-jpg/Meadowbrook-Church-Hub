@@ -16,6 +16,7 @@ import {
 
 const TRIES = 5;
 const WINDOW = 15 * 60e3;
+const TRIES_V4 = 20; // per IPv4 address in 15 minutes (a church office shares one)
 const SENDS = 3; // emailed codes per account per 15 minutes
 export const TOO_MANY = 'Too many wrong codes. Wait about 15 minutes, then try again.';
 const TOO_MANY_SENDS = 'We’ve already sent a few codes. Check your inbox (and spam) for the newest one, or try again in about 15 minutes.';
@@ -35,7 +36,8 @@ export function mfaGate(req, res, next) {
 export default function mfaRoutes(app, db, { now = () => new Date() } = {}) {
   // Wrong codes only, per account and per connection (IPv6 /64, and /48 more loosely), as for the emailed codes.
   const limits = createLimiter();
-  const ipKeys = (ip) => [[`mfaip:${ipBucket(ip)}`, TRIES], ...(ipWide(ip) ? [[`mfaip:${ipWide(ip)}`, TRIES * 8]] : [])];
+  // A shared office address (IPv4) gets 20 wrong tries; an IPv6 /64 stays at 5, with the looser /48 bucket on top.
+  const ipKeys = (ip) => [[`mfaip:${ipBucket(ip)}`, /^(v6:|raw:)/.test(ipBucket(ip)) ? TRIES : TRIES_V4], ...(ipWide(ip) ? [[`mfaip:${ipWide(ip)}`, TRIES * 8]] : [])];
   const blocked = (userId, ip) => !limits.allowed(`mfa:${userId}`, TRIES, WINDOW) || ipKeys(ip).some(([k, max]) => !limits.allowed(k, max, WINDOW));
   const fail = (userId, ip) => {
     limits.record(`mfa:${userId}`, TRIES, WINDOW);
@@ -168,9 +170,13 @@ export default function mfaRoutes(app, db, { now = () => new Date() } = {}) {
       secret = newSecret();
       savePending(u.id, 'totp', sealSecret(secret, u.id), req.sessionHash);
     }
+    // A session that has only done the first step also needs a code from the account's own inbox to finish, so a stolen password alone
+    // can't enrol an attacker's phone. (When the server can't send mail this is skipped; see docs/security.md.)
+    const emailToo = Boolean(req.mfaUser) && canSendMail();
+    if (emailToo && !(await emailCode(req, res, u))) return;
     const issuer = churchName(db);
     const link = otpauthUrl(secret, u.email, issuer);
-    res.json({ method: 'totp', key: groupKey(secret), otpauth: link, qr: qrFor(secret, u.email, issuer), issuer, account: u.email });
+    res.json({ method: 'totp', ...(emailToo ? { email_code: true, to: maskEmail(u.email), minutes: EMAIL_CODE_MINUTES } : {}), key: groupKey(secret), otpauth: link, qr: qrFor(secret, u.email, issuer), issuer, account: u.email });
   });
 
   // Finishes setup: the first code proves the inbox, or the phone has the key. The authenticator app then gets ten backup codes, shown once.
@@ -186,8 +192,10 @@ export default function mfaRoutes(app, db, { now = () => new Date() } = {}) {
       if (!checkEmailCode(db, u.id, req.sessionHash, req.body?.code, now())) { fail(u.id, req.ip); return res.status(400).json({ error: WRONG_EMAIL }); }
     } else {
       step = null;
+      const needEmail = Boolean(req.mfaUser) && canSendMail();
       try { step = matchTotp(openSecret(row.secret_enc, u.id), req.body?.code, nowMs(), 0); } catch { return res.status(500).json({ error: 'We couldn’t check your code. Start the setup again.' }); }
       if (step === null) { fail(u.id, req.ip); return res.status(400).json({ error: WRONG }); }
+      if (needEmail && !checkEmailCode(db, u.id, req.sessionHash, req.body?.email_code, now())) { fail(u.id, req.ip); return res.status(400).json({ error: WRONG_EMAIL, email_code: true }); }
     }
     const codes = row.method === 'totp' ? newBackupCodes() : [];
     tx(db, () => {
