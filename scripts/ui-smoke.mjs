@@ -54,14 +54,14 @@ const ACCOUNTS = [['admin', 'pastor@meadowbrook.church'], ['staff', 'south@meado
 // The sidebar each role should see. The sidebar has four direct links, then areas that open their own sub-menu
 // (one visible item makes an area a plain link; none hides it). Rules: min role per item, Giving needs the Finance
 // flag, Announcements the announce flag. Each role lists the pages it can open; AREAS puts them in menu order.
-const EVERYDAY = ['Home', 'My schedule', 'Chat', 'Tasks'];
+const EVERYDAY = ['Home', 'My schedule', 'Calendar', 'Chat', 'Tasks']; // Calendar only for roles that see it (navWant drops it for the rest)
 // The run sets the church's own word for small groups (Settings → Church), so every screen shows it.
 const GROUPS = 'Life groups';
 const AREAS = [
   ['people', 'People', ['People', 'Teams', GROUPS, 'Connect cards']],
   ['sundays', 'Sundays', ['Services', 'Volunteer schedule', 'Songs', 'Templates', 'Attendance', 'Take attendance', 'Kids check-in', 'Check-in iPads']],
   ['grow', 'Grow', ['Courses', 'Bible studies']],
-  ['outreach', 'Outreach', ['Calendar', 'Events', 'Announcements', 'Forms']],
+  ['outreach', 'Outreach', ['Events', 'Announcements', 'Forms']],
   ['online', 'Online', ['Media', 'App', 'Website']],
   ['giving', 'Giving', ['Giving']],
 ];
@@ -83,7 +83,7 @@ const NAV_PAGES = {
 // What the top level should list for a role, and what each area with two or more pages should open to.
 function navWant(who) {
   const pages = NAV_PAGES[who];
-  const top = [...EVERYDAY];
+  const top = EVERYDAY.filter((n) => n !== 'Calendar' || pages.includes('Calendar'));
   const opens = [];
   for (const [key, name, items] of AREAS) {
     const mine = items.filter((i) => pages.includes(i));
@@ -361,7 +361,7 @@ async function main() {
           problems = [];
           await page.goto(`${base}/#/`);
           await page.waitForSelector('[data-nav] a');
-          const seen = await page.$$eval('[data-nav] a', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+          const seen = await page.$$eval('[data-nav] a, [data-nav] button.nav-area', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
           const links = await page.$$eval('[data-side-links] a', (as) => as.map((a) => a.textContent.trim()));
           const { top, opens } = navWant(who);
           if (seen.join('|') !== top.join('|')) problems.push(`top menu shows [${seen.join(', ')}] but should show [${top.join(', ')}]`);
@@ -380,12 +380,21 @@ async function main() {
             if (inside.join('|') !== area.items.join('|')) problems.push(`${area.name} shows [${inside.join(', ')}] but should show [${area.items.join(', ')}]`);
             const back = page.locator('[data-nav] [data-back]');
             if ((await back.getAttribute('aria-label')) !== 'Back to the main menu') problems.push(`${area.name}: back control has no "Back to the main menu" label`);
-            // Clicking an area also opened its first page.
-            await page.waitForSelector('[data-nav] a[aria-current="page"]', { timeout: 4000 }).catch(() => problems.push(`${area.name}: its first page did not open with the area (nothing marked current)`));
+            // Opening an area only swaps the sidebar: the page stays where it was (Home), and focus moves inside the sub-menu.
+            if ((await page.evaluate(() => location.hash)) !== '#/') problems.push(`${area.name}: clicking the area changed the page`);
+            if (!(await page.evaluate(() => { const a = document.activeElement; return !!a && !!a.closest('[data-nav]') && (a.matches('[data-nav] .nav-title ~ a') || a.matches('[data-back]')); }))) problems.push(`${area.name}: focus did not move into the sub-menu`);
+            // Picking a page opens it (People: Teams).
+            const pick = area.key === 'people' && area.items.includes('Teams') ? 'Teams' : area.items.find((i) => !['Kids check-in'].includes(i));
+            const link = page.locator('[data-nav] .nav-title ~ a', { has: page.locator(`span:text-is("${pick}")`) });
+            const want = await link.getAttribute('data-path');
+            await link.click();
+            await page.waitForFunction((w) => location.hash.slice(1).split('?')[0] === w, want, { timeout: 4000 }).catch(() => problems.push(`${area.name}: picking ${pick} did not open ${want}`));
+            if (!(await page.locator('[data-nav-title]').count())) problems.push(`${area.name}: the sub-menu closed after picking ${pick}`);
+            await page.waitForSelector('[data-nav] a[aria-current="page"]', { timeout: 4000 }).catch(() => problems.push(`${area.name}: ${pick} is not marked as the current page`));
             const hashBefore = await page.evaluate(() => location.hash);
             await back.click();
             if ((await page.evaluate(() => location.hash)) !== hashBefore) problems.push(`${area.name}: Back changed the page`);
-            const afterBack = await page.$$eval('[data-nav] a:not(.nav-home)', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
+            const afterBack = await page.$$eval('[data-nav] a:not(.nav-home), [data-nav] button.nav-area', (as) => as.map((a) => a.querySelector('span').textContent.trim()));
             if (afterBack.join('|') !== top.join('|')) problems.push(`Back from ${area.name} did not return to the top menu`);
             if (!(await page.evaluate((k) => document.activeElement?.dataset.area === k, area.key))) problems.push(`${area.name}: after Back, focus did not return to the area entry`);
           }
