@@ -18,7 +18,8 @@ export async function api(method, url, body) {
     const body = await res.clone().json().catch(() => null);
     if (body?.needs_mfa) {
       location.href = `/login?mfa=1&next=${encodeURIComponent(location.pathname + location.search + location.hash)}`;
-      throw new Error('Finish signing in with your code.');
+      // The page is on its way to the code screen. Never settle, so no caller's catch (several send people to /login) overrides it.
+      return new Promise(() => {});
     }
     if (!url.startsWith('/me')) {
       location.href = '/login';
