@@ -3231,7 +3231,8 @@ async function main() {
         await firstStep();
         await page.waitForSelector('[data-view="mfa-setup"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no setup screen after the password'));
         // Until the second step, nothing else opens: the Hub sends them back to finish.
-        await page.goto(`${base}/#/people`);
+        // (On the phone this is the member app's own page, so the way back after setup is the app.)
+        await page.goto(`${base}${size === 'phone' ? '/app/#/serve' : '/#/people'}`);
         await page.waitForURL(/\/login\?mfa=1/, { timeout: 6000 }).catch(() => problems.push('the Hub did not send a half-signed-in person to the second step'));
         await page.waitForSelector('[data-view="mfa-setup"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no setup screen on return'));
         const key = (await page.textContent('#mfa-key').catch(() => '')).trim();
@@ -3255,7 +3256,8 @@ async function main() {
         if ((await page.locator('#backup-list li').count()) !== 10) problems.push('there aren’t ten backup codes');
         await wide('the backup codes'); await shot('backup-light'); await dark(true); await shot('backup-dark'); await dark(false);
         await page.click('#backup-done');
-        await page.waitForURL(`${base}${dest}`, { timeout: 6000 }).catch(() => problems.push(`didn’t land on ${dest} after setup`));
+        // Back where they were headed (the page they tried), whatever its #-route.
+        await page.waitForURL((u) => u.pathname === dest, { timeout: 6000 }).catch(() => problems.push(`didn’t land on ${dest} after setup`));
         await page.waitForTimeout(900);
         if ((await page.evaluate(() => fetch('/api/me').then((r) => r.status))) !== 200) problems.push('the Hub is still closed after setup');
         // Sign out, sign in again: now it asks for a code. The next 30 seconds' code is accepted (the setup code is spent).
@@ -3268,7 +3270,7 @@ async function main() {
         await page.waitForSelector('#error:not(.hidden)', { timeout: 4000 }).catch(() => problems.push('a wrong code got no message'));
         await page.fill('#mfa input[name=code]', hotp(secret, totpStep(Date.now()) + 1));
         await page.click('#mfa button.primary');
-        await page.waitForURL(`${base}${dest}`, { timeout: 6000 }).catch(() => problems.push(`didn’t land on ${dest} after the code`));
+        await page.waitForURL((u) => u.pathname === dest, { timeout: 6000 }).catch(() => problems.push(`didn’t land on ${dest} after the code`));
         await page.waitForTimeout(900);
         if ((await page.evaluate(() => fetch('/api/me').then((r) => r.status))) !== 200) problems.push('the Hub is closed after a right code');
         results.push({ area: 'login', page: `two-step sign-in (set up, then a code; next=${dest})`, who: 'finance', size, ok: !problems.length, problems, screenshot: `login-two-step-${size}-setup-light.png` });
