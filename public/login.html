@@ -24,6 +24,14 @@
     .links button { background: none; border: 0; color: var(--accent-text); font: inherit; cursor: pointer; padding: 2px; }
     .login .check input { width: 20px; height: 20px; accent-color: var(--accent); }
     #error:focus { outline: none; }
+    /* Two-step sign-in. The QR code is always black on white (a code read from a dark page won't scan) with its own quiet margin. */
+    .login .view h2 { font-size: 1.25rem; margin: 0; }
+    .login .steps { display: grid; gap: 10px; margin: 0; padding-left: 1.3em; font-size: 0.9375rem; }
+    .qr { background: #fff; border-radius: 12px; padding: 10px; width: min(240px, 100%); margin: 0 auto; box-sizing: border-box; }
+    .qr svg { display: block; width: 100%; height: auto; }
+    .mfa-key { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.0625rem; letter-spacing: .06em; text-align: center; overflow-wrap: anywhere; padding: 10px; border: 1px solid var(--line); border-radius: 10px; user-select: all; }
+    .backup-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1rem; }
+    .backup-codes li { padding: 8px 6px; border: 1px solid var(--line); border-radius: 8px; text-align: center; user-select: all; }
     .code-input { font-size: 1.625rem; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
     .names { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; }
     html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -95,6 +103,76 @@
       <div class="links"><button type="button" data-resend>Send a new code</button><button type="button" data-go="signin">Back to sign in</button></div>
     </form>
 
+
+    <!-- Two-step sign-in, step 2: the emailed code, or the code from the authenticator app (or a backup code) -->
+    <form class="view hidden" data-view="mfa" id="mfa">
+      <h2>Enter your code</h2>
+      <p class="small" style="margin:0" id="mfa-help">Open your authenticator app and type the 6-digit code it shows for this church.</p>
+      <label class="field"><span id="mfa-label">6-digit code</span><input class="code-input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label>
+      <button class="btn primary wide">Continue</button>
+      <div class="links">
+        <button type="button" id="mfa-resend" class="hidden" data-mfa-resend>Send a new code</button>
+        <button type="button" id="mfa-toggle">Use a backup code instead</button>
+        <button type="button" data-mfa-signout>Sign out</button>
+      </div>
+      <p class="muted small" style="margin:0;text-align:center" id="mfa-lost">Lost your phone and your backup codes? Ask another admin to reset your two-step sign-in.</p>
+    </form>
+
+    <!-- Two-step sign-in, first time: how would they like to get the code? -->
+    <div class="view hidden" data-view="mfa-choose" id="mfa-choose">
+      <h2>How would you like to get your code?</h2>
+      <p class="small" style="margin:0">Because you look after important parts of the church’s hub, we ask for a short code each time you sign in. It keeps everyone’s information safe even if a password is ever guessed.</p>
+      <button type="button" class="btn primary wide" id="choose-email">Email me a code (easiest)</button>
+      <button type="button" class="btn wide" id="choose-totp">Use an authenticator app (strongest)</button>
+      <p class="muted small hidden" id="choose-note" style="margin:0"></p>
+      <p class="muted small hidden" id="choose-google" style="margin:0">You sign in with Google, so the best protection is turning on 2-Step Verification in your Google account too.</p>
+      <div class="links"><button type="button" id="choose-out">Not now, sign out</button></div>
+    </div>
+
+    <!-- Two-step sign-in, first time, by email: confirm with one emailed code -->
+    <form class="view hidden" data-view="mfa-email-setup" id="mfa-email-setup">
+      <h2>Check your email</h2>
+      <p class="small" style="margin:0" id="email-setup-help">We sent a 6-digit code to your email address. Type it here to turn on two-step sign-in.</p>
+      <label class="field">6-digit code<input class="code-input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+      <button class="btn primary wide">Turn on two-step sign-in</button>
+      <div class="links"><button type="button" data-mfa-resend>Send a new code</button><button type="button" data-go-choose>Choose another way</button></div>
+    </form>
+
+    <!-- Two-step sign-in, first time: add the account to an authenticator app, then confirm with a code -->
+    <form class="view hidden" data-view="mfa-setup" id="mfa-setup">
+      <h2>Add your authenticator app</h2>
+      <p class="small" style="margin:0">This takes about two minutes. You’ll also get ten backup codes in case you ever lose your phone.</p>
+      <ol class="steps">
+        <li><b>Get a free authenticator app</b> if you don’t have one. Google Authenticator and Microsoft Authenticator both work. iPhones also have one built in: the Passwords app.</li>
+        <li><b>Add this account.</b> Scan the picture with the app, or on this phone tap the button below. You can also type the key in by hand.</li>
+        <li><b>Type the 6-digit code</b> the app shows.</li>
+      </ol>
+      <div class="qr hidden" id="mfa-qr" role="img" aria-label="A QR code for your authenticator app. The same key is written out below."></div>
+      <a class="btn wide" id="mfa-link" href="#" rel="noopener">Open in my authenticator app</a>
+      <div>
+        <div class="muted small" style="margin-bottom:4px">Or type this key into the app:</div>
+        <div class="mfa-key" id="mfa-key" aria-label="Your key"></div>
+        <button type="button" class="btn wide" id="mfa-copy-key" style="margin-top:8px">Copy the key</button>
+      </div>
+      <label class="field">The 6-digit code your app shows<input class="code-input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+      <div class="hidden" id="mfa-email-extra">
+        <p class="small" style="margin:0 0 8px" id="mfa-email-extra-help">To keep your account safe, we’ve also emailed you a code.</p>
+        <label class="field">The 6-digit code from the email<input class="code-input" type="text" name="email_code" inputmode="numeric" autocomplete="off" maxlength="7"></label>
+        <button type="button" class="btn wide" data-mfa-resend>Send a new code</button>
+      </div>
+      <button class="btn primary wide">Turn on two-step sign-in</button>
+      <div class="links"><button type="button" data-go-choose>Choose another way</button><button type="button" data-mfa-signout id="totp-out">Not now, sign out</button></div>
+    </form>
+
+    <!-- Two-step sign-in, after setup: the ten one-time backup codes, shown once -->
+    <div class="view hidden" data-view="mfa-backup" id="mfa-backup">
+      <h2>Save your backup codes</h2>
+      <p class="small" style="margin:0">Two-step sign-in is on. If you ever lose your phone, you can type one of these instead of an app code. Each works <b>once</b>. Keep them somewhere safe, like a password manager. We can’t show them again.</p>
+      <ul class="backup-codes" id="backup-list" aria-label="Your backup codes"></ul>
+      <button type="button" class="btn wide" id="backup-copy">Copy the codes</button>
+      <button type="button" class="btn primary wide" id="backup-done">I’ve saved these</button>
+    </div>
+
     <form id="dev" class="hidden">
       <label class="field">Email (test sign-in, no password)<input type="email" name="email" required placeholder="you@meadowbrook.church"></label>
       <button class="btn">Test sign-in</button>
@@ -134,6 +212,8 @@
     let mode = 'code'; // or 'create'
     const view = (name) => {
       document.querySelectorAll('[data-view]').forEach((v) => v.classList.toggle('hidden', v.dataset.view !== name));
+      // The laptop-only test sign-in form stays out of the way on the two-step screens.
+      $('#dev').classList.toggle('hidden', name.startsWith('mfa') || !$('#dev').dataset.on);
       const first = document.querySelector(`[data-view="${name}"] input:not([type=hidden])`);
       if (first && name !== 'signin') setTimeout(() => first.focus(), 50);
     };
@@ -160,6 +240,7 @@
     $('#or').classList.toggle('hidden', !(google && opts.email));
     $('#create-link').classList.toggle('hidden', !opts.signups);
     $('#dev').classList.toggle('hidden', !opts.dev);
+    if (opts.dev) $('#dev').dataset.on = '1';
     $('#none').classList.toggle('hidden', google || opts.email || opts.dev || Boolean(opts.demo));
     // Public demo: a button for each made-up account, and one that opens the member app as a volunteer.
     if (opts.demo) {
@@ -201,7 +282,7 @@
       e.preventDefault();
       const f = e.target;
       const r = await post('/auth/password', { email: f.email.value, password: f.password.value });
-      if (r.ok) { location.href = next; return; }
+      if (r.ok) { if (r.data.needs_mfa) return enterMfa(); location.href = next; return; }
       error(r.data.error);
       for (const input of [f.email, f.password]) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', 'error'); }
       $('#error').focus();
@@ -235,7 +316,7 @@
       const f = e.target;
       if (!$('#verify-names').classList.contains('hidden')) names = { first_name: f.first_name.value.trim(), last_name: f.last_name.value.trim() };
       const r = await post('/auth/code/verify', { email, code: f.code.value, password: f.password.value, ...names });
-      if (r.ok) { location.href = next; return; }
+      if (r.ok) { if (r.data.needs_mfa) return enterMfa(); location.href = next; return; }
       if (r.data.need_name) {
         $('#verify-names').classList.remove('hidden');
         f.first_name.required = true;
@@ -246,6 +327,147 @@
       if (r.data.need_password) { f.password.focus(); info(r.data.error); return; }
       error(r.data.error);
     });
+
+
+    // ---------------------------------------------------------------- two-step sign-in (admins and Finance holders)
+    // The server decides who needs it. Here: ask for the code, or walk through setup the first time, then continue to `next`.
+    // Works the same inside the member app's shell. Nothing here keeps a code or key after the page is left.
+    const copyText = async (text) => {
+      try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through to the old way */ }
+      const t = document.createElement('textarea');
+      t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.append(t); t.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch { /* not allowed */ }
+      t.remove();
+      return ok;
+    };
+    let mfaStatus = {};
+    let voluntary = false; // signed in already, setting it up by choice (the church hasn't switched the rule on): "Not now" goes back to the app
+    async function enterMfa() {
+      error(''); info('');
+      const res = await fetch('/auth/mfa/status');
+      if (!res.ok) { view('signin'); return; } // not signed in (any more)
+      const s = await res.json().catch(() => ({}));
+      mfaStatus = s; voluntary = Boolean(s.voluntary);
+      if (s.state === 'verify') { $('#sub').textContent = 'One more step'; await showVerify(s); return; }
+      if (s.state === 'setup') { $('#sub').textContent = voluntary ? 'Two-step sign-in' : 'One more step'; showChoose(s); return; }
+      location.href = next; // nothing more to do
+    }
+    const leaveText = () => (voluntary ? 'Not now' : 'Not now, sign out');
+    function showChoose(s) {
+      error(''); info('');
+      const m = s.methods || {};
+      $('#choose-email').disabled = m.email === false;
+      $('#choose-totp').disabled = m.totp === false;
+      const note = $('#choose-note');
+      note.textContent = m.email === false ? 'Email isn’t set up on this server yet, so we can’t email a code. Ask the church office.' : m.totp === false ? 'The authenticator app isn’t available on this server yet. Emailing a code works now.' : '';
+      note.classList.toggle('hidden', !note.textContent);
+      $('#choose-google').classList.toggle('hidden', !s.google);
+      $('#choose-out').textContent = leaveText();
+      $('#totp-out').textContent = leaveText();
+      view('mfa-choose');
+    }
+    async function sendMfaCode(quiet = false) {
+      const r = await post('/auth/mfa/email/send', {});
+      if (r.ok) { if (quiet) info(''); else info(`We sent a new code to ${r.data.to}. It lasts ${r.data.minutes} minutes. Use the newest email.`); error(''); }
+      else error(r.data.error || 'We couldn’t send a code. Please try again.');
+      return r.ok;
+    }
+    async function showVerify(s) {
+      setBackupMode(false);
+      const email = s.method === 'email';
+      $('#mfa-toggle').classList.toggle('hidden', email);
+      $('#mfa-resend').classList.toggle('hidden', !email);
+      $('#mfa-lost').textContent = email ? 'Can’t get the email? Ask another admin to reset your two-step sign-in.' : 'Lost your phone and your backup codes? Ask another admin to reset your two-step sign-in.';
+      $('#mfa-help').textContent = email
+        ? `${s.fallback ? 'We can’t check your authenticator app right now, so we’re emailing you a code instead. ' : ''}We’re emailing a 6-digit code to ${s.to}. It lasts 10 minutes. Type it here.`
+        : 'Open your authenticator app and type the 6-digit code it shows for this church.';
+      view('mfa');
+      if (email) await sendMfaCode(true);
+    }
+    async function startSetup() {
+      const res = await fetch('/auth/mfa/setup/start', { method: 'POST', headers: { 'content-type': 'application/json', 'x-mb': '1' }, body: JSON.stringify({ method: 'totp' }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { showChoose(mfaStatus); error(d.error || 'We couldn’t start two-step setup. Please try again.'); return; }
+      $('#mfa-key').textContent = d.key;
+      $('#mfa-link').classList.toggle('hidden', !/^otpauth:\/\//.test(d.otpauth || ''));
+      if (/^otpauth:\/\//.test(d.otpauth || '')) $('#mfa-link').href = d.otpauth;
+      const qr = $('#mfa-qr');
+      qr.classList.toggle('hidden', !d.qr);
+      if (d.qr) {
+        // Built from numbers only (the server's 0/1 rows), never from text.
+        const n = d.qr.size; const margin = 2; let path = '';
+        d.qr.rows.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === '1') path += `M${x + margin} ${y + margin}h1v1h-1z`; });
+        qr.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + margin * 2} ${n + margin * 2}" shape-rendering="crispEdges" aria-hidden="true"><rect width="100%" height="100%" fill="#fff"/><path d="${path}" fill="#000"/></svg>`;
+      }
+      const extra = Boolean(d.email_code);
+      $('#mfa-email-extra').classList.toggle('hidden', !extra);
+      $('#mfa-setup').email_code.required = extra;
+      if (extra) $('#mfa-email-extra-help').textContent = `To keep your account safe, we’ve also emailed a code to ${d.to}. It lasts ${d.minutes} minutes.`;
+      error(''); view('mfa-setup');
+    }
+    async function startEmailSetup() {
+      const r = await post('/auth/mfa/setup/start', { method: 'email' });
+      if (!r.ok) { showChoose(mfaStatus); error(r.data.error || 'We couldn’t send a code. Please try again.'); return; }
+      $('#email-setup-help').textContent = `We sent a 6-digit code to ${r.data.to}. It lasts ${r.data.minutes} minutes. Type it here to turn on two-step sign-in.`;
+      error(''); info(''); view('mfa-email-setup');
+    }
+    $('#choose-email').addEventListener('click', startEmailSetup);
+    $('#choose-totp').addEventListener('click', startSetup);
+    document.querySelectorAll('[data-go-choose]').forEach((b) => b.addEventListener('click', () => showChoose(mfaStatus)));
+    document.querySelectorAll('[data-mfa-resend]').forEach((b) => b.addEventListener('click', () => sendMfaCode(false)));
+    $('#mfa-email-setup').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await post('/auth/mfa/setup/confirm', { code: e.target.code.value });
+      if (!r.ok) { error(r.data.error || 'That code didn’t work. Please try again.'); e.target.code.select(); return; }
+      location.href = next;
+    });
+    let backupMode = false;
+    function setBackupMode(on) {
+      backupMode = on;
+      const f = $('#mfa');
+      f.code.value = '';
+      f.code.inputMode = on ? 'text' : 'numeric';
+      f.code.autocomplete = on ? 'off' : 'one-time-code';
+      f.code.classList.toggle('code-input', !on);
+      $('#mfa-label').textContent = on ? 'Backup code' : '6-digit code';
+      $('#mfa-toggle').textContent = on ? 'Use my authenticator app instead' : 'Use a backup code instead';
+    }
+    $('#mfa-toggle').addEventListener('click', () => {
+      setBackupMode(!backupMode);
+      $('#mfa-help').textContent = backupMode ? 'Type one of the backup codes you saved. Each works once.' : 'Open your authenticator app and type the 6-digit code it shows for this church.';
+      error(''); $('#mfa').code.focus();
+    });
+    $('#mfa').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await post('/auth/mfa/verify', { code: e.target.code.value });
+      if (r.ok) {
+        // A backup code was just spent: say how many are left before moving on, so it isn't a surprise later.
+        if (typeof r.data.backup_left === 'number' && r.data.backup_left <= 3) { info(`That backup code is used up. You have ${r.data.backup_left} left. Set up two-step again from your menu (Change how I get my code) to get new ones.`); await new Promise((go) => setTimeout(go, 2500)); }
+        location.href = next; return;
+      }
+      if (r.data.setup) return enterMfa();
+      error(r.data.error || 'That code didn’t work. Please try again.');
+      e.target.code.select();
+    });
+    $('#mfa-setup').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await post('/auth/mfa/setup/confirm', { code: e.target.code.value, email_code: e.target.email_code.value });
+      if (!r.ok) { error(r.data.error || 'That code didn’t work. Please try again.'); e.target.code.select(); return; }
+      error('');
+      const list = $('#backup-list');
+      list.replaceChildren(...r.data.backup_codes.map((c) => Object.assign(document.createElement('li'), { textContent: c })));
+      view('mfa-backup');
+      $('#backup-done').focus();
+    });
+    $('#mfa-copy-key').addEventListener('click', async () => { info((await copyText($('#mfa-key').textContent.replace(/\s/g, ''))) ? 'Key copied.' : 'Couldn’t copy. Select the key and copy it by hand.'); });
+    $('#backup-copy').addEventListener('click', async () => { info((await copyText([...$('#backup-list').children].map((li) => li.textContent).join('\n'))) ? 'Codes copied. Paste them somewhere safe.' : 'Couldn’t copy. Select the codes and copy them by hand.'); });
+    $('#backup-done').addEventListener('click', () => { location.href = next; });
+    $('#choose-out').addEventListener('click', async () => { if (voluntary) { location.href = next; return; } await signOut(); });
+    async function signOut() { await post('/auth/logout', {}); error(''); info(''); $('#sub').textContent = inApp ? 'Sign in to see when you’re serving, and get notifications.' : 'Church Hub'; view('signin'); }
+    document.querySelectorAll('[data-mfa-signout]').forEach((b) => b.addEventListener('click', async () => { if (voluntary && b.id === 'totp-out') { location.href = next; return; } await signOut(); }));
+    if (q.get('mfa') === '1') await enterMfa();
 
     $('#dev').addEventListener('submit', async (e) => {
       e.preventDefault();

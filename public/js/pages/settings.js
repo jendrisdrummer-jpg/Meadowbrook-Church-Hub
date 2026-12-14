@@ -5,6 +5,7 @@ import { course, coursesLc } from '../labels.js';
 import { gradeLabel } from '../checkin-rules.js';
 import { backups } from './settings-backups.js';
 import { brandWarnings, suggestShade } from '../contrast.js';
+import { resetTwoStep } from '../two-step.js';
 import { PALETTE_ROLES, PALETTE_ROLE_NAMES, fillPalette, readableOn } from '../palette.js';
 
 // What each optional colour is for, in plain words (Settings → Church, "More colours").
@@ -421,7 +422,12 @@ async function accounts(panel, q = '') {
   };
   const limited = limitedAdmin();
   const mine = state.me.campusIds || [];
-  mount(panel, html`${limited ? html`<div class="alert small" data-scope-note>${SCOPE_NOTE} You can manage accounts for your own campuses.</div>` : html`<form class="card stack" style="max-width:820px" data-signin>
+  mount(panel, html`${list.mfa_key === false && !state.me.demo ? html`<div class="alert warn small" data-mfa-key>The authenticator app can’t be used for now: the server has no <code>MB_MFA_KEY</code> (or it’s too short). Emailed codes still work, and anyone already on the app is sent an emailed code instead. Add a long random value in Render → Environment to turn the app back on. Settings → Checks shows more.</div>` : ''}${html`<div class="card stack" style="max-width:820px" data-two-step-rule>
+    <h2>Two-step sign-in</h2>
+    <label class="check"><input type="checkbox" name="require_two_step" ${s.require_two_step ? 'checked' : ''}> Require two-step sign-in for admins and people with the Finance switch</label>
+    <p class="muted small" style="margin:0">They sign in as usual, then type a code we email them or one from an authenticator app. While this is off, nobody is held up; anyone who sets it up from their menu is still asked for it. Before turning it on, make sure the admins can get email at the address on their account.${limited ? ' A campus-limited admin can turn this on but not off.' : ''}</p>
+    <p class="small" style="margin:0" data-two-step-count aria-live="polite"></p>
+  </div>`}${limited ? html`<div class="alert small" data-scope-note>${SCOPE_NOTE} You can manage accounts for your own campuses.</div>` : html`<form class="card stack" style="max-width:820px" data-signin>
     <h2>Who can sign in</h2>
     ${auth.email === false && !state.me.demo ? html`<div class="alert warn small">Email sign-in (codes and passwords) isn’t set up yet, so people can only use Google. Add <code>MB_SMTP_USER</code> and <code>MB_SMTP_PASS</code> in your host’s settings (see README → Email).</div>` : ''}
     <label class="field">On their own, with Google or their email<select name="sign_in_policy">${options([
@@ -488,6 +494,15 @@ async function accounts(panel, q = '') {
     ${list.shared_emails.map((g) => html`<div style="padding:8px 0;border-top:1px solid var(--line, rgba(128,128,128,.25))"><div class="small" style="overflow-wrap:anywhere"><b>${g.email}</b></div>
       ${g.people.map((p) => html`<div class="small"><a href="#/people/${p.id}">${p.name}</a>${p.campus ? html` <span class="muted">· ${p.campus}</span>` : ''}</div>`)}</div>`)}
   </details>` : ''}`);
+  const rule = panel.querySelector('[name=require_two_step]');
+  if (rule) rule.onchange = async () => {
+    const note = panel.querySelector('[data-two-step-count]');
+    try {
+      const r = await put('/two-step/rule', { on: rule.checked });
+      note.textContent = rule.checked ? (r.missing ? `On. ${r.missing} of ${r.required} admins and Finance holders haven’t set it up yet; they’ll be asked at their next sign-in.` : 'On. Everyone who needs it has set it up.') : 'Off. Nobody is held up for a second step unless they set it up themselves.';
+      toast(rule.checked ? 'Two-step sign-in is now required.' : 'Two-step sign-in is no longer required.', 'good');
+    } catch (err) { rule.checked = !rule.checked; fail(err); }
+  };
   const signin = panel.querySelector('[data-signin]');
   if (signin) signin.onsubmit = async (e) => {
     e.preventDefault();
@@ -521,6 +536,8 @@ async function accounts(panel, q = '') {
         <div class="row"><span>Person: <b data-person>${personLabel || 'not linked'}</b></span><button type="button" class="btn small" data-link>Link to person…</button>${personId ? html`<button type="button" class="btn small ghost" data-unlink>Unlink</button>` : ''}</div>
         ${u.id ? html`<label class="check"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Can sign in</label>` : ''}
         ${u.id ? html`<p class="muted small" style="margin:0">${u.has_password ? 'Signs in with email and password (or Google).' : 'Hasn’t set a password; signs in with Google or an emailed code.'}</p>
+          ${u.mfa_required || u.mfa_on ? html`<div class="stack" style="gap:6px" data-two-step><p class="muted small" style="margin:0"><b>Two-step sign-in:</b> ${u.mfa_on ? 'on.' : 'not set up yet. They’ll be asked at their next sign-in.'}</p>
+            ${u.mfa_on && !limited ? html`<div><button type="button" class="btn small" data-mfa-reset>Reset two-step sign-in</button></div>` : ''}</div>` : ''}
           <div><button type="button" class="btn danger small" data-delete>${icon('trash')} Delete account</button></div>` : ''}
       </div>`,
       onOpen: (d, close) => {
@@ -537,6 +554,7 @@ async function accounts(panel, q = '') {
           if (!(await confirm('Delete this account?', `${u.email} can’t sign in until they set up again (as a volunteer, if they’re in People). Their record in People, attendance and serving history stay.`))) return;
           try { await del(`/users/${u.id}`); toast('Account deleted.'); close('deleted'); } catch (err) { fail(err); }
         });
+        d.querySelector('[data-mfa-reset]')?.addEventListener('click', async () => { if (await resetTwoStep(u.id, u.email)) close('reset'); });
         d.querySelector('[data-unlink]')?.addEventListener('click', (e) => {
           personId = null; d.querySelector('[data-person]').textContent = 'not linked'; e.target.remove();
         });

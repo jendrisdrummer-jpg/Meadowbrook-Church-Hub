@@ -254,6 +254,24 @@ Events: `release_id` on `POST/PATCH /calendar/events`: a planner of a batch that
 `PATCH /settings` also takes `account_contact` (text, up to 200 on the form, 500 on the server): who the screen tells people to contact.
 Tests: `test/account-deletion.test.js`. Rules: [permissions.md](permissions.md#delete-my-account-a-request-an-admin-reviews-apple-511v-owner-approved-1-dec-2026).
 
+### Two-step sign-in (`mfa-routes.js`, `routes/setup.js`)
+
+All under `/auth/mfa/` (outside `/api`, so a session still waiting for its second step can reach them), JSON, `x-mb` on writes.
+
+| Route | Guard | What it does |
+|---|---|---|
+| `GET /auth/mfa/status` | any session | `{state, method, fallback, methods:{email,totp}, enrolled, to, google, rule, voluntary?}`. `state`: `none` (not required), `verify` or `setup` (waiting), `done`, or `setup` with `voluntary` (signed in, not set up, the church hasn't switched the rule on). `method` is what the second step is right now (`email`, `totp`, or null); `fallback` is true for an authenticator-app person asked for an emailed code because `MB_MFA_KEY` can't be used. `to` is the masked address; `google` is true when the session started with Google. 401 when signed out |
+| `POST /auth/mfa/email/send` | a required person (waiting or signed in) | Emails a fresh 6-digit code to the account's address, tied to this session, valid 10 minutes (an earlier one stops working). 429 after 3 sends in 15 minutes per account (and 12 per connection); 503 when the server can't send email. `{ok, to, minutes}` |
+| `POST /auth/mfa/verify` `{code}` | a session waiting for the second step | The emailed code, an authenticator code or a backup code (by the person's method). 400 wrong, 429 after 5 wrong in 15 minutes per account or connection. A backup code while the key is unusable gets 400 “use the emailed code” and isn't counted. `{ok, backup_left?}`; the session cookie is replaced |
+| `POST /auth/mfa/setup/start` `{method?}` | a required person, not yet set up | `method` is `email` (the default) or `totp`. Email: saves a waiting setup for this session and emails the first code, `{method, to, minutes}`. Authenticator: `{method, key, otpauth, qr:{size,rows}|null, issuer, account}`; a refresh in the same session shows the same key, another session gets a new one. 400 for any other method; 503 `{key_missing}` for `totp` without `MB_MFA_KEY`; 409 if already on |
+| `POST /auth/mfa/setup/confirm` `{code, email_code?}` | same session that started | From a session that has only done the first step, the authenticator method also needs `email_code` (start emails it; skipped when the server can't send mail). The first code turns it on: an emailed code for the email method (no backup codes, `backup_codes: []`), an app code for the authenticator (returns `{backup_codes:[10]}` once). The session is through. Audited `mfa.enable` (`{id, method}`); a notice email goes to the account |
+| `POST /auth/mfa/restart` `{code}` | a session that has passed the step | “Change how I get my code” (and a new phone): a current code (emailed, app or backup; ask for an emailed one with `email/send` first) clears the two-step; setup starts again with the choice. Audited `mfa.reset`; a notice email goes out |
+| `PUT /api/two-step/rule` `{on}` | admin; turning it **off** also needs an admin who covers every campus | The rollout switch (setting `require_two_step`, default off). Behind the second step like every route. Audited `mfa.rule` (`{on}`). `{ok, on, required, missing}` |
+| `POST /api/users/:id/mfa-reset` | admin, campus rules as `DELETE /users/:id` | Clears that account's two-step and puts its sessions back to waiting; a notice email goes to the account. 409 if it has none. **403 for your own account** (“Open your menu and choose Change how I get my code, or ask another admin”). Audited `mfa.reset` (ids only) |
+
+`/api/me` also returns `mfa: {required, enrolled, method, available}` (`available` is whether the authenticator app can be used, i.e. `MB_MFA_KEY` is usable); `GET /api/settings` adds `require_two_step` (read-only there); `GET /api/users` adds `mfa_on`, `mfa_required` per account and `mfa_key`; a person's `account` (on `GET /people/:id`) adds the same two. While the second step is waiting, **every** `/api` route (`/api/me` too) answers 401 `{needs_mfa:true}`; `public/js/lib.js` sends the person to `/login?mfa=1&next=…`. `POST /auth/password`, `POST /auth/code/verify` answer `needs_mfa`; the Google callback redirects to `/login?mfa=1`.
+Rules: [permissions.md](permissions.md#two-step-sign-in-owner-decision-14-dec-2026); design: [security.md](security.md). Tests: `test/two-step.test.js`, `test/qr.test.js`.
+
 ## Integrations
 
 Every integration is optional and off until its variables are set. Each has an override used only
@@ -274,7 +292,7 @@ without the owner's approval.**
 
 Public demo only (`MB_PUBLIC_DEMO=1`, see [public-demo.md](public-demo.md)): `POST /auth/demo` `{ who: pastor|staff|leader|volunteer }` signs into a fixed made-up account (404 when the flag is off); `/auth/options` gains `demo`; `/me` gains `demo: true`; upload and integration routes answer 403 "Not available in the demo." `MB_DEMO_DIR` moves the throwaway database folder.
 
-Other environment variables: `PORT`, `MB_DB`, `MB_UPLOADS`, `MB_BACKUP_PASSWORD`,
+Other environment variables: `PORT`, `MB_DB`, `MB_UPLOADS`, `MB_BACKUP_PASSWORD`, `MB_MFA_KEY` (two-step sign-in; 32 or more random characters),
 `MB_BACKUP_DIR`, `MB_ADMIN_EMAILS`, `MB_DEV_LOGIN` (never in production). See `.env.example`.
 
 Browser libraries loaded from a CDN at run time: YouTube's iframe API and hls.js (pinned) in

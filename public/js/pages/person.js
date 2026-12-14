@@ -4,6 +4,7 @@ import { state, can, setTitle, go, campusName, visibleCampuses, groupWords } fro
 import { gradeLabel, ageLabel } from '../checkin-rules.js';
 import { course, coursesLc } from '../labels.js';
 import { drawProfile } from '../profile.js';
+import { resetTwoStep } from '../two-step.js';
 import { drawStudiesCard } from '../studies-card.js';
 import { editRule, ruleText, setBy } from '../serving-rule.js';
 
@@ -423,7 +424,10 @@ async function accessDialog(p) {
   const mine = state.me.campusIds || [];
   let touched = false; // a limited admin sends the campus list only if they changed it
   return dialog({
-    onOpen: (d) => exclusiveCampusBoxes(d, () => { touched = true; }),
+    onOpen: (d, close) => {
+      exclusiveCampusBoxes(d, () => { touched = true; });
+      d.querySelector('[data-mfa-reset]')?.addEventListener('click', async () => { if (await resetTwoStep(a.id, a.email)) close(true); });
+    },
     title: `${displayName(p)}’s access`,
     body: html`<div class="stack">
       ${p.account ? html`<p class="muted small" style="margin:0">Signs in as ${a.email}${a.has_password ? ' (email and password, or Google)' : ''}.</p>`
@@ -441,6 +445,8 @@ async function accessDialog(p) {
       <label class="check"><input type="checkbox" name="life_groups" ${a.life_groups ? 'checked' : ''}> <span><b>${groupWords().many} team</b>: sees all ${groupWords().many.toLowerCase()} at the campuses ticked above, makes and edits them, sets leaders, adds and removes members, and sees members’ phone numbers and emails. Nothing else: no teams, no People, no notes or medical details. Needs a campus ticked.</span></label>
       <label class="check"><input type="checkbox" name="courses" ${a.courses ? 'checked' : ''}> <span><b>${course()} managers</b>: can create and edit ${coursesLc()} at the campuses ticked above, enrol people, name managers, take attendance and see progress and scores, and nothing else in the Hub. Staff and admins already can. Needs a campus ticked, or All campuses for ${coursesLc()} that belong to the whole church.</span></label>
       ${p.account ? html`<label class="check"><input type="checkbox" name="active" ${a.active ? 'checked' : ''}> Can sign in</label>` : ''}
+      ${p.account && (a.mfa_required || a.mfa_on) ? html`<div class="stack" style="gap:6px" data-two-step><p class="muted small" style="margin:0"><b>Two-step sign-in:</b> ${a.mfa_on ? 'on.' : 'not set up yet. They’ll be asked at their next sign-in.'}</p>
+        ${a.mfa_on && !limited ? html`<div><button type="button" class="btn small" data-mfa-reset>Reset two-step sign-in</button></div>` : ''}</div>` : ''}
     </div>`,
     onSubmit: (f) => {
       const b = formData(f);

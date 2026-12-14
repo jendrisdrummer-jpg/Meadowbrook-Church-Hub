@@ -8,6 +8,7 @@
 //
 //   npm run test:ui                  # screenshots and report in data/ui-smoke/
 //   npm run test:ui -- --only=app    # just the member app (or --only=hub)
+//   npm run test:ui -- --only=twostep  # just the two-step sign-in walk-through
 //
 // Needs Playwright and a Chromium. It's not a project dependency (nothing extra ships to Render):
 // it uses a copy installed globally (npm i -g playwright && npx playwright install chromium),
@@ -20,7 +21,9 @@ import net from 'node:net';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
 import { seedLongContent } from './ui-smoke-seed.mjs';
+import { base32Decode, hotp, totpStep } from '../server/mfa.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const step = (m) => { if (process.env.UI_SMOKE_STEPS) console.error(`[step ${new Date().toISOString().slice(11, 19)}] ${m}`); };
@@ -139,7 +142,10 @@ async function main() {
   // Inside data/ (git-ignored): the demo seed refuses to write anywhere else.
   fs.mkdirSync(path.join(root, 'data', 'ui-smoke-work'), { recursive: true });
   const tmp = fs.mkdtempSync(path.join(root, 'data', 'ui-smoke-work', 'run-'));
-  const env = { ...process.env, MB_DB: path.join(tmp, 'demo.db'), MB_UPLOADS: path.join(tmp, 'uploads'), MB_DEV_LOGIN: '1' };
+  const env = { ...process.env, MB_DB: path.join(tmp, 'demo.db'), MB_UPLOADS: path.join(tmp, 'uploads'), MB_DEV_LOGIN: '1',
+    // Two-step sign-in is switched on for the whole run, with a throwaway key. Test sign-in is exempt from it (as it must stay),
+    // so every other check signs in exactly as before; only the two-step section below uses a real first step.
+    MB_MFA_KEY: crypto.randomBytes(32).toString('hex') };
   // Never reach real outside services from a test run.
   for (const k of ['RENDER', 'MB_CALENDAR_SOURCE_URL', 'MB_CALENDAR_TEST_BASE', 'STRIPE_SECRET_KEY', 'MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'MB_DAILY_API_KEY', 'YOUTUBE_API_KEY', 'MB_SMTP_HOST', 'GOOGLE_CLIENT_ID']) delete env[k];
   execSync('node --disable-warning=ExperimentalWarning scripts/seed-demo.js', { cwd: root, env, stdio: 'ignore' });
@@ -159,6 +165,17 @@ async function main() {
     }
     db.prepare("INSERT INTO users (email, role, theme) VALUES ('waitleaver@meadowbrook.church', 'volunteer', 'device')").run();
     db.prepare("INSERT INTO users (email, role, finance) VALUES ('finance@meadowbrook.church', 'volunteer', 1)").run();
+    // Two-step walk-through: one Finance account per screen size, each with a password (the first step) and a person (so it isn't "waiting").
+    {
+      const { hashPassword } = await import('../server/auth.js');
+      for (const [kind, last] of [['twostep', 'Twostep'], ['twomail', 'Twomail']]) { // twostep: the authenticator app; twomail: the emailed code
+        for (const size of ['desktop', 'phone']) {
+          const pid = Number(db.prepare(`INSERT INTO people (first_name, last_name, email, status) VALUES ('Tess', '${last}${size}', '${kind}-${size}@meadowbrook.church', 'member')`).run().lastInsertRowid);
+          db.prepare("INSERT INTO users (email, role, person_id, finance, password_hash, theme) VALUES (?, 'volunteer', ?, 1, ?, 'device')").run(`${kind}-${size}@meadowbrook.church`, pid, hashPassword('smoke-test-password'));
+        }
+      }
+      db.prepare("INSERT INTO settings (key, value) VALUES ('require_two_step', 'true')").run(); // the church has switched the rollout on (it ships off)
+    }
     db.prepare("INSERT INTO users (email, role, studies) VALUES ('coordinator@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, site_editor) VALUES ('siteeditor@meadowbrook.church', 'volunteer', 1)").run();
     db.prepare("INSERT INTO users (email, role, life_groups, campus_ids) VALUES ('groupsteam@meadowbrook.church', 'volunteer', 1, '[' || (SELECT campus_id FROM groups WHERE id = 1) || ']')").run();
@@ -228,7 +245,18 @@ async function main() {
   const fakeCal = await startFakeCalendar();
   env.MB_CALENDAR_SOURCE_URL = `https://calendar.google.com/calendar/ical/smoke%40example.org/private-${SMOKE_SECRET}/basic.ics`;
   env.MB_CALENDAR_TEST_BASE = fakeCal.base;
-  const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: root, env: { ...env, PORT: String(port) }, stdio: 'ignore' });
+  const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: root, env: { ...env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'ignore'] });
+  // Without email settings the server prints each email it would send, so the smoke reads the emailed two-step code from there.
+  let serverLog = '';
+  server.stdout.on('data', (d) => { serverLog += d; });
+  const emailedCode = async (to, from = 0) => {
+    for (let i = 0; i < 40; i++) {
+      const m = [...serverLog.slice(from).matchAll(new RegExp(`To ${to.replace(/\./g, '\\.')}: (\\d{6}) is your .* Hub sign-in code`, 'g'))].pop();
+      if (m) return m[1];
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return null;
+  };
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 50; i++) {
     try { if ((await fetch(`${base}/healthz`)).ok) break; } catch { /* starting */ }
@@ -240,7 +268,7 @@ async function main() {
   const results = [];
   try {
     for (const [who, email] of ACCOUNTS) {
-      if (only === 'website' && who !== 'admin') continue;
+      if ((only === 'website' && who !== 'admin') || only === 'twostep') continue;
       for (const [size, viewport] of SIZES) {
         const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch });
         const page = await ctx.newPage();
@@ -3198,6 +3226,185 @@ async function main() {
         await page.waitForTimeout(300);
         if (await page.locator('dialog[open]').count()) problems.push('Not now did not close the dialog');
         results.push({ area: 'hub', page: '/settings/accounts (account deletion requests, Checks row, My account menu)', who: 'admin', size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-deletion-requests-light.png` });
+        await ctx.close();
+      }
+    }
+
+    // Two-step sign-in (docs/security.md): a Finance account signs in with its password, is sent to setup, adds the key
+    // (the code is made here from the key on the page), saves its backup codes, lands in the Hub (or the member app on the
+    // phone), then signs in again and enters a code. Light and dark on the phone. Test sign-in everywhere else stays exempt.
+    if (!only || only === 'twostep') {
+      let walker = 0;
+      for (const [size, viewport] of SIZES) {
+        const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch, extraHTTPHeaders: { 'x-forwarded-for': `198.51.100.${++walker}` } }); // each walk is its own "connection", so one walk's wrong codes don't lock the next
+        const page = await ctx.newPage();
+        const problems = [];
+        const email = `twostep-${size}@meadowbrook.church`;
+        const dest = size === 'phone' ? '/app/' : '/';
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+        const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+        const shot = (name) => page.screenshot({ path: path.join(out, `login-two-step-${size}-${name}.png`), fullPage: true });
+        const wide = async (what) => { const w = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width); if (w > 1) problems.push(`sideways scroll on ${what} (${w}px)`); };
+        const firstStep = async () => {
+          await page.goto(`${base}/login?next=${encodeURIComponent(dest)}`);
+          await page.fill('#password input[name=email]', email);
+          await page.fill('#password input[name=password]', 'smoke-test-password');
+          await page.click('#password button.primary');
+        };
+        await firstStep();
+        await page.waitForSelector('[data-view="mfa-choose"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no “How would you like to get your code?” screen after the password'));
+        const sentFrom = serverLog.length;
+        await page.click('#choose-totp');
+        await page.waitForSelector('[data-view="mfa-setup"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no setup screen after choosing the authenticator app'));
+        // Until the second step, nothing else opens: the Hub sends them back to finish.
+        // (On the phone this is the member app's own page, so the way back after setup is the app.)
+        await page.goto(`${base}${size === 'phone' ? '/app/#/serve' : '/#/people'}`);
+        await page.waitForURL(/\/login\?mfa=1/, { timeout: 6000 }).catch(() => problems.push('the Hub did not send a half-signed-in person to the second step'));
+        await page.waitForSelector('[data-view="mfa-choose"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no choice screen on return'));
+        await page.click('#choose-totp');
+        await page.waitForSelector('[data-view="mfa-setup"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no setup screen on return'));
+        const key = (await page.textContent('#mfa-key').catch(() => '')).trim();
+        if (!/^([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/.test(key)) problems.push(`the key isn’t shown in groups of four (“${key}”)`);
+        if (!(await page.locator('#mfa-qr svg path').count())) problems.push('no QR code');
+        if (!(await page.getAttribute('#mfa-link', 'href').catch(() => '') || '').startsWith('otpauth://')) problems.push('no “Open in my authenticator app” link');
+        const text = await page.textContent('#mfa-setup');
+        for (const w of ['Google Authenticator', 'Microsoft Authenticator', 'Passwords app']) if (!text.includes(w)) problems.push(`the setup screen doesn’t name ${w}`);
+        await wide('the setup screen');
+        const small = await page.evaluate(() => [...document.querySelectorAll('#mfa-setup .btn.primary, #mfa-setup .btn.wide')].filter((b) => b.getBoundingClientRect().height < 44).length);
+        if (small) problems.push('a setup button is shorter than 44px');
+        await shot('setup-light'); await dark(true); await shot('setup-dark'); await dark(false);
+        const secret = base32Decode(key);
+        // A wrong code is refused with a plain message, and nothing opens.
+        await page.fill('#mfa-setup input[name=email_code]', '000000');
+        await page.fill('#mfa-setup input[name=code]', '000000');
+        await page.click('#mfa-setup button.primary');
+        await page.waitForSelector('#error:not(.hidden)', { timeout: 4000 }).catch(() => problems.push('a wrong setup code got no message'));
+        // A password-only session also types the code emailed to the account (the screen says so).
+        if (!(await page.locator('#mfa-email-extra:not(.hidden)').count())) problems.push('the app setup screen doesn’t ask for the emailed code');
+        const mailed = await emailedCode(email, sentFrom);
+        if (!mailed) problems.push('no setup code was emailed');
+        await page.fill('#mfa-setup input[name=email_code]', mailed || '');
+        await page.fill('#mfa-setup input[name=code]', hotp(secret, totpStep(Date.now())));
+        await page.click('#mfa-setup button.primary');
+        await page.waitForSelector('[data-view="mfa-backup"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no backup codes after the right code'));
+        if ((await page.locator('#backup-list li').count()) !== 10) problems.push('there aren’t ten backup codes');
+        await wide('the backup codes'); await shot('backup-light'); await dark(true); await shot('backup-dark'); await dark(false);
+        await page.click('#backup-done');
+        // Back where they were headed (the page they tried), whatever its #-route.
+        await page.waitForURL((u) => u.pathname === dest, { timeout: 6000 }).catch(() => problems.push(`didn’t land on ${dest} after setup`));
+        await page.waitForTimeout(900);
+        if ((await page.evaluate(() => fetch('/api/me').then((r) => r.status))) !== 200) problems.push('the Hub is still closed after setup');
+        // Sign out, sign in again: now it asks for a code. The next 30 seconds' code is accepted (the setup code is spent).
+        await page.evaluate(() => fetch('/auth/logout', { method: 'POST', headers: { 'x-mb': '1' } }));
+        await firstStep();
+        await page.waitForSelector('[data-view="mfa"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no code screen on the next sign-in'));
+        await wide('the code screen'); await shot('code-light'); await dark(true); await shot('code-dark'); await dark(false);
+        await page.fill('#mfa input[name=code]', '000000');
+        await page.click('#mfa button.primary');
+        await page.waitForSelector('#error:not(.hidden)', { timeout: 4000 }).catch(() => problems.push('a wrong code got no message'));
+        await page.fill('#mfa input[name=code]', hotp(secret, totpStep(Date.now()) + 1));
+        await page.click('#mfa button.primary');
+        await page.waitForURL((u) => u.pathname === dest, { timeout: 6000 }).catch(() => problems.push(`didn’t land on ${dest} after the code`));
+        await page.waitForTimeout(900);
+        if ((await page.evaluate(() => fetch('/api/me').then((r) => r.status))) !== 200) problems.push('the Hub is closed after a right code');
+        results.push({ area: 'login', page: `two-step sign-in (set up, then a code; next=${dest})`, who: 'finance', size, ok: !problems.length, problems, screenshot: `login-two-step-${size}-setup-light.png` });
+        await ctx.close();
+      }
+
+      // The emailed-code method (the default choice): choose it, type the code from the email, land in the Hub; then sign in again and do it once more.
+      for (const [size, viewport] of SIZES) {
+        const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch, extraHTTPHeaders: { 'x-forwarded-for': `198.51.100.${++walker}` } }); // each walk is its own "connection", so one walk's wrong codes don't lock the next
+        const page = await ctx.newPage();
+        const problems = [];
+        const email = `twomail-${size}@meadowbrook.church`;
+        const dest = size === 'phone' ? '/app/' : '/';
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        page.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 500) problems.push(`${r.status()}: ${r.url().slice(base.length)}`); });
+        const dark = async (on) => { await page.evaluate((v) => { if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }, on); await page.waitForTimeout(150); };
+        const shot = (name) => page.screenshot({ path: path.join(out, `login-two-step-email-${size}-${name}.png`), fullPage: true });
+        const wide = async (what) => { const w = await page.evaluate((vw) => document.documentElement.scrollWidth - vw, viewport.width); if (w > 1) problems.push(`sideways scroll on ${what} (${w}px)`); };
+        const firstStep = async () => {
+          await page.goto(`${base}/login?next=${encodeURIComponent(dest)}`);
+          await page.fill('#password input[name=email]', email);
+          await page.fill('#password input[name=password]', 'smoke-test-password');
+          await page.click('#password button.primary');
+        };
+        await firstStep();
+        await page.waitForSelector('[data-view="mfa-choose"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no choice screen after the password'));
+        const choose = await page.textContent('#mfa-choose').catch(() => '');
+        for (const w of ['How would you like to get your code?', 'Email me a code (easiest)', 'Use an authenticator app (strongest)']) if (!choose.includes(w)) problems.push(`the choice screen doesn’t say “${w}”`);
+        if (await page.locator('#choose-google:not(.hidden)').count()) problems.push('the Google note shows for someone who signed in with a password');
+        const first = await page.evaluate(() => [...document.querySelectorAll('#mfa-choose .btn')].map((b) => b.id));
+        if (first[0] !== 'choose-email') problems.push('the email choice isn’t the first one');
+        const small = await page.evaluate(() => [...document.querySelectorAll('#mfa-choose .btn')].filter((b) => b.getBoundingClientRect().height < 44).length);
+        if (small) problems.push('a choice button is shorter than 44px');
+        await wide('the choice screen'); await shot('choose-light'); await dark(true); await shot('choose-dark'); await dark(false);
+        let from = serverLog.length;
+        await page.click('#choose-email');
+        await page.waitForSelector('[data-view="mfa-email-setup"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no email setup screen'));
+        let code = await emailedCode(email, from);
+        if (!code) problems.push('no code was emailed');
+        await wide('the email setup screen'); await shot('setup-light'); await dark(true); await shot('setup-dark'); await dark(false);
+        await page.fill('#mfa-email-setup input[name=code]', code === '000000' ? '111111' : '000000');
+        await page.click('#mfa-email-setup button.primary');
+        await page.waitForSelector('#error:not(.hidden)', { timeout: 4000 }).catch(() => problems.push('a wrong emailed code got no message'));
+        from = serverLog.length;
+        await page.click('#mfa-email-setup [data-mfa-resend]');
+        code = await emailedCode(email, from);
+        if (!code) problems.push('“Send a new code” sent nothing');
+        await page.fill('#mfa-email-setup input[name=code]', code || '');
+        await page.click('#mfa-email-setup button.primary');
+        await page.waitForURL((u) => u.pathname === dest, { timeout: 6000 }).catch(() => problems.push(`didn’t land on ${dest} after the emailed code`));
+        await page.waitForTimeout(900);
+        if ((await page.evaluate(() => fetch('/api/me').then((r) => r.status))) !== 200) problems.push('the Hub is still closed after email setup');
+        // The next sign-in: a code is emailed by itself; the person types it.
+        await page.evaluate(() => fetch('/auth/logout', { method: 'POST', headers: { 'x-mb': '1' } }));
+        from = serverLog.length;
+        await firstStep();
+        await page.waitForSelector('[data-view="mfa"]:not(.hidden)', { timeout: 6000 }).catch(() => problems.push('no code screen on the next sign-in'));
+        code = await emailedCode(email, from);
+        if (!code) problems.push('no code was emailed at sign-in');
+        if (!(await page.textContent('#mfa-help').catch(() => '')).includes('@')) problems.push('the code screen doesn’t say where the code went');
+        if (await page.locator('#mfa-toggle:not(.hidden)').count()) problems.push('the email method offers backup codes');
+        if (!(await page.locator('#mfa-resend:not(.hidden)').count())) problems.push('no “Send a new code” button');
+        await wide('the emailed code screen'); await shot('code-light'); await dark(true); await shot('code-dark'); await dark(false);
+        await page.fill('#mfa input[name=code]', code === '000000' ? '111111' : '000000');
+        await page.click('#mfa button.primary');
+        await page.waitForSelector('#error:not(.hidden)', { timeout: 4000 }).catch(() => problems.push('a wrong emailed code got no message at sign-in'));
+        await page.fill('#mfa input[name=code]', code || '');
+        await page.click('#mfa button.primary');
+        await page.waitForURL((u) => u.pathname === dest, { timeout: 6000 }).catch(() => problems.push(`didn’t land on ${dest} after the emailed code`));
+        await page.waitForTimeout(900);
+        if ((await page.evaluate(() => fetch('/api/me').then((r) => r.status))) !== 200) problems.push('the Hub is closed after a right emailed code');
+        results.push({ area: 'login', page: `two-step sign-in by email (choose, set up, then a code; next=${dest})`, who: 'finance', size, ok: !problems.length, problems, screenshot: `login-two-step-email-${size}-choose-light.png` });
+        await ctx.close();
+      }
+
+      // The rollout switch in Settings → Sign-in & accounts: shown on, can be turned off and on again by an admin.
+      for (const [size, viewport] of SIZES) {
+        const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch, extraHTTPHeaders: { 'x-forwarded-for': `198.51.100.${++walker}` } }); // each walk is its own "connection", so one walk's wrong codes don't lock the next
+        const page = await ctx.newPage();
+        const problems = [];
+        page.on('pageerror', (e) => problems.push(`script error: ${e.message}`));
+        await page.goto(`${base}/login`);
+        await page.fill('#dev input[name=email]', 'pastor@meadowbrook.church');
+        await page.click('#dev button');
+        await page.waitForURL((u) => !u.pathname.startsWith('/login'));
+        await page.goto(`${base}/#/settings/accounts`);
+        await page.waitForSelector('[name=require_two_step]', { timeout: 8000 }).catch(() => problems.push('no two-step switch on the accounts tab'));
+        const text = await page.textContent('[data-two-step-rule]').catch(() => '');
+        if (!text.includes('Require two-step sign-in for admins and people with the Finance switch')) problems.push('the switch isn’t worded as agreed');
+        if (!(await page.isChecked('[name=require_two_step]').catch(() => false))) problems.push('the switch isn’t on (the run turned it on)');
+        const apiOn = () => page.evaluate(() => fetch('/api/settings').then((r) => r.json()).then((j) => j.require_two_step));
+        await page.screenshot({ path: path.join(out, `hub-admin-${size}-two-step-switch-light.png`) });
+        await page.uncheck('[name=require_two_step]');
+        await page.waitForTimeout(600);
+        if (await apiOn()) problems.push('turning the switch off didn’t save');
+        await page.check('[name=require_two_step]');
+        await page.waitForTimeout(600);
+        if (!(await apiOn())) problems.push('turning the switch back on didn’t save');
+        results.push({ area: 'hub', page: '/settings/accounts (two-step rollout switch)', who: 'admin', size, ok: !problems.length, problems, screenshot: `hub-admin-${size}-two-step-switch-light.png` });
         await ctx.close();
       }
     }

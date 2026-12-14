@@ -6,6 +6,7 @@ import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed
 import { initSearch, searchButton, openSearch } from './search.js';
 import { setCourseLabels, courses } from './labels.js';
 import { openDeleteAccountDialog } from './delete-account.js';
+import { openTwoStep, twoStepLabel } from './two-step.js';
 import { takeAppMarker, forgetApp } from './from-app.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
@@ -441,6 +442,9 @@ async function signOut() {
   await signOutRequest({ disable: await loadDisablePush() });
   location.href = '/login';
 }
+// Admins and Finance holders see a two-step item in their menus: "Change how I get my code" once it's on, "Set up two-step sign-in" before that
+// (they can turn it on by choice even while the church hasn't made it a rule).
+const twoStepOn = () => Boolean(state.me.mfa?.required);
 function openMore() {
   if (document.querySelector('dialog.sheet')) return;
   const here = (location.hash.slice(1) || '/').split('?')[0];
@@ -467,6 +471,7 @@ function openMore() {
       ${can('admin') ? html`<a href="#/settings">${icon('settings')} Settings</a>` : ''}
       <a href="#/help">${icon('info')} Help</a>
       <a href="#/feedback">${icon('bulb')} Feedback</a>
+      ${twoStepOn() ? html`<button type="button" data-new-phone>${icon('lock')} ${twoStepLabel(state.me.mfa)}</button>` : ''}
       <button type="button" data-delete-account>${icon('trash')} Delete my account</button>
       <button type="button" data-logout>${icon('logout')} Sign out</button>
     </div>
@@ -486,6 +491,7 @@ function openMore() {
       dlg.querySelectorAll('[data-theme-pick]').forEach((b) => { const on = b === pick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     }
     if (e.target.closest('[data-delete-account]')) { close(); openDeleteAccountDialog(); return; }
+    if (e.target.closest('[data-new-phone]')) { close(); openTwoStep(state.me.mfa); return; }
     if (e.target.closest('[data-logout]')) signOut();
   });
   dlg.showModal();
@@ -513,7 +519,7 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
         : html`<button type="button" role="menuitem" aria-disabled="true" data-profile-off aria-describedby="me-note">${icon('user')} My profile</button><p class="menu-note small muted" id="me-note">${NOT_LINKED_NOTE}</p>`}
       <hr><div class="menu-head">Appearance <span class="muted small">On this device</span></div>
       ${THEMES.map(([v, label]) => html`<button type="button" role="menuitemradio" aria-checked="${String(deviceTheme() === v)}" data-theme-pick="${v}" class="${deviceTheme() === v ? 'on' : ''}">${deviceTheme() === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
-      <hr><button type="button" role="menuitem" data-delete-account>${icon('trash')} Delete my account</button>
+      <hr>${twoStepOn() ? html`<button type="button" role="menuitem" data-new-phone>${icon('lock')} ${twoStepLabel(state.me.mfa)}</button>` : ''}<button type="button" role="menuitem" data-delete-account>${icon('trash')} Delete my account</button>
       <button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
     </div>` : ''}`);
   const close = (refocus) => { drawMe(false, sel); if (refocus) $(sel).querySelector('[data-me-btn]')?.focus(); };
@@ -531,6 +537,7 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
       return signOut();
     }
     if (e.target.closest('[data-delete-account]')) { close(false); return openDeleteAccountDialog(); }
+    if (e.target.closest('[data-new-phone]')) { close(false); return openTwoStep(state.me.mfa); }
     if (e.target.closest('[data-me-btn]')) { if (open) close(true); else drawMe(true, sel, '[data-profile], [data-profile-off]'); }
   };
   box.onkeydown = (e) => {

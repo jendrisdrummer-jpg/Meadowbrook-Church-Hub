@@ -151,6 +151,8 @@ rollback to that deploy or anything later passes its health check with no extra 
    DELETE FROM sessions;
    DROP INDEX IF EXISTS users_person_unique;
    ```
+   - If you ever need only the half-signed-in ones gone (without signing everyone out), run `DELETE FROM sessions WHERE mfa_at IS NULL` instead of the first statement. Reason: older code doesn't know the second step, so a session still waiting for it would become a full sign-in for an admin or Finance holder. The full `DELETE FROM sessions` below already covers it.
+   - Two-step ships **switched off** (Settings → Sign-in & accounts). If it causes trouble after you turn it on, switch it off there: nobody who hasn't set it up is held. People who already set it up stay asked for their code until reset (`node scripts/reset-two-step.js <email>` in Render's Shell). Emailed codes need working email (`MB_SMTP_USER`/`MB_SMTP_PASS`); check Settings → Checks first.
    - `DELETE FROM sessions` signs everyone out. It's needed because the old code would accept the
      stored session hashes as sign-in cookies, so anyone holding a copy of the database could sign in.
      (Rehearsed: with the old code, a stored hash sent as a cookie was accepted.)
@@ -219,6 +221,7 @@ Names only, never values. Render → the service → **Environment**.
 | `MB_SMTP_USER`, `MB_SMTP_PASS` | Yes (email codes, schedule emails) | Gmail address and app password |
 | `MB_SMTP_HOST`, `MB_SMTP_PORT`, `MB_MAIL_FROM` | Optional | Other email providers; sender name |
 | `MB_BACKUP_PASSWORD` | Yes | Long passphrase, kept by two people outside the hub |
+| `MB_MFA_KEY` | Only for the authenticator-app method | A long random value (at least 32 characters; `openssl rand -hex 32` gives 64). Encrypts everyone's saved authenticator secrets, so **keep a copy where two people can find it**: if it is lost or changed, everyone's two-step has to be reset. Without it nobody's two-step switches off: the emailed-code method works as normal, authenticator-app people are sent an emailed code instead, and nobody can choose the app (Settings → Checks warns and the server logs a warning at start). **Rollout:** two-step ships **off**. When you are ready, turn on Settings → Sign-in & accounts → “Require two-step sign-in for admins and people with the Finance switch”; before that, make sure each admin's account email can receive mail, and that email is set up on the server (`MB_SMTP_USER`/`MB_SMTP_PASS`). The first sign-in after the switch is on sends each admin and Finance holder through setup; run `node scripts/reset-two-step.js <email>` in Render's Shell if every admin gets locked out ([development.md](development.md#two-step-sign-in-reset-last-admin-escape-hatch)) |
 | `MB_ADMIN_EMAILS` | Optional | Comma-separated emails that become admins when their account is created (first sign-in) |
 | `MB_APP_URL` | Optional | The member app's own address |
 | `YOUTUBE_API_KEY` | Recommended for Media (without it the hub sees only the channel’s latest 15 videos and some need a look) | Google Cloud → APIs & Services → enable **YouTube Data API v3** → Credentials → API key, restricted to that API. Then in Media → Setup the key shows **On**. The Sunday messages playlist is set in Media → Setup (no env var): make a public or unlisted playlist on YouTube, paste its link under “Only bring in videos from this playlist” |
