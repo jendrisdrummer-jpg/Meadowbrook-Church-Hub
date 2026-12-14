@@ -342,7 +342,7 @@ function drawNav(focus) {
   const open = groups.slice(1).find((g) => g.key === sideArea && g.items.length > 1);
   if (!open) sideArea = null;
   const here = areaOfPath(hereOf(), groups)?.key;
-  const entry = (g) => (g.items.length === 1 ? navLink(first(g))
+  const entry = (g) => (g.items.length === 1 ? navLink(g.items[0])
     : html`<button type="button" class="nav-area ${here === g.key ? 'on' : ''}" data-area="${g.key}" aria-expanded="false">${icon(g.icon)}<span>${g.group}</span><span class="nav-dot hidden" data-dot="${g.items.map((n) => n.badge).filter(Boolean).join(' ')}"><span class="sr-only">Something new inside</span></span>${icon('forward', 'ic chev')}</button>`);
   mount($('[data-nav]'), open
     ? html`<div class="nav-pane">
