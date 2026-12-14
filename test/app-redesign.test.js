@@ -12,6 +12,7 @@ import { startSession } from '../server/auth.js';
 import { WIDGETS, DEFAULT_APP, SIZES, canSeeCard, whoIs, audienceOf, isLocked, normaliseSize, widthOf, upgradeHome } from '../public/js/app-widgets.js';
 import { arrange } from '../public/js/home-layout.js';
 import { campusServices, compactTimes } from '../public/js/member/campus-times.js';
+import { UNDO_57 } from './fixtures/undo-57.js';
 
 let server, base, db, dir;
 const cookies = {};
@@ -278,7 +279,7 @@ test('migration 54 on a saved Home: no duplicate ids, existing cards untouched, 
     let d = openDb(file);
     d.prepare('DELETE FROM settings WHERE key = ?').run('app_config');
     d.prepare("INSERT INTO settings (key, value) VALUES ('app_config', ?)").run(value);
-    d.exec('DROP TABLE calendar_source_events; DROP TABLE calendar_sources; ALTER TABLE users DROP COLUMN app_layout; PRAGMA user_version = 53');
+    d.exec(UNDO_57 + '; DROP TABLE calendar_source_events; DROP TABLE calendar_sources; ALTER TABLE users DROP COLUMN app_layout; PRAGMA user_version = 53');
     d.close();
     d = openDb(file); // runs 54
     return d;

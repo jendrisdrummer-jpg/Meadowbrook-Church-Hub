@@ -186,9 +186,9 @@ test('who sees it: staff and up by default; leaders, volunteers, waiting account
   assert.equal((await list(null)).status, 401, 'a guest has no session');
   // A campus-limited staff member sees the same events as everyone: Google events have no campus.
   assert.deepEqual((await list('staffN')).data.events, (await list('admin')).data.events);
-  // The menu follows the same rule.
+  // The menu shows Calendar to leaders and up (the Hub's own calendar opens for them; "From Google" stays staff and up).
   const flag = async (who) => (await api(who, 'GET', '/me')).data.canCalendar;
-  assert.deepEqual([await flag('admin'), await flag('staff'), await flag('leader'), await flag('vol')], [true, true, false, false]);
+  assert.deepEqual([await flag('admin'), await flag('staff'), await flag('leader'), await flag('vol')], [true, true, true, false]);
 });
 
 test('an admin can narrow it to admins only or widen it to leaders; volunteers and waiting accounts stay out', async () => {
@@ -201,7 +201,7 @@ test('an admin can narrow it to admins only or widen it to leaders; volunteers a
   assert.equal((await set('admin', 'everyone')).status, 400);
   assert.equal((await set('admin', 'admins')).status, 200);
   for (const [who, status] of Object.entries({ admin: 200, adminN: 200, staff: 403, staffN: 403, leader: 403, vol: 403, waiting: 403 })) assert.equal((await list(who)).status, status, `admins only: ${who}`);
-  assert.equal((await api('staff', 'GET', '/me')).data.canCalendar, false);
+  assert.equal((await api('staff', 'GET', '/me')).data.canCalendar, true, 'the Calendar page still opens (the Hub’s own events); only the Google part is closed');
   assert.equal((await set('admin', 'leaders')).status, 200);
   for (const [who, status] of Object.entries({ admin: 200, staff: 200, leader: 200, vol: 403, waiting: 403 })) assert.equal((await list(who)).status, status, `leaders and up: ${who}`);
   assert.equal((await list(null)).status, 401);

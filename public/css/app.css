@@ -514,6 +514,15 @@ details.gev > summary { cursor: pointer; }
 .gev-body { padding: 6px 0 2px; display: grid; gap: 6px; }
 .gev-body p { margin: 0; }
 .gev-desc { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+.cal-bar { display: grid; gap: 10px; margin-bottom: 14px; }
+.cal-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.cal-filter .chip { padding: 6px 12px; min-height: 36px; font-weight: 600; background: var(--panel); }
+.cal-filter .chip[aria-pressed="false"] { opacity: .55; background: var(--panel-2); font-weight: 500; }
+.gev-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; flex: none; }
+.gev-open { appearance: none; background: none; border: 0; padding: 0; margin: 0; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: 8px; }
+.gev-open:hover .gev-title { text-decoration: underline; }
+.gev-open:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+.struck, .cal-ev.struck, .gev-title.struck { text-decoration: line-through; color: var(--muted); }
 .gday-h { margin: 14px 0 0; font-size: 0.9375rem; font-weight: 650; }
 .gday-h.today { color: var(--accent-text); }
 @media (max-width: 820px) {

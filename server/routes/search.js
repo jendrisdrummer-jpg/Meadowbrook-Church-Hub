@@ -5,6 +5,7 @@ import { requireRole, campusFilter, rank } from '../auth.js';
 import { str } from '../http.js';
 import { courseLabels } from '../classes.js';
 import { staffManages } from './classes.js';
+import { calendarAccess } from '../calendar-access.js';
 
 const LIMIT = 6;
 
@@ -50,9 +51,13 @@ export default function searchRoutes(db) {
       .map((s) => ({ type: 'service', id: s.id, title: s.title || s.series || 'Service', sub: [s.starts_at.replace('T', ' '), s.campus, s.title && s.series].filter(Boolean).join(' · '), when: s.starts_at, href: `/services/${s.id}` })));
 
     if (can('staff')) {
+      // Events go through the one calendar access check, so an event this person can't see (not released yet, a private one,
+      // a team's own) is never a search result.
       const ef = campusFilter(req.user, 'e.campus_id');
-      add('events', 'Events', db.prepare(`SELECT e.id, e.title, e.starts_at, e.location FROM events e WHERE e.archived = 0 AND ${ef.sql} AND lower(e.title) LIKE ? ESCAPE '\\'
-        ORDER BY substr(COALESCE(e.ends_at, e.starts_at), 1, 10) < date('now'), e.starts_at LIMIT ?`).all(...ef.args, like, LIMIT)
+      const access = calendarAccess(db, req.user);
+      add('events', 'Events', access.filterEvents(db.prepare(`SELECT e.* FROM events e WHERE e.archived = 0 AND e.status IN ('live', 'cancelled', 'draft') AND ${ef.sql} AND lower(e.title) LIKE ? ESCAPE '\\'
+        ORDER BY substr(COALESCE(e.ends_at, e.starts_at), 1, 10) < date('now'), e.starts_at LIMIT 200`).all(...ef.args, like))
+        .filter((e) => access.presentation(e) === 'full').slice(0, LIMIT)
         .map((e) => ({ type: 'event', id: e.id, title: e.title, sub: [e.starts_at.replace('T', ' '), e.location].filter(Boolean).join(' · '), when: e.starts_at, href: `/events/${e.id}` })));
 
       add('media', 'Media', db.prepare(`SELECT id, title, speaker, series, day FROM media WHERE status != 'skipped'

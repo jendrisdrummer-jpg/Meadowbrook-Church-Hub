@@ -52,6 +52,8 @@ import { settingsPhotoUse } from './site/settings.js';
 import previewRoutes from './site/preview.js';
 import classRoutes from './routes/classes.js';
 import calendarRoutes from './routes/calendar.js';
+import calendarReleaseRoutes from './routes/calendar-releases.js';
+import { releaseDue, remindDue } from './calendar-releases.js';
 import { refreshSource, sourceConfigured, REFRESH_EVERY_MS } from './calendar-source.js';
 import { sendReminders } from './notify.js';
 
@@ -153,6 +155,7 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
   api.use(siteThemeRoutes(db));
   api.use(classRoutes(db, { now }));
   api.use(calendarRoutes(db, { now, fetching: calendar }));
+  api.use(calendarReleaseRoutes(db, { now }));
   api.use((_req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use('/api', api);
   // A page's draft as a real web page, for the website team (the Hub's own host only).
@@ -322,7 +325,8 @@ function startLive(port) {
     setInterval(remind, 15 * 60e3).unref();
     // Video calls: meeting reminders, closing empty rooms, the monthly minutes limit.
     setInterval(() => syncCalls(db).catch((e) => console.error('Call sync failed:', e.message)), 60e3).unref();
-    setInterval(() => sendDueAnnouncements(db), 60e3).unref();
+    // Releases go first, so an announcement tied to one never lands before its events are visible.
+    setInterval(() => { try { releaseDue(db); remindDue(db); } catch (e) { console.error('Calendar release failed:', e.message); } sendDueAnnouncements(db); }, 60e3).unref();
     // The read-only copy of the Google calendar (Calendar page): every 15 minutes, once the address is set in Render.
     // It never throws and never writes to Google; a failed try keeps the last good copy.
     const calendarCopy = () => { if (sourceConfigured()) refreshSource(db).catch(() => console.error('Google calendar copy: refresh failed (internal).')); };

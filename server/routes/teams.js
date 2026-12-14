@@ -3,12 +3,13 @@ import { unreachableReasons } from '../notify.js';
 import { Router } from 'express';
 import { requireRole, canCampus, campusFilter, rank } from '../auth.js';
 import { updateFields, tx } from '../db.js';
-import { bad, notFound, forbidden, int, str, required, audit, localNow } from '../http.js';
+import { bad, notFound, forbidden, HttpError, int, str, required, audit, localNow } from '../http.js';
 import { seesTeamDetail } from '../team-scope.js';
 import { revokeCheckin } from './checkin.js';
 import { closeStreams } from '../live.js';
 import { ruleCount } from './serving-rules.js';
 import { loadRule, summaryFor } from '../serving-rules.js';
+import { isPlanningTeam, PLANNING_TEAM_MESSAGE } from '../calendar-access.js';
 
 export default function teamRoutes(db) {
   const r = Router();
@@ -26,6 +27,11 @@ export default function teamRoutes(db) {
     if (rank(req.user.role) >= rank('staff')) return true;
     return Boolean(req.user.personId && db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND person_id = ? AND is_leader = 1').get(t.id, req.user.personId));
   }
+
+  // Being on a calendar planning team shows the hidden calendar early, so only admins change who is on one.
+  const planningGuard = (req, t) => {
+    if (req.user.role !== 'admin' && isPlanningTeam(db, t.id)) throw new HttpError(403, PLANNING_TEAM_MESSAGE);
+  };
 
   r.get('/teams', requireRole('volunteer'), (req, res) => {
     const cf = campusFilter(req.user, 't.campus_id');
@@ -85,6 +91,8 @@ export default function teamRoutes(db) {
     res.json({
       ...t,
       can_manage: canManage(req, t),
+      // Tells the roster page to hide the add and remove controls from non-admins.
+      planning: isPlanningTeam(db, t.id),
       // A small coverage count for leaders and staff (people whose rule limits when they serve).
       ...(detail ? { rule_count: ruleCount(db, t.id) } : {}),
       positions: db.prepare('SELECT * FROM positions WHERE team_id = ? ORDER BY sort, name').all(t.id),
@@ -182,6 +190,8 @@ export default function teamRoutes(db) {
     const t = team(req, req.params.id);
     if (!canManage(req, t)) throw forbidden();
     const personId = int(req.params.personId);
+    // Changing positions or the leader tick of someone already on the team isn't a change of who is on it.
+    if (!db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND person_id = ?').get(t.id, personId)) planningGuard(req, t);
     const person = db.prepare('SELECT id, campus_id FROM people WHERE id = ? AND archived = 0').get(personId);
     if (!person) throw notFound('Person');
     // A campus-limited leader can't add someone from a campus they can't reach. No campus is fine.
@@ -205,6 +215,7 @@ export default function teamRoutes(db) {
   r.delete('/teams/:id/members/:personId', requireRole('leader'), (req, res) => {
     const t = team(req, req.params.id);
     if (!canManage(req, t)) throw forbidden();
+    planningGuard(req, t);
     const personId = int(req.params.personId);
     tx(db, () => {
       db.prepare('DELETE FROM team_members WHERE team_id = ? AND person_id = ?').run(t.id, personId);

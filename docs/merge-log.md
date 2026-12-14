@@ -181,4 +181,6 @@ Migration 56 (a one-time layout update, no schema change). The owner merged it a
 
 **Deployed 2 December 2026, 4:33 PM CT:** PR #250 (`release/2026-12-02d`, `main` at `26759e4`). It held #249: Hub pages opened from the member app show "Back to the app", and the Hub's Home returns to the app (beta tester feedback); and docs only #248 (merge log). No migrations. The owner merged it; Render showed Live and Settings → Checks was good. Rollback: none so far.
 
+**Deployed 2 December 2026, 10:26 PM CT:** PR #253 (`release/2026-12-02e`, `main` at `b8ff2de`). It held #252 (pull down to refresh; Take attendance inside the app), #254 (who sees each App Builder card, tile and link, by level), #255 (My teams and People lookup inside the app; `GET /people/:id/groups`; team colour check on PATCH) and docs only #251. No migrations. The owner merged it; Settings → Checks after this deploy was not reported at the time (to confirm). Rollback: none so far.
+
 **Open owner decisions:** kept in one place, [master roadmap §13](master-product-roadmap.md#13-decisions-and-facts-needed-before-implementation).
