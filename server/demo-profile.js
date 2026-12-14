@@ -39,6 +39,7 @@ export const REAL_ONLY = [
   ['MB_CALENDAR_SOURCE_URL', 'the church\'s secret Google calendar address'],
   ['MB_ADMIN_EMAILS', 'real admin accounts'],
   ['MB_DEV_LOGIN', 'test sign-in'],
+  ['MB_MFA_KEY', 'two-step sign-in'],
   // Settings that point at the live church's addresses, folders or sender name.
   ['PUBLIC_URL', 'the live Hub\'s address'], ['MB_APP_URL', 'the live member app\'s address'], ['GOOGLE_WORKSPACE_DOMAIN', 'the church\'s Google domain'],
   ['MB_SMTP_HOST', 'email'], ['MB_MAIL_FROM', 'email'], ['MB_BACKUP_DIR', 'backups'],

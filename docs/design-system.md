@@ -134,12 +134,12 @@ hidden) is drawn Wide instead (`widenLoneButtons` in `member/widgets.js`), so it
   that fails to load shows an `.alert.bad` with the message.
 - **Settings-style pages:** a checklist of steps (done ✓ / to do) with the next action as a button,
   as in Settings → Backups and Media → Setup.
-- **Sidebar (hub):** a short top level: Home, My schedule, Chat and Tasks, a gap, then six areas
+- **Sidebar (hub):** a short top level: Home, My schedule, Calendar (when allowed), Chat and Tasks, a gap, then six areas
   (People, Sundays, Grow, Outreach, Online, Giving), defined in `NAV` in `app.js` (an area is a group with a
-  `key` and an `icon`). An area with two or more visible items opens its own sub-menu (Subsplash style): the
+  `key` and an `icon`). An area with two or more visible items opens its own sub-menu (Subsplash style; the area entry is a `button.nav-area` with `aria-expanded`): the
   sidebar swaps to a back control (`.nav-back`, "← All" with the grid icon, `aria-label` "Back to the main menu"), with a **Home** link (`.nav-home`, house icon) beside it in one row (`.nav-top`) so Home is one click from inside any area,
-  the area's name as an `h2.nav-title` (focus lands there when the swap is by click), then its items. Clicking an area also
-  opens its first visible item. An area with one visible item is just that item's link (Giving for finance users,
+  the area's name as an `h2.nav-title` then its items. Clicking an area only swaps the sidebar: the page stays until a page is picked, and focus moves to the
+  first item (or the back control). An area with one visible item is just that item's link (Giving for finance users,
   Grow for someone who sees only Courses); with none it is hidden. The sidebar follows the route: opening
   `#/songs` (a link, a reload, search) shows Sundays, and moving to Home or another top-level page returns to the top level; "All"
   leaves the page where it is. A badge on an item (chat, tasks, forms, connect, media) also shows as a dot (`.nav-dot`,

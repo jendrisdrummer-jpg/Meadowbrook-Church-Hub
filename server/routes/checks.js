@@ -9,6 +9,7 @@ import { mailConfigured } from '../mail.js';
 import { backupStatus } from '../backup.js';
 import { isOffline } from '../offline.js';
 import { devLoginAllowed, devLoginRequested } from '../devlogin.js';
+import { mfaKeyState, requiredWithoutMfa, ruleOn } from '../mfa.js';
 import { sourceConfigured, sourceRow, errorWords, testBaseRequested, testBaseAllowed } from '../calendar-source.js';
 
 // `ip` is the requesting admin's own address as this server sees it; it is shown to them and not stored.
@@ -71,6 +72,18 @@ export function productionChecks(db, env = process.env, { ip, codeCapHitAt = 0, 
 
   const admins = db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND active = 1").get().n;
   add('admins', 'At least two admins', admins >= 2 ? 'ok' : 'warn', `${admins} active admin${admins === 1 ? '' : 's'}.`);
+
+  // Two-step sign-in (admins and Finance holders): the church's rollout switch, and whether authenticator apps can be used.
+  const keyState = mfaKeyState(env);
+  const mfa = requiredWithoutMfa(db);
+  const ruleIsOn = ruleOn(db);
+  add('two_step_rule', 'Two-step sign-in is required', ruleIsOn ? (mfa.missing ? 'info' : 'ok') : 'info',
+    ruleIsOn
+      ? `On for admins and people with the Finance switch. ${mfa.missing ? `${mfa.missing} of ${mfa.required} of them haven’t set it up yet; they’ll be asked at their next sign-in.` : `All ${mfa.required} of them have set it up.`}`
+      : `Off for now (Settings → Sign-in & accounts). Nobody is held for a second step unless they chose to set it up. ${mfa.missing} of ${mfa.required} admins and Finance holders haven’t set it up yet.`);
+  add('two_step', 'Authenticator apps are ready', keyState === 'ok' ? 'ok' : 'warn',
+    keyState === 'ok' ? 'MB_MFA_KEY is set, so people can use an authenticator app or an emailed code.'
+      : `${keyState === 'missing' ? 'MB_MFA_KEY isn’t set' : 'MB_MFA_KEY is set but too short (it needs at least 32 characters)'}, so the authenticator app can’t be used for now. Emailed codes still work, and anyone already on an authenticator app is sent an emailed code instead (nobody is let in with one step or locked out). Add a long random value (for example 64 characters from “openssl rand -hex 32”) in Render → Environment, and keep a copy somewhere safe: without it, saved authenticator codes can’t be read.`);
 
   const dupes = db.prepare('SELECT COUNT(*) n FROM (SELECT person_id FROM users WHERE person_id IS NOT NULL GROUP BY person_id HAVING COUNT(*) > 1)').get().n;
   add('one_account_per_person', 'One account per person', dupes ? 'bad' : 'ok',

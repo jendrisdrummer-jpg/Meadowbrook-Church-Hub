@@ -6,18 +6,21 @@ import { get, post, patch, html, raw, mount, icon, avatar, $, fail, watchPressed
 import { initSearch, searchButton, openSearch } from './search.js';
 import { setCourseLabels, courses } from './labels.js';
 import { openDeleteAccountDialog } from './delete-account.js';
+import { openTwoStep, twoStepLabel } from './two-step.js';
 import { takeAppMarker, forgetApp } from './from-app.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
-// Sidebar: four direct links, then six areas. An area with two or more visible items swaps the sidebar to its
-// sub-menu (like Subsplash); with one it is just that item's link; with none it is hidden. `key` names the area in
+// Sidebar: five everyday links, then six areas. An area with two or more visible items swaps the sidebar to its
+// sub-menu (like Subsplash) without changing the page; with one it is just that item's link; with none it is hidden. `key` names the area in
 // the page (data-area). Settings, Help and Feedback live beside the user's name (HELP_LINKS), not in an area.
 // `badge` keys that nothing fills yet ('connect', 'forms') stay hidden until a count is sent to setBadge().
 const NAV = [
   { group: '', items: [
     { path: '/', label: 'Home', icon: 'home', min: 'volunteer', mobile: true },
     { path: '/my', label: 'My schedule', short: 'Schedule', icon: 'user', min: 'volunteer', mobile: true },
+    // The read-only Google calendar copy. Shown to whoever the server says may see it (staff and up unless an admin changed it); /me carries canCalendar.
+    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'volunteer', calendar: true, badge: 'calendar' },
     { path: '/chat', label: 'Chat', icon: 'chat', min: 'volunteer', mobile: true, badge: 'chat' },
     { path: '/tasks', label: 'Tasks', icon: 'tasks', min: 'volunteer', badge: 'tasks' },
   ] },
@@ -45,8 +48,6 @@ const NAV = [
     { path: '/studies', label: 'Bible studies', icon: 'book', min: 'volunteer', studies: true },
   ] },
   { group: 'Outreach', key: 'outreach', icon: 'megaphone', items: [
-    // The read-only Google calendar copy. Shown to whoever the server says may see it (staff and up unless an admin changed it); /me carries canCalendar.
-    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'volunteer', calendar: true, badge: 'calendar' },
     { path: '/events', label: 'Events', icon: 'event', min: 'staff' },
     { path: '/announcements', label: 'Announcements', icon: 'bell', min: 'volunteer', announce: true },
     { path: '/forms', label: 'Forms', icon: 'file', min: 'staff', badge: 'forms' },
@@ -342,9 +343,8 @@ function drawNav(focus) {
   const open = groups.slice(1).find((g) => g.key === sideArea && g.items.length > 1);
   if (!open) sideArea = null;
   const here = areaOfPath(hereOf(), groups)?.key;
-  const first = (g) => g.items[0];
-  const entry = (g) => (g.items.length === 1 ? navLink(first(g))
-    : html`<a href="${first(g).external ? first(g).path : '#' + first(g).path}" class="nav-area ${here === g.key ? 'on' : ''}" data-area="${g.key}">${icon(g.icon)}<span>${g.group}</span><span class="nav-dot hidden" data-dot="${g.items.map((n) => n.badge).filter(Boolean).join(' ')}"><span class="sr-only">Something new inside</span></span>${icon('forward', 'ic chev')}</a>`);
+  const entry = (g) => (g.items.length === 1 ? navLink(g.items[0])
+    : html`<button type="button" class="nav-area ${here === g.key ? 'on' : ''}" data-area="${g.key}" aria-expanded="false">${icon(g.icon)}<span>${g.group}</span><span class="nav-dot hidden" data-dot="${g.items.map((n) => n.badge).filter(Boolean).join(' ')}"><span class="sr-only">Something new inside</span></span>${icon('forward', 'ic chev')}</button>`);
   mount($('[data-nav]'), open
     ? html`<div class="nav-pane">
         <div class="nav-top">
@@ -359,6 +359,8 @@ function drawNav(focus) {
   paintDots();
   markActive(hereOf());
   if (focus === 'title') $('[data-nav-title]')?.focus({ preventScroll: true });
+  // After opening an area, keyboard users land on its first page link (or the back control), not on a vanished button.
+  if (focus === 'first') ($('[data-nav] .nav-title ~ a') || $('[data-nav] [data-back]'))?.focus({ preventScroll: true });
 }
 function onNavClick(e) {
   const back = e.target.closest('[data-back]');
@@ -371,12 +373,17 @@ function onNavClick(e) {
   }
   const area = e.target.closest('[data-area]');
   if (area) {
-    // Open the area's first page too, so the click is never wasted. Done by hand because the swap redraws the link.
-    e.preventDefault();
+    // Opening an area only swaps the sidebar; the page stays until a page is picked.
     sideArea = area.dataset.area;
-    const target = area.getAttribute('href');
-    if (location.hash !== target) location.hash = target;
-    drawNav('title');
+    drawNav('first');
+    return;
+  }
+  // Home on the Home page doesn't change the route, so take the sidebar back to the top level by hand.
+  if (e.target.closest('.nav-home') && sideArea) {
+    e.preventDefault();
+    sideArea = null;
+    if (location.hash !== '#/') location.hash = '#/';
+    drawNav();
   }
 }
 // Which links light up for this route (also what screen readers hear as the current page).
@@ -435,6 +442,9 @@ async function signOut() {
   await signOutRequest({ disable: await loadDisablePush() });
   location.href = '/login';
 }
+// Admins and Finance holders see a two-step item in their menus: "Change how I get my code" once it's on, "Set up two-step sign-in" before that
+// (they can turn it on by choice even while the church hasn't made it a rule).
+const twoStepOn = () => Boolean(state.me.mfa?.required);
 function openMore() {
   if (document.querySelector('dialog.sheet')) return;
   const here = (location.hash.slice(1) || '/').split('?')[0];
@@ -461,6 +471,7 @@ function openMore() {
       ${can('admin') ? html`<a href="#/settings">${icon('settings')} Settings</a>` : ''}
       <a href="#/help">${icon('info')} Help</a>
       <a href="#/feedback">${icon('bulb')} Feedback</a>
+      ${twoStepOn() ? html`<button type="button" data-new-phone>${icon('lock')} ${twoStepLabel(state.me.mfa)}</button>` : ''}
       <button type="button" data-delete-account>${icon('trash')} Delete my account</button>
       <button type="button" data-logout>${icon('logout')} Sign out</button>
     </div>
@@ -480,6 +491,7 @@ function openMore() {
       dlg.querySelectorAll('[data-theme-pick]').forEach((b) => { const on = b === pick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     }
     if (e.target.closest('[data-delete-account]')) { close(); openDeleteAccountDialog(); return; }
+    if (e.target.closest('[data-new-phone]')) { close(); openTwoStep(state.me.mfa); return; }
     if (e.target.closest('[data-logout]')) signOut();
   });
   dlg.showModal();
@@ -507,7 +519,7 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
         : html`<button type="button" role="menuitem" aria-disabled="true" data-profile-off aria-describedby="me-note">${icon('user')} My profile</button><p class="menu-note small muted" id="me-note">${NOT_LINKED_NOTE}</p>`}
       <hr><div class="menu-head">Appearance <span class="muted small">On this device</span></div>
       ${THEMES.map(([v, label]) => html`<button type="button" role="menuitemradio" aria-checked="${String(deviceTheme() === v)}" data-theme-pick="${v}" class="${deviceTheme() === v ? 'on' : ''}">${deviceTheme() === v ? icon('check') : html`<span style="width:17px"></span>`}${label}</button>`)}
-      <hr><button type="button" role="menuitem" data-delete-account>${icon('trash')} Delete my account</button>
+      <hr>${twoStepOn() ? html`<button type="button" role="menuitem" data-new-phone>${icon('lock')} ${twoStepLabel(state.me.mfa)}</button>` : ''}<button type="button" role="menuitem" data-delete-account>${icon('trash')} Delete my account</button>
       <button type="button" role="menuitem" data-logout>${icon('logout')} Sign out</button>
     </div>` : ''}`);
   const close = (refocus) => { drawMe(false, sel); if (refocus) $(sel).querySelector('[data-me-btn]')?.focus(); };
@@ -525,6 +537,7 @@ function drawMe(open = false, sel = '[data-me]', focus = null) {
       return signOut();
     }
     if (e.target.closest('[data-delete-account]')) { close(false); return openDeleteAccountDialog(); }
+    if (e.target.closest('[data-new-phone]')) { close(false); return openTwoStep(state.me.mfa); }
     if (e.target.closest('[data-me-btn]')) { if (open) close(true); else drawMe(true, sel, '[data-profile], [data-profile-off]'); }
   };
   box.onkeydown = (e) => {

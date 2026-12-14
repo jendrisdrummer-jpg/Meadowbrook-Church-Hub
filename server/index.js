@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { openDb, getSetting, SCHEMA_VERSION, purgeStale } from './db.js';
 import { authRoutes, loadUser, requireAppHeader, requireRole, requireLinked, limitUnlinked } from './auth.js';
 import { errorHandler } from './http.js';
+import mfaRoutes, { mfaGate } from './mfa-routes.js';
+import { mfaKeyState } from './mfa.js';
 import { devLoginAllowed, devLoginRequested } from './devlogin.js';
 import { publicDemoOn, demoGuard } from './demo-profile.js';
 import setupRoutes from './routes/setup.js';
@@ -112,8 +114,11 @@ export function createApp({ db = openDb(), uploadDir = process.env.MB_UPLOADS ||
     }
   });
   const auth = authRoutes(app, db);
+  mfaRoutes(app, db, { now });
 
   const api = express.Router();
+  // A session that has signed in but not done its second step (admins and Finance holders) reaches nothing here.
+  api.use(mfaGate);
   // Paired iPads (no one signed in) may use check-in, and nothing else.
   api.use(stationAuth(db));
   // Accounts not linked to a person yet see only what a visitor sees (audit M4).
@@ -305,6 +310,7 @@ function startLive(port) {
   if (!process.env.GOOGLE_CLIENT_ID && !devLoginAllowed()) {
     console.warn('Google sign-in is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (see README), or MB_DEV_LOGIN=1 for local testing.');
   }
+  if (mfaKeyState() !== 'ok') console.warn('MB_MFA_KEY is missing or too short (32 characters at least): the authenticator app can’t be used for two-step sign-in. People who use it are sent an emailed code instead, and emailed codes work as normal. See Settings → Checks.');
   fs.mkdirSync(path.join(root, 'data'), { recursive: true });
   const offline = isOffline();
   if (offline) {

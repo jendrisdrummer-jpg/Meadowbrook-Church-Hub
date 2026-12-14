@@ -15,6 +15,7 @@ import { sendMail, canSendMail } from './mail.js';
 import { connectDrive, DRIVE_SCOPE } from './backup.js';
 import { devLoginAllowed } from './devlogin.js';
 import { publicDemoOn, DEMO_ACCOUNTS } from './demo-profile.js';
+import { mfaApplies } from './mfa.js';
 
 export const ROLES = ['volunteer', 'leader', 'staff', 'admin'];
 const SESSION_DAYS = 30;
@@ -39,12 +40,29 @@ function cookieFlags(req) {
   return `Path=/; HttpOnly; SameSite=Lax${req.secure ? '; Secure' : ''}`;
 }
 
-export function startSession(db, req, res, userId) {
+// A sign-in's second step is still to do when it applies to the person (see mfaApplies: an admin or Finance holder who has set
+// it up, or anyone required once the church has switched the rule on), and this isn't the public demo. Test sign-in and the
+// demo's one-click accounts start sessions with mfaDone, so they are exempt; everything else starts a session that still needs the step.
+export function secondStepNeeded(db, userId) {
+  const u = db.prepare('SELECT id, role, finance FROM users WHERE id = ?').get(userId);
+  return Boolean(u) && mfaApplies(db, u);
+}
+
+export function startSession(db, req, res, userId, { mfaDone = false, via = null } = {}) {
   const token = crypto.randomBytes(32).toString('base64url');
   const expires = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
   // Only the hash is stored; the cookie keeps the raw token.
-  db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').run(hashToken(token), userId, expires);
+  db.prepare('INSERT INTO sessions (token, user_id, expires_at, mfa_at, via) VALUES (?, ?, ?, ?, ?)').run(hashToken(token), userId, expires, mfaDone ? new Date().toISOString() : null, via);
   db.prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").run(userId);
+  res.setHeader('Set-Cookie', `${COOKIE}=${token}; Max-Age=${SESSION_DAYS * 86400}; ${cookieFlags(req)}`);
+}
+
+// Gives a session a new token (a fresh cookie) and marks its second step done, so a token seen before the step is worthless after it.
+export function rotateSession(db, req, res, doneAt) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.prepare('UPDATE sessions SET token = ?, mfa_at = ? WHERE token = ?').run(hashToken(token), doneAt, req.sessionHash);
+  closeStreams({ token: req.sessionHash });
+  req.sessionHash = hashToken(token);
   res.setHeader('Set-Cookie', `${COOKIE}=${token}; Max-Age=${SESSION_DAYS * 86400}; ${cookieFlags(req)}`);
 }
 
@@ -59,15 +77,22 @@ export function endSession(db, req, res) {
 
 export function loadUser(db) {
   const find = db.prepare(`
-    SELECT u.*, p.first_name, p.last_name, p.nickname, p.photo, p.status AS person_status, p.signed_up_at AS person_signed_up_at
+    SELECT u.*, p.first_name, p.last_name, p.nickname, p.photo, p.status AS person_status, p.signed_up_at AS person_signed_up_at, s.mfa_at, s.via AS session_via
     FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN people p ON p.id = u.person_id
     WHERE s.token = ? AND s.expires_at > ? AND u.active = 1`);
   return (req, _res, next) => {
     const token = parseCookies(req)[COOKIE];
     const hash = token ? hashToken(token) : null;
     const row = hash && find.get(hash, new Date().toISOString());
-    req.user = row ? toUser(row) : null;
+    const user = row ? toUser(row) : null;
+    // Signed in with the first step but not the second: the person is known (req.mfaUser, for the two-step routes
+    // only) but acts as signed out everywhere else, so no route needs to know about two-step. Worked out on every
+    // request, so an account that becomes an admin or gets Finance, or a session from before this existed, is stepped up.
+    const pending = Boolean(user) && !row.mfa_at && mfaApplies(db, user);
+    req.user = pending ? null : user;
+    req.mfaUser = pending ? user : null;
     req.sessionHash = row ? hash : null;
+    req.sessionVia = row ? row.session_via : null;
     next();
   };
 }
@@ -545,8 +570,9 @@ export function authRoutes(app, db) {
       if (!user || user.needsName) {
         return fail(g.domain && g.domainOnly ? 'wrong_domain' : 'not_set_up');
       }
-      startSession(db, req, res, user.id);
-      res.redirect(safeNext(parseCookies(req).mb_next));
+      startSession(db, req, res, user.id, { via: 'google' });
+      const to = safeNext(parseCookies(req).mb_next);
+      res.redirect(secondStepNeeded(db, user.id) ? `/login?mfa=1&next=${encodeURIComponent(to)}` : to);
     } catch (e) {
       console.error('Google sign-in error', e);
       fail('google_failed');
@@ -559,7 +585,7 @@ export function authRoutes(app, db) {
       const email = String(req.body?.email || '');
       const user = userForEmail(db, email, { first_name: email.split('@')[0] });
       if (!user || user.needsName) return res.status(403).json({ error: 'No account for that email.' });
-      startSession(db, req, res, user.id);
+      startSession(db, req, res, user.id, { mfaDone: true }); // test sign-in is exempt from two-step (laptop only; see devlogin.js)
       res.json({ ok: true });
     });
   }
@@ -589,7 +615,7 @@ export function authRoutes(app, db) {
         }
         db.prepare('UPDATE users SET person_id = ? WHERE id = ?').run(p?.id ?? null, user.id);
       }
-      startSession(db, req, res, user.id);
+      startSession(db, req, res, user.id, { mfaDone: true }); // the demo's made-up accounts are exempt from two-step
       res.json({ ok: true });
     });
   }
@@ -610,7 +636,7 @@ export function authRoutes(app, db) {
     const matches = checkPassword(req.body?.password || '', user?.password_hash || DUMMY_HASH);
     if (!user?.password_hash || !matches) return mismatch();
     startSession(db, req, res, user.id);
-    res.json({ ok: true });
+    res.json({ ok: true, needs_mfa: secondStepNeeded(db, user.id) });
   });
 
   // Emails a 6-digit code to prove the address belongs to them: for signing in the first time,
@@ -711,7 +737,7 @@ export function authRoutes(app, db) {
       closeStreams({ userId: user.id });
     }
     startSession(db, req, res, user.id);
-    res.json({ ok: true });
+    res.json({ ok: true, needs_mfa: secondStepNeeded(db, user.id) });
   });
 
   app.post('/auth/logout', (req, res) => {
