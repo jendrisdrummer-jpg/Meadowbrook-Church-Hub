@@ -10,14 +10,16 @@ import { takeAppMarker, forgetApp } from './from-app.js';
 
 const RANK = { volunteer: 0, leader: 1, staff: 2, admin: 3 };
 
-// Sidebar: four direct links, then six areas. An area with two or more visible items swaps the sidebar to its
-// sub-menu (like Subsplash); with one it is just that item's link; with none it is hidden. `key` names the area in
+// Sidebar: five everyday links, then six areas. An area with two or more visible items swaps the sidebar to its
+// sub-menu (like Subsplash) without changing the page; with one it is just that item's link; with none it is hidden. `key` names the area in
 // the page (data-area). Settings, Help and Feedback live beside the user's name (HELP_LINKS), not in an area.
 // `badge` keys that nothing fills yet ('connect', 'forms') stay hidden until a count is sent to setBadge().
 const NAV = [
   { group: '', items: [
     { path: '/', label: 'Home', icon: 'home', min: 'volunteer', mobile: true },
     { path: '/my', label: 'My schedule', short: 'Schedule', icon: 'user', min: 'volunteer', mobile: true },
+    // The read-only Google calendar copy. Shown to whoever the server says may see it (staff and up unless an admin changed it); /me carries canCalendar.
+    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'volunteer', calendar: true, badge: 'calendar' },
     { path: '/chat', label: 'Chat', icon: 'chat', min: 'volunteer', mobile: true, badge: 'chat' },
     { path: '/tasks', label: 'Tasks', icon: 'tasks', min: 'volunteer', badge: 'tasks' },
   ] },
@@ -45,8 +47,6 @@ const NAV = [
     { path: '/studies', label: 'Bible studies', icon: 'book', min: 'volunteer', studies: true },
   ] },
   { group: 'Outreach', key: 'outreach', icon: 'megaphone', items: [
-    // The read-only Google calendar copy. Shown to whoever the server says may see it (staff and up unless an admin changed it); /me carries canCalendar.
-    { path: '/calendar', label: 'Calendar', icon: 'calendar', min: 'volunteer', calendar: true, badge: 'calendar' },
     { path: '/events', label: 'Events', icon: 'event', min: 'staff' },
     { path: '/announcements', label: 'Announcements', icon: 'bell', min: 'volunteer', announce: true },
     { path: '/forms', label: 'Forms', icon: 'file', min: 'staff', badge: 'forms' },
@@ -342,9 +342,8 @@ function drawNav(focus) {
   const open = groups.slice(1).find((g) => g.key === sideArea && g.items.length > 1);
   if (!open) sideArea = null;
   const here = areaOfPath(hereOf(), groups)?.key;
-  const first = (g) => g.items[0];
   const entry = (g) => (g.items.length === 1 ? navLink(first(g))
-    : html`<a href="${first(g).external ? first(g).path : '#' + first(g).path}" class="nav-area ${here === g.key ? 'on' : ''}" data-area="${g.key}">${icon(g.icon)}<span>${g.group}</span><span class="nav-dot hidden" data-dot="${g.items.map((n) => n.badge).filter(Boolean).join(' ')}"><span class="sr-only">Something new inside</span></span>${icon('forward', 'ic chev')}</a>`);
+    : html`<button type="button" class="nav-area ${here === g.key ? 'on' : ''}" data-area="${g.key}" aria-expanded="false">${icon(g.icon)}<span>${g.group}</span><span class="nav-dot hidden" data-dot="${g.items.map((n) => n.badge).filter(Boolean).join(' ')}"><span class="sr-only">Something new inside</span></span>${icon('forward', 'ic chev')}</button>`);
   mount($('[data-nav]'), open
     ? html`<div class="nav-pane">
         <div class="nav-top">
@@ -359,6 +358,8 @@ function drawNav(focus) {
   paintDots();
   markActive(hereOf());
   if (focus === 'title') $('[data-nav-title]')?.focus({ preventScroll: true });
+  // After opening an area, keyboard users land on its first page link (or the back control), not on a vanished button.
+  if (focus === 'first') ($('[data-nav] .nav-title ~ a') || $('[data-nav] [data-back]'))?.focus({ preventScroll: true });
 }
 function onNavClick(e) {
   const back = e.target.closest('[data-back]');
@@ -371,12 +372,17 @@ function onNavClick(e) {
   }
   const area = e.target.closest('[data-area]');
   if (area) {
-    // Open the area's first page too, so the click is never wasted. Done by hand because the swap redraws the link.
-    e.preventDefault();
+    // Opening an area only swaps the sidebar; the page stays until a page is picked.
     sideArea = area.dataset.area;
-    const target = area.getAttribute('href');
-    if (location.hash !== target) location.hash = target;
-    drawNav('title');
+    drawNav('first');
+    return;
+  }
+  // Home on the Home page doesn't change the route, so take the sidebar back to the top level by hand.
+  if (e.target.closest('.nav-home') && sideArea) {
+    e.preventDefault();
+    sideArea = null;
+    if (location.hash !== '#/') location.hash = '#/';
+    drawNav();
   }
 }
 // Which links light up for this route (also what screen readers hear as the current page).
