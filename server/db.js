@@ -1556,6 +1556,7 @@ const MIGRATIONS = [
     secret_enc TEXT NOT NULL,
     last_step INTEGER NOT NULL DEFAULT 0,
     enabled_at TEXT,
+    pending_session TEXT,            -- hash of the session that started setup: a waiting secret is shown only to that session
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE user_mfa_backup (

@@ -151,6 +151,7 @@ rollback to that deploy or anything later passes its health check with no extra 
    DELETE FROM sessions;
    DROP INDEX IF EXISTS users_person_unique;
    ```
+   - If you ever need only the half-signed-in ones gone (without signing everyone out), run `DELETE FROM sessions WHERE mfa_at IS NULL` instead of the first statement. Reason: older code doesn't know the second step, so a session still waiting for it would become a full sign-in for an admin or Finance holder. The full `DELETE FROM sessions` below already covers it.
    - `DELETE FROM sessions` signs everyone out. It's needed because the old code would accept the
      stored session hashes as sign-in cookies, so anyone holding a copy of the database could sign in.
      (Rehearsed: with the old code, a stored hash sent as a cookie was accepted.)

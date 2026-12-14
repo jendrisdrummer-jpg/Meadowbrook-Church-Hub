@@ -3,11 +3,12 @@
 // auth.js) can reach these, sign-out, and nothing else. The /api gate is `mfaGate` below.
 import { churchName, tx } from './db.js';
 import { audit } from './http.js';
+import { rotateSession } from './auth.js';
 import { closeStreams } from './live.js';
 import { createLimiter, ipBucket, ipWide } from './ratelimit.js';
 import {
   mfaRequired, mfaAvailable, KEY_MISSING_MESSAGE, enrollment, isEnrolled, clearMfa, newSecret, sealSecret, openSecret, otpauthUrl, groupKey,
-  matchTotp, qrFor, newBackupCodes, backupHash, sameHash, looksLikeBackup, BACKUP_COUNT,
+  matchTotp, qrFor, sendMfaNotice, newBackupCodes, backupHash, sameHash, looksLikeBackup, BACKUP_COUNT,
 } from './mfa.js';
 
 const TRIES = 5;
@@ -44,7 +45,8 @@ export default function mfaRoutes(app, db, { now = () => new Date() } = {}) {
     if (!mfaRequired(u)) { res.status(403).json({ error: 'Two-step sign-in is for admins and people who handle giving.' }); return null; }
     return u;
   };
-  const markDone = (req) => { if (req.sessionHash) db.prepare('UPDATE sessions SET mfa_at = ? WHERE token = ?').run(now().toISOString(), req.sessionHash); };
+  // The second step passed: the session gets a new token, so one that leaked earlier is no use.
+  const markDone = (req, res) => { if (req.sessionHash) rotateSession(db, req, res, now().toISOString()); };
 
   // Checks a typed code (authenticator or backup) for someone enrolled. Returns {ok, backupLeft?}; never throws on a wrong code.
   function checkCode(userId, given) {
@@ -84,7 +86,7 @@ export default function mfaRoutes(app, db, { now = () => new Date() } = {}) {
     let r;
     try { r = checkCode(u.id, req.body?.code); } catch { return res.status(500).json({ error: 'We couldn’t check your code. Ask an admin to reset your two-step sign-in.' }); }
     if (!r.ok) { fail(u.id, req.ip); return res.status(400).json({ error: r.backup ? WRONG_BACKUP : WRONG }); }
-    markDone(req);
+    markDone(req, res);
     if (r.backup) log(u.id, 'mfa.backup_used', { left: r.left });
     res.json({ ok: true, ...(r.backup ? { backup_left: r.left } : {}) });
   });
@@ -95,13 +97,14 @@ export default function mfaRoutes(app, db, { now = () => new Date() } = {}) {
     if (!u) return;
     if (!mfaAvailable()) return res.status(503).json({ error: KEY_MISSING_MESSAGE, key_missing: true });
     if (isEnrolled(db, u.id)) return res.status(409).json({ error: 'Two-step sign-in is already set up on this account. For a new phone, sign in and choose “Use a new phone”, or ask an admin to reset it.' });
+    // A waiting secret is shown only to the session that started it; any other session gets a fresh one (and the old one stops working).
     const pending = enrollment(db, u.id);
     let secret;
-    try { secret = pending ? openSecret(pending.secret_enc, u.id) : null; } catch { secret = null; }
+    try { secret = pending && pending.pending_session === req.sessionHash ? openSecret(pending.secret_enc, u.id) : null; } catch { secret = null; }
     if (!secret) {
       secret = newSecret();
-      db.prepare(`INSERT INTO user_mfa (user_id, secret_enc, last_step, enabled_at) VALUES (?, ?, 0, NULL)
-        ON CONFLICT(user_id) DO UPDATE SET secret_enc = excluded.secret_enc, last_step = 0, enabled_at = NULL`).run(u.id, sealSecret(secret, u.id));
+      db.prepare(`INSERT INTO user_mfa (user_id, secret_enc, last_step, enabled_at, pending_session) VALUES (?, ?, 0, NULL, ?)
+        ON CONFLICT(user_id) DO UPDATE SET secret_enc = excluded.secret_enc, last_step = 0, enabled_at = NULL, pending_session = excluded.pending_session`).run(u.id, sealSecret(secret, u.id), req.sessionHash);
     }
     const issuer = churchName(db);
     const link = otpauthUrl(secret, u.email, issuer);
@@ -114,7 +117,7 @@ export default function mfaRoutes(app, db, { now = () => new Date() } = {}) {
     if (!u) return;
     if (!mfaAvailable()) return res.status(503).json({ error: KEY_MISSING_MESSAGE, key_missing: true });
     const row = enrollment(db, u.id);
-    if (!row || row.enabled_at) return res.status(409).json({ error: 'Start the setup again to get a new key.' });
+    if (!row || row.enabled_at || row.pending_session !== req.sessionHash) return res.status(409).json({ error: 'Start the setup again to get a new key.' });
     if (blocked(u.id, req.ip)) return res.status(429).json({ error: TOO_MANY });
     let step = null;
     try { step = matchTotp(openSecret(row.secret_enc, u.id), req.body?.code, nowMs(), 0); } catch { return res.status(500).json({ error: 'We couldn’t check your code. Start the setup again.' }); }
@@ -126,8 +129,9 @@ export default function mfaRoutes(app, db, { now = () => new Date() } = {}) {
       const ins = db.prepare('INSERT INTO user_mfa_backup (user_id, code_hash) VALUES (?, ?)');
       for (const c of codes) ins.run(u.id, backupHash(u.id, c));
     });
-    markDone(req);
+    markDone(req, res);
     log(u.id, 'mfa.enable');
+    sendMfaNotice(db, u.id, 'enable');
     res.json({ ok: true, backup_codes: codes, count: BACKUP_COUNT });
   });
 
@@ -145,6 +149,7 @@ export default function mfaRoutes(app, db, { now = () => new Date() } = {}) {
     clearMfa(db, u.id);
     closeStreams({ userId: u.id });
     log(u.id, 'mfa.reset', { by: u.id });
+    sendMfaNotice(db, u.id, 'reset');
     res.json({ ok: true });
   });
 

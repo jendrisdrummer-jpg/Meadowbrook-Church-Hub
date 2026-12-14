@@ -5,14 +5,16 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/index.js';
 import { send } from '../server/live.js';
+import { outbox } from '../server/mail.js';
 import { hashPassword, startSession } from '../server/auth.js';
 import { productionChecks } from '../server/routes/checks.js';
 import {
-  base32Encode, base32Decode, hotp, totp, matchTotp, sealSecret, openSecret as open, mfaRequired, mfaKeyState, newBackupCodes,
+  base32Encode, base32Decode, hotp, totp, matchTotp, sealSecret, backupHash, openSecret as open, mfaRequired, mfaKeyState, newBackupCodes,
 } from '../server/mfa.js';
 
 const KEY = 'test-only-mfa-key-0123456789abcdef0123456789abcdef';
@@ -38,10 +40,15 @@ async function start({ key = KEY, dev = false, demo = false } = {}) {
   await new Promise((r) => server.once('listening', r));
   closers.push(() => { server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${server.address().port}`;
+  // Like a browser: when the server swaps a session's cookie (it does once the second step passes), later calls with the old value use the new one.
+  const jar = new Map();
   const call = async (cookie, method, url, body, headers = {}) => {
-    const res = await fetch(base + url, { method, headers: { 'content-type': 'application/json', 'x-mb': '1', ...(cookie ? { cookie } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const sent = cookie && (jar.get(cookie) || cookie);
+    const res = await fetch(base + url, { method, headers: { 'content-type': 'application/json', 'x-mb': '1', ...(sent ? { cookie: sent } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
-    return { status: res.status, data, cookie: (res.headers.getSetCookie?.()[0] || '').split(';')[0] || cookie };
+    const fresh = (res.headers.getSetCookie?.()[0] || '').split(';')[0];
+    if (fresh && cookie && fresh.startsWith('mb_session=') && fresh !== sent) jar.set(cookie, fresh);
+    return { status: res.status, data, cookie: fresh || cookie };
   };
   // People: an unrestricted admin, a second admin, a campus-limited admin, a Finance holder, staff and a volunteer.
   const campus = Number(db.prepare("INSERT INTO campuses (name, short_name) VALUES ('North', 'N')").run().lastInsertRowid);
@@ -460,4 +467,102 @@ test('the escape-hatch script resets one account and leaves the rest alone', asy
     assert.equal(audits(after, 'mfa.reset')[0].detail, JSON.stringify({ id: a, via: 'script' }));
     after.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------- security review fixes
+test('H1: a waiting setup key is shown only to the session that started it', async () => {
+  const t = await start();
+  const a = await t.signIn('admin@example.org');
+  const b = await t.signIn('admin@example.org'); // a second sign-in (another browser)
+  const ka = (await t.call(a.cookie, 'POST', '/auth/mfa/setup/start', {})).data.key;
+  assert.equal((await t.call(a.cookie, 'POST', '/auth/mfa/setup/start', {})).data.key, ka, 'the same session keeps its key on refresh');
+  const kb = (await t.call(b.cookie, 'POST', '/auth/mfa/setup/start', {})).data.key;
+  assert.notEqual(kb, ka, 'another session gets a fresh key, never A’s');
+  // A's key no longer works from B, and A can't finish with a key that was replaced.
+  const codeA = totp(base32Decode(ka), t.clock.t);
+  assert.equal((await t.call(b.cookie, 'POST', '/auth/mfa/setup/confirm', { code: codeA })).status, 400);
+  assert.equal((await t.call(a.cookie, 'POST', '/auth/mfa/setup/confirm', { code: codeA })).status, 409);
+  assert.equal((await t.call(b.cookie, 'GET', '/api/me')).status, 401);
+  assert.equal((await t.call(b.cookie, 'POST', '/auth/mfa/setup/confirm', { code: totp(base32Decode(kb), t.clock.t) })).status, 200);
+});
+
+test('M2: an admin can’t reset their own two-step from the account screen', async () => {
+  const t = await start();
+  await t.enrol('admin@example.org');
+  const me = t.passed(t.ids.admin);
+  const r = await t.call(me, 'POST', `/api/users/${t.ids.admin}/mfa-reset`, {});
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /Use a new phone/);
+  assert.equal(t.db.prepare('SELECT COUNT(*) n FROM user_mfa WHERE user_id = ?').get(t.ids.admin).n, 1, 'still on');
+});
+
+test('M1: an email goes out when two-step is set up or reset, with no code or key in it', async () => {
+  const t = await start();
+  t.db.prepare("INSERT INTO settings (key, value) VALUES ('church_name', '\"Grace Church\"')").run();
+  outbox.length = 0;
+  const e = await t.enrol('finance@example.org');
+  const mails = () => outbox.filter((m) => m.to === 'finance@example.org');
+  assert.equal(mails().length, 1);
+  assert.match(mails()[0].text, /Two-step sign-in was just set up on your Grace Church Hub account\./);
+  assert.match(mails()[0].text, /If this wasn’t you, tell an admin straight away\./);
+  const everything = JSON.stringify(mails());
+  assert.ok(!everything.includes(base32Encode(e.secret)) && !e.codes.some((c) => everything.includes(c)), 'no key or codes');
+  // Admin reset.
+  assert.equal((await t.call(t.passed(t.ids.admin), 'POST', `/api/users/${t.ids.finance}/mfa-reset`, {})).status, 200);
+  assert.equal(mails().length, 2);
+  assert.match(mails()[1].text, /was just reset on your Grace Church Hub account/);
+  // "Use a new phone".
+  const e2 = await t.enrol('finance@example.org');
+  assert.equal(mails().length, 3);
+  t.clock.t += 30000;
+  assert.equal((await t.call(e2.cookie, 'POST', '/auth/mfa/restart', { code: totp(e2.secret, t.clock.t) })).status, 200);
+  assert.equal(mails().length, 4);
+  assert.match(mails()[3].text, /was just reset/);
+});
+
+test('M1: the escape-hatch script sends the notice too (it names the church and never a code)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mb-2fa-mail-'));
+  try {
+    const file = path.join(dir, 'x.db');
+    process.env.MB_MFA_KEY = KEY;
+    const db = openDb(file);
+    const id = Number(db.prepare("INSERT INTO users (email, role) VALUES ('a@example.org', 'admin')").run().lastInsertRowid);
+    db.prepare("INSERT INTO user_mfa (user_id, secret_enc, enabled_at) VALUES (?, ?, datetime('now'))").run(id, sealSecret(Buffer.from('12345678901234567890'), id));
+    db.close();
+    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/reset-two-step.js', 'a@example.org'], { env: { ...process.env, MB_DB: file, NODE_TEST_CONTEXT: '', MB_DEV_LOGIN: '1' }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /To a@example.org: Two-step sign-in was reset on your Church Hub account/);
+    assert.match(r.stdout, /If this wasn’t you, tell an admin straight away\./);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('L2: passing the second step swaps the session token; the old one is worthless', async () => {
+  const t = await start();
+  const e = await t.enrol('admin@example.org');
+  t.clock.t += 30000;
+  const raw = async (cookie, method, url, body) => (await fetch(t.base + url, { method, headers: { 'content-type': 'application/json', 'x-mb': '1', cookie }, body: body && JSON.stringify(body) })).status;
+  const s = await t.signIn('admin@example.org'); // the cookie a thief might have seen before the code
+  const res = await fetch(`${t.base}/auth/mfa/verify`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mb': '1', cookie: s.cookie }, body: JSON.stringify({ code: totp(e.secret, t.clock.t) }) });
+  assert.equal(res.status, 200);
+  const fresh = res.headers.getSetCookie()[0].split(';')[0];
+  assert.notEqual(fresh, s.cookie);
+  assert.match(res.headers.getSetCookie()[0], /HttpOnly/);
+  assert.equal(await raw(s.cookie, 'GET', '/api/me'), 401, 'the old cookie is dead');
+  assert.equal(await raw(s.cookie, 'GET', '/auth/mfa/status'), 401);
+  assert.equal(await raw(fresh, 'GET', '/api/me'), 200, 'the new one works');
+  assert.equal(t.db.prepare('SELECT COUNT(*) n FROM sessions WHERE user_id = ? AND mfa_at IS NOT NULL').get(t.ids.admin).n >= 1, true);
+});
+
+test('L3: backup codes are stored as an HMAC under a key from MB_MFA_KEY, not a bare hash', async () => {
+  const t = await start();
+  const e = await t.enrol('admin@example.org');
+  const plain = (c) => crypto.createHash('sha256').update(`mfa-backup:${t.ids.admin}:${c.replace('-', '')}`).digest('hex');
+  const stored = t.db.prepare('SELECT code_hash FROM user_mfa_backup WHERE user_id = ?').all(t.ids.admin).map((r) => r.code_hash);
+  assert.equal(stored.length, 10);
+  assert.ok(e.codes.every((c) => !stored.includes(plain(c))), 'not a plain sha256');
+  assert.ok(stored.every((h) => /^[0-9a-f]{64}$/.test(h)));
+  assert.ok(stored.includes(backupHash(t.ids.admin, e.codes[0])));
+  const before = backupHash(t.ids.admin, e.codes[0]);
+  process.env.MB_MFA_KEY = `${KEY}-other`;
+  assert.notEqual(backupHash(t.ids.admin, e.codes[0]), before, 'a different server key gives different hashes');
 });

@@ -16,7 +16,7 @@ import { EMPTY_PALETTE, normalisePalette, validatePalette } from '../../public/j
 import { GROUP_LABEL, GROUP_LABEL_PLURAL, GROUP_INTRO, MAX_GROUP_TYPES, MAX_GROUP_TYPE_LENGTH, MAX_GROUP_INTRO, cleanGroupTypes, cleanGroupIntro } from '../group-label.js';
 import { COURSE_DEFAULTS, cleanLabel } from '../classes.js';
 import { canSeeGoogle, canOpenCalendar, canSuggest, calendarAccess } from '../calendar-access.js';
-import { mfaRequired, mfaAvailable, isEnrolled, clearMfa } from '../mfa.js';
+import { mfaRequired, mfaAvailable, isEnrolled, clearMfa, sendMfaNotice } from '../mfa.js';
 
 export default function setupRoutes(db, { uploadDir } = {}) {
   const r = Router();
@@ -390,11 +390,13 @@ export default function setupRoutes(db, { uploadDir } = {}) {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
     if (!u) throw notFound('Account');
     if (publicDemoOn() && isDemoAccount(u.email)) throw new HttpError(403, 'The demo’s own accounts can’t be changed or removed.');
+    if (u.id === req.user.id) throw new HttpError(403, 'You can’t reset your own two-step sign-in here. Open your menu and choose “Use a new phone”, or ask another admin.');
     checkReach(req, u);
     if (!db.prepare('SELECT 1 FROM user_mfa WHERE user_id = ?').get(u.id)) throw new HttpError(409, 'That account hasn’t set up two-step sign-in, so there’s nothing to reset.');
     clearMfa(db, u.id);
     closeStreams({ userId: u.id }); // its open chat streams stop; the next request goes to setup
     audit(db, req, 'mfa.reset', { id: u.id });
+    sendMfaNotice(db, u.id, 'reset');
     res.json({ ok: true });
   });
 

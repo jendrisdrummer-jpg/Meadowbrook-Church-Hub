@@ -7,7 +7,7 @@
 // It changes only that account's two-step rows and its sessions' "second step done" marks; nothing else. It writes
 // an audit entry (mfa.reset, ids only). Take a backup first if you want one (Settings → Backups).
 import { openDb } from '../server/db.js';
-import { clearMfa } from '../server/mfa.js';
+import { clearMfa, sendMfaNotice } from '../server/mfa.js';
 
 const email = String(process.argv[2] || '').trim().toLowerCase();
 if (!email || !email.includes('@')) {
@@ -22,4 +22,5 @@ if (!user) {
 }
 const had = clearMfa(db, user.id);
 db.prepare('INSERT INTO audit_log (user_id, action, detail) VALUES (NULL, ?, ?)').run('mfa.reset', JSON.stringify({ id: user.id, via: 'script' }));
+if (had) await sendMfaNotice(db, user.id, 'reset');
 console.log(had ? 'Two-step sign-in was reset. They will set it up again the next time they sign in.' : 'That account had no two-step sign-in set up. Nothing needed changing.');

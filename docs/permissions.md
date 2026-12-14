@@ -246,6 +246,7 @@ same 401. Exempt: test sign-in (laptop only) and the public demo. Not enforced, 
 |---|---|
 | The person | Set it up, enter a code or a backup code, and use “Use a new phone” (needs a current code from a signed-in session) |
 | An admin covering every campus | Reset anyone's two-step (audited `mfa.reset`); they set it up again on their next request |
+| An admin, for themselves | Cannot reset their own two-step from the account screen (403); “Use a new phone” instead |
 | A campus-limited admin | Cannot reset an admin or a Finance holder (outside their reach, `accountInReach`), so effectively nobody; cannot reset themselves |
 | Anyone | Cannot reset their own two-step without first passing the second step |
 | Whoever runs the server shell | `node scripts/reset-two-step.js <email>`: the last-admin escape hatch (see [development.md](development.md#two-step-sign-in-reset-last-admin-escape-hatch)) |

@@ -58,6 +58,15 @@ export function startSession(db, req, res, userId, { mfaDone = false } = {}) {
   res.setHeader('Set-Cookie', `${COOKIE}=${token}; Max-Age=${SESSION_DAYS * 86400}; ${cookieFlags(req)}`);
 }
 
+// Gives a session a new token (a fresh cookie) and marks its second step done, so a token seen before the step is worthless after it.
+export function rotateSession(db, req, res, doneAt) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.prepare('UPDATE sessions SET token = ?, mfa_at = ? WHERE token = ?').run(hashToken(token), doneAt, req.sessionHash);
+  closeStreams({ token: req.sessionHash });
+  req.sessionHash = hashToken(token);
+  res.setHeader('Set-Cookie', `${COOKIE}=${token}; Max-Age=${SESSION_DAYS * 86400}; ${cookieFlags(req)}`);
+}
+
 export function endSession(db, req, res) {
   const token = parseCookies(req)[COOKIE];
   if (token) {

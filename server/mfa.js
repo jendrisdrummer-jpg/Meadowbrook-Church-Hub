@@ -9,6 +9,8 @@
 // - Secrets and codes are never logged.
 import crypto from 'node:crypto';
 import { encodeQr } from './qr.js';
+import { churchName } from './db.js';
+import { sendMail } from './mail.js';
 
 export const MIN_KEY_LENGTH = 32; // `openssl rand -hex 32` gives 64
 
@@ -92,11 +94,13 @@ export function matchTotp(secret, given, nowMs, lastStep = 0) {
 }
 
 // ---------------------------------------------------------------- the key, and the secret at rest
-function aesKey() {
+// One sub-key per purpose, all derived from MB_MFA_KEY, so the secret encryption and the backup-code hashing never share a key.
+function subKey(info) {
   const raw = String(process.env.MB_MFA_KEY ?? '').trim();
   if (raw.length < MIN_KEY_LENGTH) throw new Error('MB_MFA_KEY is not set.');
-  return Buffer.from(crypto.hkdfSync('sha256', raw, 'church-hub two-step', 'totp secret v1', 32));
+  return Buffer.from(crypto.hkdfSync('sha256', raw, 'church-hub two-step', info, 32));
 }
+const aesKey = () => subKey('totp secret v1');
 // `userId` is bound in as extra authenticated data, so an encrypted secret copied onto another account never decrypts.
 export function sealSecret(secret, userId) {
   const iv = crypto.randomBytes(12);
@@ -112,6 +116,24 @@ export function openSecret(stored, userId) {
   d.setAAD(Buffer.from(`user:${userId}`));
   d.setAuthTag(Buffer.from(tag, 'base64url'));
   return Buffer.concat([d.update(Buffer.from(ct, 'base64url')), d.final()]);
+}
+
+// Tells the account's owner by email that two-step was turned on or reset (kind: 'enable' | 'reset'), so a change they didn't make is noticed.
+// Never holds a code or key. A failure to send is logged without detail and never stops the change.
+export async function sendMfaNotice(db, userId, kind) {
+  try {
+    const u = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+    if (!u?.email) return;
+    const church = churchName(db);
+    const what = kind === 'enable' ? 'was just set up on' : 'was just reset on';
+    const tail = 'If this wasn’t you, tell an admin straight away.';
+    await sendMail({
+      to: u.email,
+      subject: `Two-step sign-in ${kind === 'enable' ? 'was set up' : 'was reset'} on your ${church} Hub account`,
+      text: `Two-step sign-in ${what} your ${church} Hub account.\n\n${tail}`,
+      html: `<div style="font-family:system-ui,sans-serif;max-width:420px"><p>Two-step sign-in ${what} your ${church} Hub account.</p><p>${tail}</p></div>`,
+    });
+  } catch { console.error('Sending the two-step notice failed.'); }
 }
 
 // The link a phone opens to add the account to its authenticator app.
@@ -143,7 +165,7 @@ export function newBackupCodes() {
 // What a person typed, lined up with how codes are stored (letters and digits only, lower case).
 export const cleanBackup = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 export const looksLikeBackup = (v) => cleanBackup(v).length === 10;
-export const backupHash = (userId, code) => crypto.createHash('sha256').update(`mfa-backup:${userId}:${cleanBackup(code)}`).digest('hex');
+export const backupHash = (userId, code) => crypto.createHmac('sha256', subKey('backup code hmac v1')).update(`${userId}:${cleanBackup(code)}`).digest('hex');
 export const sameHash = (a, b) => sameText(a, b);
 
 // ---------------------------------------------------------------- the database side
