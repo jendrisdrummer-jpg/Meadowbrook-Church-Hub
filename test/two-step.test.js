@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/index.js';
+import { send } from '../server/live.js';
 import { hashPassword, startSession } from '../server/auth.js';
 import { productionChecks } from '../server/routes/checks.js';
 import {
@@ -295,6 +296,23 @@ test('the code sign-in and Google-style first steps are held too (any first step
   const e = await t.enrol('admin@example.org');
   assert.ok(e && s);
   assert.ok(t.db.prepare('SELECT mfa_at FROM sessions WHERE mfa_at IS NOT NULL').get(), 'passing the step is recorded on the session');
+});
+
+test('a live chat stream opened before the second step was needed stops once its session is held', async () => {
+  const t = await start({ key: '' }); // no key yet: the admin signs in and opens chat as before
+  let cookie;
+  startSession(t.db, { secure: false }, { setHeader: (_k, v) => { cookie = v.split(';')[0]; } }, t.ids.admin);
+  const ctl = new AbortController();
+  const res = await fetch(`${t.base}/api/chats/stream`, { headers: { cookie }, signal: ctl.signal });
+  assert.equal(res.status, 200);
+  const reader = res.body.getReader();
+  await reader.read(); // the retry line
+  process.env.MB_MFA_KEY = KEY; // the owner sets the key: this session now needs its second step
+  const next = reader.read();
+  send([t.ids.admin], null, { type: 'x' });
+  const { done } = await Promise.race([next, new Promise((r) => setTimeout(() => r({ done: false, timeout: true }), 1500))]);
+  assert.equal(done, true, 'the stream was closed instead of sending');
+  ctl.abort();
 });
 
 // ---------------------------------------------------------------- exemptions

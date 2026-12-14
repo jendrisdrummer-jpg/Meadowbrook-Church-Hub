@@ -131,7 +131,7 @@
       <div>
         <div class="muted small" style="margin-bottom:4px">Or type this key into the app:</div>
         <div class="mfa-key" id="mfa-key" aria-label="Your key"></div>
-        <button type="button" class="btn small ghost" id="mfa-copy-key" style="margin-top:6px">Copy the key</button>
+        <button type="button" class="btn wide" id="mfa-copy-key" style="margin-top:8px">Copy the key</button>
       </div>
       <label class="field">The 6-digit code your app shows<input class="code-input" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
       <button class="btn primary wide">Turn on two-step sign-in</button>
@@ -186,6 +186,8 @@
     let mode = 'code'; // or 'create'
     const view = (name) => {
       document.querySelectorAll('[data-view]').forEach((v) => v.classList.toggle('hidden', v.dataset.view !== name));
+      // The laptop-only test sign-in form stays out of the way on the two-step screens.
+      $('#dev').classList.toggle('hidden', name.startsWith('mfa') || !$('#dev').dataset.on);
       const first = document.querySelector(`[data-view="${name}"] input:not([type=hidden])`);
       if (first && name !== 'signin') setTimeout(() => first.focus(), 50);
     };
@@ -212,6 +214,7 @@
     $('#or').classList.toggle('hidden', !(google && opts.email));
     $('#create-link').classList.toggle('hidden', !opts.signups);
     $('#dev').classList.toggle('hidden', !opts.dev);
+    if (opts.dev) $('#dev').dataset.on = '1';
     $('#none').classList.toggle('hidden', google || opts.email || opts.dev || Boolean(opts.demo));
     // Public demo: a button for each made-up account, and one that opens the member app as a volunteer.
     if (opts.demo) {

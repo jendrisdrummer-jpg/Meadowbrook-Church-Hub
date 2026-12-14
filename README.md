@@ -534,6 +534,15 @@ a `.db` file. With the hub stopped, put it where `MB_DB` points and start it aga
 
 Render can also snapshot the disk; that's a useful extra, but it isn't off-site.
 
+### Two-step sign-in (admins and Finance)
+
+Admins and anyone with the Finance switch are asked for a 6-digit authenticator code after signing in. To turn it on, in
+Render → your service → **Environment**, add `MB_MFA_KEY` with a long random value (32 or more characters; `openssl rand -hex 32`
+makes a good one). **Keep a copy somewhere safe**: it encrypts everyone's saved authenticator secrets, so if it is lost or
+changed, each person's two-step has to be reset. Until it is set, nobody is asked for a code (Settings → Checks warns). The next
+time each admin or Finance person signs in, they are walked through setup ([the staff guide](docs/guides/two-step-sign-in.md)).
+If every admin is ever locked out, run `node scripts/reset-two-step.js person@church.example` in Render's **Shell**.
+
 ### 5. First-time setup
 
 1. Sign in with an admin email.
