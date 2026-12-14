@@ -8,6 +8,7 @@
 //
 //   npm run test:ui                  # screenshots and report in data/ui-smoke/
 //   npm run test:ui -- --only=app    # just the member app (or --only=hub)
+//   npm run test:ui -- --only=twostep  # just the two-step sign-in walk-through
 //
 // Needs Playwright and a Chromium. It's not a project dependency (nothing extra ships to Render):
 // it uses a copy installed globally (npm i -g playwright && npx playwright install chromium),
@@ -253,7 +254,7 @@ async function main() {
   const results = [];
   try {
     for (const [who, email] of ACCOUNTS) {
-      if (only === 'website' && who !== 'admin') continue;
+      if ((only === 'website' && who !== 'admin') || only === 'twostep') continue;
       for (const [size, viewport] of SIZES) {
         const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch });
         const page = await ctx.newPage();
@@ -3209,7 +3210,7 @@ async function main() {
     // Two-step sign-in (docs/security.md): a Finance account signs in with its password, is sent to setup, adds the key
     // (the code is made here from the key on the page), saves its backup codes, lands in the Hub (or the member app on the
     // phone), then signs in again and enters a code. Light and dark on the phone. Test sign-in everywhere else stays exempt.
-    if (!only) {
+    if (!only || only === 'twostep') {
       for (const [size, viewport] of SIZES) {
         const ctx = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, isMobile: viewport.isMobile, hasTouch: viewport.hasTouch });
         const page = await ctx.newPage();
